@@ -19,12 +19,11 @@ The key in `public/config.js` is Supabase's **publishable** key: it's meant to b
 ## Run it locally
 
 ```sh
-cd public
-python3 -m http.server 8000
-# open http://localhost:8000  (?lang=ar for Arabic)
+npm run dev
+# open the local preview; add ?lang=ar for Arabic
 ```
 
-For demo mode with sample ads and no database, empty `SUPABASE_URL` and `SUPABASE_KEY` in `public/config.js` (don't commit that).
+Only `servekuwait.com` and `www.servekuwait.com` connect to Supabase. Replit, local, and Cloudflare preview hosts automatically use sample ads and do not send database requests. The ad detail function returns a not-found page on those hosts, and the preview sitemap contains only the home page. No development database setup is required; do not change the production Supabase values in `public/config.js` for preview testing.
 
 ## Making a change
 

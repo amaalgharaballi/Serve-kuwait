@@ -14,11 +14,14 @@ Wrangler runs the existing Cloudflare Pages site without changing its stack:
 
 ## Existing services
 
-The site uses the Supabase URL and public publishable key already present in
-`public/config.js` and the Pages functions. No extra secrets or Cloudflare login
-are needed for local preview. Database permissions remain controlled by Supabase.
-**The preview uses the existing live database:** posting, reporting, or deleting
-ads can affect the live site. Do not submit test ads without permission.
+The production site keeps the Supabase URL and public publishable key in
+`public/config.js` and the Pages functions. Only `servekuwait.com` and
+`www.servekuwait.com` may connect to Supabase. Replit and other preview hosts use
+sample ads, and posting, reporting, or removing an ad stays local to that browser.
+The ad detail function returns not-found and the sitemap lists only the home page
+on preview hosts, so neither route reads production listings there. No development
+database setup is required for manual preview testing; do not edit the production
+Supabase values to enable it.
 
 The WhatsApp verification number is empty in the imported configuration;
 verification remains disabled as described in the README. Running the preview

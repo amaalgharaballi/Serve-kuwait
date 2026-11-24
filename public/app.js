@@ -1,5 +1,5 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
-import { SUPABASE_URL, SUPABASE_KEY, CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, SERVE_WHATSAPP } from "./config.js";
+import { SUPABASE_URL, SUPABASE_KEY, PRODUCTION_HOSTS, CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, SERVE_WHATSAPP } from "./config.js";
 import { STRINGS } from "./i18n.js";
 import { SAMPLE_ADS } from "./sample.js";
 
@@ -27,7 +27,10 @@ function makeDb(url, key) {
     rpc: (fn, args) => call(`rpc/${fn}`, { method: "POST", body: JSON.stringify(args) })
   };
 }
-const sb = SUPABASE_URL && SUPABASE_KEY ? makeDb(SUPABASE_URL, SUPABASE_KEY) : null;
+// Only the canonical production domains may connect to Supabase. Replit, Cloudflare
+// previews, localhost, and any other host stay in sample-data mode with no DB writes.
+const isProductionSite = PRODUCTION_HOSTS.includes(location.hostname.toLowerCase());
+const sb = isProductionSite && SUPABASE_URL && SUPABASE_KEY ? makeDb(SUPABASE_URL, SUPABASE_KEY) : null;
 
 // Ads posted from this browser: { [id]: deleteToken }. Lets the poster remove their own ad.
 const mine = {

@@ -211,7 +211,7 @@ async function main() {
   let profileDir;
   const failures = [];
   const localRequestFailures = [];
-  const blockedWrites = [];
+  const databaseRequests = [];
   const requestUrls = new Map();
 
   try {
@@ -226,6 +226,14 @@ async function main() {
       assert.ok(Number(response.headers.get("content-length") || 0) > 0 ||
         (await response.arrayBuffer()).byteLength > 0, `Static asset ${path} should not be empty.`);
     }
+
+    const previewAd = await fetch(`${origin}/a/00000000-0000-0000-0000-000000000001`);
+    assert.equal(previewAd.status, 404, "Preview ad pages must not read production listings.");
+    assert.match(await previewAd.text(), /This ad is no longer available/);
+    const previewSitemap = await fetch(`${origin}/sitemap.xml`);
+    assert.equal(previewSitemap.status, 200);
+    assert.doesNotMatch(await previewSitemap.text(), /<loc>https:\/\/servekuwait\.com\/a\//,
+      "The preview sitemap must not list production ads.");
 
     chrome = spawn(
       chromium,
@@ -266,6 +274,7 @@ async function main() {
     });
     cdp.on("Network.requestWillBeSent", event => {
       requestUrls.set(event.requestId, event.request.url);
+      if (event.request.url.includes(".supabase.co/")) databaseRequests.push(event.request.url);
     });
     cdp.on("Network.loadingFailed", event => {
       const url = requestUrls.get(event.requestId);
@@ -287,7 +296,6 @@ async function main() {
               body: ""
             });
           } else if (request.method !== "GET") {
-            blockedWrites.push(`${request.method} ${request.url}`);
             await cdp.send("Fetch.failRequest", {
               requestId: event.requestId,
               errorReason: "BlockedByClient"
@@ -379,6 +387,48 @@ async function main() {
           assert.equal(direction.dir, selected.dir, `Selecting ${selected.code} should update text direction.`);
         }
         console.log("PASS language menu and job-seeker navigation.");
+
+        await evaluate(cdp, `(() => {
+          const menu = document.querySelector("#lang");
+          menu.value = "en";
+          menu.dispatchEvent(new Event("change", { bubbles: true }));
+          document.querySelector("#postBtn").click();
+          const form = document.querySelector("#form");
+          const fields = form.elements;
+          fields.category.value = "cafe";
+          fields.category.dispatchEvent(new Event("change", { bubbles: true }));
+          fields.job_title.value = "Barista";
+          fields.area.value = "Salmiya";
+          fields.description.value = "Preview-only test listing for the browser smoke test.";
+          fields.poster_name.value = "Preview Test Worker";
+          fields.whatsapp.value = "91234567";
+          fields.age.value = "29";
+          fields.can_transfer.value = "ready";
+          fields.inKuwait.checked = true;
+          form.requestSubmit();
+        })()`);
+        await evaluate(cdp, `new Promise(resolve => setTimeout(resolve, 100))`, true);
+        assert.equal(await evaluate(cdp, `!document.querySelector("#verify").hidden`),
+          true, "Preview posting should use the local demo verification flow.");
+        await evaluate(cdp, `document.querySelector("#demoVerify").click()`);
+        assert.equal(await evaluate(cdp, `!document.querySelector("#done").hidden`),
+          true, "Preview posting should complete without a database.");
+        await evaluate(cdp, `document.querySelector("#viewAd").click()`);
+        assert.match(await evaluate(cdp, `document.querySelector("#list").textContent`),
+          /Preview Test Worker/, "The posted preview ad should appear in the local list.");
+        await evaluate(cdp, `(() => {
+          const remove = document.querySelector("#list [data-remove]");
+          remove.click();
+          document.querySelector("#list [data-remove]").click();
+          const head = document.querySelector("#list .ad .head");
+          head.click();
+          document.querySelector("#list [data-report]").click();
+        })()`);
+        assert.doesNotMatch(await evaluate(cdp, `document.querySelector("#list").textContent`),
+          /Preview Test Worker/, "Removing a preview ad should remove it from the local list.");
+        assert.deepEqual(databaseRequests, [],
+          "Posting, reporting, and removing preview ads must not contact Supabase.");
+        console.log("PASS preview posting, reporting, and removal stay local.");
       }
     }
 
@@ -388,8 +438,8 @@ async function main() {
       [],
       `Local page resources should not fail to load:\n${localRequestFailures.join("\n")}`
     );
-    assert.deepEqual(blockedWrites, [], `The smoke test must not attempt Supabase writes:\n${blockedWrites.join("\n")}`);
-    console.log("PASS Supabase reads were served locally; no write requests were attempted.");
+    assert.deepEqual(databaseRequests, [], `Preview must not make any Supabase requests:\n${databaseRequests.join("\n")}`);
+    console.log("PASS preview uses sample ads and made no Supabase requests.");
   } finally {
     cdp?.close();
     await Promise.all([stopProcess(chrome), stopProcess(server)]);

@@ -7,6 +7,7 @@
 const SUPABASE_URL = "https://fakbryjjjoyfyhierkhf.supabase.co";
 const SUPABASE_KEY = "sb_publishable_15V0U11Wi6YvFgdq59-a7A__Ub7fHPo"; // public key; access is limited by database rules
 const SITE = "https://servekuwait.com";
+const PRODUCTION_HOSTS = new Set(["servekuwait.com", "www.servekuwait.com"]);
 
 const CATS: Record<string, string> = { kitchen: "Kitchen", service_crew: "Service crew", cafe: "Café", shop_sales: "Shop & sales", cleaning: "Cleaning", salon: "Salon", other: "Other" };
 const BEN: Record<string, string> = { accommodation: "accommodation", transport: "transport", food: "food" };
@@ -56,7 +57,9 @@ function gone() {
     body: `<div class="card"><h1>This ad is no longer available</h1><p class="meta">It was removed or has expired.</p><a class="btn all" href="/">See all jobs and workers</a></div>` });
 }
 
-export const onRequestGet = async ({ params }: { params: Record<string, string | string[]> }) => {
+export const onRequestGet = async ({ params, request }: { params: Record<string, string | string[]>; request: Request }) => {
+  if (!PRODUCTION_HOSTS.has(new URL(request.url).hostname.toLowerCase())) return gone();
+
   const id = String(params.id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return gone();
 

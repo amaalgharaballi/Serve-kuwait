@@ -1,9 +1,10 @@
 // Serve Kuwait — central settings. Change things here, not in app.js.
 
 // Supabase (public values; the security rules live in the database).
-// Leave both empty to run in demo mode with sample ads.
+// These credentials are used only on the production site; other hosts run in demo mode.
 export const SUPABASE_URL = "https://fakbryjjjoyfyhierkhf.supabase.co";
 export const SUPABASE_KEY = "sb_publishable_15V0U11Wi6YvFgdq59-a7A__Ub7fHPo";
+export const PRODUCTION_HOSTS = ["servekuwait.com", "www.servekuwait.com"];
 
 // Two kinds of ads. Keys must match the database check constraint.
 //   hiring  = a business posting a job opening
