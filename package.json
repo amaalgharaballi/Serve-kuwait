@@ -1,0 +1,22 @@
+{
+  "name": "serve-kuwait",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A free, Craigslist-simple job board for service jobs in Kuwait (cafés, kitchens, shops, salons, commercial cleaning), for expats already living in Kuwait. Live at **https://servekuwait.com**.",
+  "scripts": {
+    "dev": "wrangler pages dev public --ip 0.0.0.0 --port 5000 --compatibility-date 2026-11-24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/amaalgharaballi/Serve-kuwait.git"
+  },
+  "keywords": [],
+  "author": "",
+  "bugs": {
+    "url": "https://github.com/amaalgharaballi/Serve-kuwait/issues"
+  },
+  "homepage": "https://github.com/amaalgharaballi/Serve-kuwait#readme",
+  "dependencies": {
+    "wrangler": "^4.168.0"
+  }
+}
