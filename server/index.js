@@ -477,7 +477,18 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, "0.0.0.0", () => console.log(`Serve Kuwait listening on port ${port}`));
+async function start() {
+  await pool.query(
+    "insert into app_settings (id, require_verification) values (1, false) on conflict (id) do nothing"
+  );
+  server.listen(port, "0.0.0.0", () => console.log(`Serve Kuwait listening on port ${port}`));
+}
+
+start().catch(async error => {
+  console.error("Application startup failed", error.code || error.name);
+  await pool.end();
+  process.exitCode = 1;
+});
 
 async function shutdown() {
   server.close();

@@ -6,6 +6,8 @@ The **Start application** workflow runs `npm run dev` on port 5000. The server u
 
 `server/schema.js` is the Drizzle schema source. Run `npm run db:push` only against the development database. Replit Publish applies production schema changes through its supported schema flow.
 
+Publishing uses Autoscale and starts the same `node server/index.js` server as the workflow; it listens on `PORT`. On startup, the server inserts only the singleton `app_settings` row with `require_verification = false` if it is missing. This does not copy ads or migrate data from Supabase.
+
 ## Migration safety
 
 The browser talks only to the same-origin Replit API. It must never receive database credentials, removal tokens from other listings, verification codes from other listings, or WhatsApp inbox records.
