@@ -130,7 +130,13 @@ const en = {
   transfer: { ready: "Ready now (3+ years, or have release)", needs_release: "Need release from employer", unknown: "Not sure" },
   transferBadge: { ready: "Can transfer now", needs_release: "Needs release", unknown: "Transfer: not sure" },
   benefits: { accommodation: "accommodation", transport: "transport", food: "food" },
-  areas: {}
+  areas: {
+    "Kuwait City": "Kuwait City", Salmiya: "Salmiya", Hawalli: "Hawalli", Jabriya: "Jabriya",
+    Farwaniya: "Farwaniya", "Jleeb Al-Shuyoukh": "Jleeb Al-Shuyoukh", Khaitan: "Khaitan",
+    Shuwaikh: "Shuwaikh", Sharq: "Sharq", Mirqab: "Mirqab", Rumaithiya: "Rumaithiya",
+    Mishref: "Mishref", Fahaheel: "Fahaheel", Mangaf: "Mangaf", Mahboula: "Mahboula",
+    "Abu Halifa": "Abu Halifa", Jahra: "Jahra", Ahmadi: "Ahmadi", Other: "Other"
+  }
 };
 
 const ar = {
@@ -397,7 +403,13 @@ const ur = {
   transfer: { ready: "ابھی تیار (3+ سال، یا ریلیز موجود ہے)", needs_release: "آجر سے ریلیز چاہیے", unknown: "یقین نہیں" },
   transferBadge: { ready: "ابھی ٹرانسفر ہو سکتا ہے", needs_release: "ریلیز چاہیے", unknown: "ٹرانسفر: یقین نہیں" },
   benefits: { accommodation: "رہائش", transport: "ٹرانسپورٹ", food: "کھانا" },
-  areas: {}
+  areas: {
+    "Kuwait City": "کویت سٹی", Salmiya: "سلمیہ", Hawalli: "حولی", Jabriya: "جابریہ",
+    Farwaniya: "فروانیہ", "Jleeb Al-Shuyoukh": "جلیب الشیوخ", Khaitan: "خيطان",
+    Shuwaikh: "شویخ", Sharq: "شرق", Mirqab: "مرقاب", Rumaithiya: "رمیثیہ",
+    Mishref: "مشرف", Fahaheel: "فحیحیل", Mangaf: "منقف", Mahboula: "مہبولہ",
+    "Abu Halifa": "ابو حلیفہ", Jahra: "جہرا", Ahmadi: "احمدی", Other: "دیگر"
+  }
 };
 
 const tl = {
@@ -529,7 +541,13 @@ const tl = {
   transfer: { ready: "Handa na ngayon (3+ taon, o may release na)", needs_release: "Kailangan ng release mula sa employer", unknown: "Hindi sigurado" },
   transferBadge: { ready: "Puwede nang mag-transfer", needs_release: "Kailangan ng release", unknown: "Transfer: hindi sigurado" },
   benefits: { accommodation: "tirahan", transport: "transportasyon", food: "pagkain" },
-  areas: {}
+  areas: {
+    "Kuwait City": "Kuwait City", Salmiya: "Salmiya", Hawalli: "Hawalli", Jabriya: "Jabriya",
+    Farwaniya: "Farwaniya", "Jleeb Al-Shuyoukh": "Jleeb Al-Shuyoukh", Khaitan: "Khaitan",
+    Shuwaikh: "Shuwaikh", Sharq: "Sharq", Mirqab: "Mirqab", Rumaithiya: "Rumaithiya",
+    Mishref: "Mishref", Fahaheel: "Fahaheel", Mangaf: "Mangaf", Mahboula: "Mahboula",
+    "Abu Halifa": "Abu Halifa", Jahra: "Jahra", Ahmadi: "Ahmadi", Other: "Iba pa"
+  }
 };
 
 export const STRINGS = { en, ar, ur, tl };

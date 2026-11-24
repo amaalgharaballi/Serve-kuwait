@@ -4,8 +4,55 @@ import { createServer as createNetServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STRINGS } from "../public/i18n.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const LOCALE_NAMES = { ar: "Arabic", ur: "Urdu", tl: "Filipino" };
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function expectedPaths(value, prefix) {
+  if (!isRecord(value) || Object.keys(value).length === 0) return [prefix];
+  return Object.entries(value).flatMap(([key, nested]) =>
+    expectedPaths(nested, `${prefix}.${key}`)
+  );
+}
+
+function missingTranslationKeys(english, locale, prefix = "") {
+  const missing = [];
+
+  for (const [key, englishValue] of Object.entries(english)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    const hasKey = Object.hasOwn(locale, key);
+    const localeValue = hasKey ? locale[key] : undefined;
+
+    if (isRecord(englishValue)) {
+      if (!hasKey || !isRecord(localeValue)) {
+        missing.push(...expectedPaths(englishValue, path));
+      } else {
+        missing.push(...missingTranslationKeys(englishValue, localeValue, path));
+      }
+    } else if (!hasKey) {
+      missing.push(path);
+    }
+  }
+
+  return missing;
+}
+
+function assertTranslationsComplete() {
+  const issues = Object.entries(LOCALE_NAMES).flatMap(([code, name]) =>
+    missingTranslationKeys(STRINGS.en, STRINGS[code]).map(key => `${name} (${code}): ${key}`)
+  );
+
+  assert.equal(
+    issues.length,
+    0,
+    issues.length ? `Missing translation keys:\n${issues.map(issue => `- ${issue}`).join("\n")}` : undefined
+  );
+}
 
 async function unusedPort() {
   const server = createNetServer();
@@ -32,6 +79,7 @@ async function waitFor(url, child) {
 }
 
 async function main() {
+  assertTranslationsComplete();
   const port = await unusedPort();
   const origin = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ["server/index.js"], {
