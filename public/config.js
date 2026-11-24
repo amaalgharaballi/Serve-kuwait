@@ -1,11 +1,5 @@
 // Serve Kuwait — central settings. Change things here, not in app.js.
 
-// Supabase (public values; the security rules live in the database).
-// These credentials are used only on the production site; other hosts run in demo mode.
-export const SUPABASE_URL = "https://fakbryjjjoyfyhierkhf.supabase.co";
-export const SUPABASE_KEY = "sb_publishable_15V0U11Wi6YvFgdq59-a7A__Ub7fHPo";
-export const PRODUCTION_HOSTS = ["servekuwait.com", "www.servekuwait.com"];
-
 // Two kinds of ads. Keys must match the database check constraint.
 //   hiring  = a business posting a job opening
 //   seeking = a person posting that they want work
@@ -25,7 +19,7 @@ export const CATEGORIES = [
   { key: "other",        titles: null }   // free-text job title (2-40 chars); keep last
 ];
 
-// "Other" can't be used for jobs that are out of scope. Same list is enforced in the database trigger.
+// "Other" can't be used for jobs that are out of scope. The server enforces this too.
 export const OUT_OF_SCOPE = /(driver|delivery|rider|mandoob|delegate|maid|nanny|housemaid|house ?keeper|domestic|household|house boy|construction|mason|labou?r|scaffold|سائق|توصيل|مندوب|خادمة|خدم|مربية|منزل|بناء|عامل بناء|ड्राइवर|डिलीवरी|नौकरानी|ڈرائیور|ڈیلیوری|ماسی|کام والی|drayber|kasambahay|katulong|yaya)/i;
 
 // Worker ads: residency transfer status. Employer ads: what's provided besides salary.
@@ -47,9 +41,5 @@ export const LANGS = [
 export const AD_DAYS = 30;          // ads expire after this many days (also set in the database)
 export const POSTS_PER_DAY = 3;     // per WhatsApp number (enforced in the database)
 
-// Ads that ask for money are rejected. Same list is enforced in the database trigger.
-// WhatsApp number verification. When the database switch app_settings.require_verification is on,
-// new ads stay hidden until the poster sends their code to this number. 8 digits, no +965.
-export const SERVE_WHATSAPP = "";
-
+// Ads that ask for money are rejected by the private server API.
 export const FEE_PATTERN = /(visa fee|pay (for|the) visa|registration fee|processing fee|placement fee|advance payment|security deposit|deposit required|pay a deposit|رسوم|عربون|فیس|फ़ीस|फीस|deposito)/i;

@@ -1,36 +1,23 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
-import { SUPABASE_URL, SUPABASE_KEY, PRODUCTION_HOSTS, CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, SERVE_WHATSAPP } from "./config.js";
+import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
 import { STRINGS } from "./i18n.js";
-import { SAMPLE_ADS } from "./sample.js";
-
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
-const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, ads: [], reported: new Set(), armed: null, lastAd: null };
-// Tiny database client (Supabase REST API). Replaces the 100 KB supabase-js library: same calls, a few lines.
-function makeDb(url, key) {
-  const auth = { apikey: key, authorization: `Bearer ${key}` };
-  const call = async (path, opt = {}) => {
-    try {
-      const r = await fetch(`${url}/rest/v1/${path}`, { ...opt,
-        headers: { ...auth, ...(opt.body ? { "content-type": "application/json" } : {}), ...(opt.headers || {}) } });
-      const text = await r.text();
-      const body = text ? JSON.parse(text) : null;
-      return r.ok ? { data: body, error: null } : { data: null, error: { message: (body && (body.message || body.hint)) || String(r.status) } };
-    } catch (e) { return { data: null, error: { message: String(e) } }; }
-  };
-  return {
-    list: cols => call(`ads?select=${cols}&order=created_at.desc&limit=1000`),
-    insert: (table, row) => call(table, { method: "POST", body: JSON.stringify(row), headers: { prefer: "return=minimal" } }),
-    rpc: (fn, args) => call(`rpc/${fn}`, { method: "POST", body: JSON.stringify(args) })
-  };
+const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, ads: [], reported: new Set(), armed: null, lastAd: null, verification: { requireVerification: false, verificationReady: false, whatsappNumber: "" } };
+async function api(path, method = "GET", body) {
+  const response = await fetch(path, {
+    method,
+    headers: body ? { "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  let data = null;
+  try { data = await response.json(); } catch {}
+  if (!response.ok) throw Object.assign(new Error(data?.error || String(response.status)), { status: response.status });
+  return data;
 }
-// Only the canonical production domains may connect to Supabase. Replit, Cloudflare
-// previews, localhost, and any other host stay in sample-data mode with no DB writes.
-const isProductionSite = PRODUCTION_HOSTS.includes(location.hostname.toLowerCase());
-const sb = isProductionSite && SUPABASE_URL && SUPABASE_KEY ? makeDb(SUPABASE_URL, SUPABASE_KEY) : null;
 
 // Ads posted from this browser: { [id]: deleteToken }. Lets the poster remove their own ad.
 const mine = {
@@ -39,8 +26,6 @@ const mine = {
   set(id, token) { const m = this.all(); m[id] = token; store.set("sk-mine", JSON.stringify(m)); },
   drop(id) { const m = this.all(); delete m[id]; store.set("sk-mine", JSON.stringify(m)); }
 };
-const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
-  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 const baseUrl = () => location.href.split("#")[0];
 function note(msg) { $("notice").textContent = msg || ""; $("notice").hidden = !msg; }
 
@@ -151,8 +136,8 @@ function visible() {
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 
-// Live site: each ad has its own page (/a/<id>) with a proper link preview. Demo mode: fall back to #ad-<id>.
-const adUrl = id => (sb && /^[0-9a-f-]{36}$/i.test(String(id))) ? `${location.origin}/a/${id}` : baseUrl() + "#ad-" + id;
+// Each listing has its own server-rendered page for social previews and search indexing.
+const adUrl = id => /^[0-9a-f-]{36}$/i.test(String(id)) ? `${location.origin}/a/${id}` : baseUrl() + "#ad-" + id;
 
 function render() {
   if (!state.loaded) { $("count").textContent = t("loading"); $("list").innerHTML = `<li class="loading" aria-busy="true"></li>`; return; }
@@ -188,10 +173,18 @@ function render() {
 }
 
 async function load() {
-  if (!sb) { state.loaded = true; state.ads = SAMPLE_ADS.slice(); $("demoNote").hidden = false; render(); openFromHash(); return; }
-  const { data, error } = await sb.list("id,created_at,kind,category,job_title,title,area,salary,benefits,can_transfer,residency_title,description,poster_name,whatsapp,age,lang");
-  if (error) { if (!state.loaded) { $("count").textContent = t("loadErr"); $("list").innerHTML = ""; } return; }
-  state.loaded = true; state.ads = data; render(); openFromHash();
+  try {
+    const [ads, config] = await Promise.all([api("/api/ads"), api("/api/config")]);
+    state.ads = ads;
+    state.verification = config;
+    state.loaded = true;
+    $("demoNote").hidden = true;
+    render(); openFromHash();
+  } catch {
+    state.loaded = true; state.ads = [];
+    $("count").textContent = t("loadErr"); $("list").innerHTML = "";
+    note(t("loadErr"));
+  }
 }
 
 function openFromHash() {
@@ -251,26 +244,34 @@ async function submit(e) {
   if (h ? !(f.get("isBusiness") && f.get("noFees")) : !f.get("inKuwait")) return (err.textContent = t("eChecks"));
   if (FEE_PATTERN.test(ad.description)) return (err.textContent = t("eFees"));
   const btn = $("submitBtn"); btn.disabled = true;
-  const id = uuid(), token = uuid(), code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
-  let status = "live";
+  let result;
   try {
-    if (sb) {
-      const { error } = await sb.insert("ads", { id, delete_token: token, verify_code: code, ...ad });
-      if (error) {
-        const m = error.message || "";
-        return (err.textContent = t(m.includes("rate_limit") ? "eLimit" : m.includes("fee_mention") ? "eFees" : m.includes("id_number") ? "eId" : m.includes("out_of_scope") ? "eScope" : "eGeneric"));
-      }
-      const r = await sb.rpc("ad_status", { p_id: id, p_token: token });
-      status = r.data || "live";
-    } else {
-      status = "pending";   // demo mode shows the verification step
-      state.demoPending = { id, created_at: new Date().toISOString(), ...ad };
-    }
-    mine.set(id, token);
-    state.lastAd = { id, kind: ad.kind, whatsapp: ad.whatsapp, title: jobLabel(ad.job_title), token };
+    result = await api("/api/ads", "POST", {
+      ...ad,
+      is_business: !!f.get("isBusiness"),
+      no_fees: !!f.get("noFees"),
+      in_kuwait: !!f.get("inKuwait")
+    });
+  } catch (error) {
+    const messages = {
+      rate_limit: "eLimit", fee_mention: "eFees", id_number: "eId",
+      out_of_scope: "eScope", verification_unavailable: "verifySetup",
+      eMissing: "eMissing", ePhone: "ePhone", eAge: "eAge",
+      eTransfer: "eTransfer", eId: "eId", eFees: "eFees",
+      eScope: "eScope", eChecks: "eChecks"
+    };
+    return (err.textContent = t(messages[error.message] || "eGeneric"));
+  } finally {
+    btn.disabled = false;
+  }
+  try {
+    mine.set(result.id, result.deleteToken);
+    state.lastAd = { id: result.id, kind: ad.kind, whatsapp: ad.whatsapp, title: jobLabel(ad.job_title), token: result.deleteToken };
     e.target.reset(); fillJobs(""); $("form").hidden = true;
-    if (status === "pending") showVerify(code); else await showDone();
-  } finally { btn.disabled = false; }
+    if (result.status === "pending") showVerify(result.verificationCode); else await showDone();
+  } catch {
+    err.textContent = t("eGeneric");
+  }
 }
 
 // ---------- WhatsApp verification ----------
@@ -282,26 +283,26 @@ function showVerify(code) {
   $("verify").hidden = false; $("done").hidden = true; window.scrollTo(0, 0);
   $("verifyText").textContent = t("verifyText", { phone });
   $("verifyExpire").textContent = t("verifyExpire", { phone });
-  const ready = !!SERVE_WHATSAPP || !sb;
+  const ready = state.verification.verificationReady;
   $("verifyBtn").hidden = !ready; $("verifyWaiting").hidden = !ready;
   if (!ready) $("verifyText").textContent = t("verifySetup");
-  $("verifyBtn").href = `https://wa.me/965${SERVE_WHATSAPP || "00000000"}?text=${encodeURIComponent(t("verifyMsg", { code }))}`;
-  $("demoVerify").hidden = !!sb;
+  $("verifyBtn").href = `https://wa.me/965${state.verification.whatsappNumber}?text=${encodeURIComponent(t("verifyMsg", { code }))}`;
+  $("demoVerify").hidden = true;
   stopPolling();
-  if (sb) {
-    const started = Date.now();
-    pollTimer = setInterval(async () => {
-      if (Date.now() - started > 30 * 60 * 1000) return stopPolling();
-      const { data } = await sb.rpc("ad_status", { p_id: a.id, p_token: a.token });
-      if (data === "live") { stopPolling(); await showDone(); }
-    }, 4000);
-  }
+  const started = Date.now();
+  pollTimer = setInterval(async () => {
+    if (Date.now() - started > 30 * 60 * 1000) return stopPolling();
+    try {
+      const result = await api(`/api/ads/${a.id}/status`, "POST", { token: a.token });
+      if (result.status === "live") { stopPolling(); await showDone(); }
+      if (result.status === "gone") stopPolling();
+    } catch {}
+  }, 4000);
 }
 
 async function showDone() {
   const a = state.lastAd;
-  if (sb) await load();
-  else if (state.demoPending) { state.ads.unshift(state.demoPending); state.demoPending = null; render(); }
+  await load();
   const link = `${baseUrl()}#remove-${a.id}.${a.token}`;
   $("removeUrl").value = link;
   $("sendToMe").href = `https://wa.me/965${a.whatsapp}?text=${encodeURIComponent(t("selfMsg", { title: a.title, url: link }))}`;
@@ -311,19 +312,20 @@ async function showDone() {
 
 async function report(id) {
   if (state.reported.has(String(id))) return;
-  state.reported.add(String(id)); render();
-  if (sb) await sb.insert("reports", { ad_id: id });
+  try {
+    await api(`/api/ads/${id}/report`, "POST", {});
+    state.reported.add(String(id)); render();
+  } catch { note(t("eGeneric")); }
 }
 
 async function removeAd(id) {
   if (state.armed !== id) { state.armed = id; render(); return; }   // first tap arms, second tap removes
   state.armed = null;
   const token = mine.get(id);
-  if (sb) {
-    const { data, error } = await sb.rpc("remove_ad", { p_id: id, p_token: token });
-    if (error) { note(t("eRemove")); render(); return; }
-    if (!data) { mine.drop(id); note(t("adGone")); await load(); return; }
-  }
+  try {
+    const result = await api(`/api/ads/${id}/remove`, "POST", { token });
+    if (!result.removed) { mine.drop(id); note(t("adGone")); await load(); return; }
+  } catch { note(t("eRemove")); render(); return; }
   mine.drop(id);
   state.ads = state.ads.filter(a => String(a.id) !== String(id)); state.open = null;
   try { history.replaceState(null, "", location.pathname + location.search); } catch {}

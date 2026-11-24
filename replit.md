@@ -1,31 +1,25 @@
 # Serve Kuwait on Replit
 
-## Run
+## Run and database
 
-Click **Run** to start the **Start application** workflow, or run `npm run dev`.
-The server listens on `0.0.0.0:5000` for the Replit preview.
-Install dependencies with `npm ci` when setting up a fresh checkout.
-Node.js 22 is configured in `.replit`.
+The **Start application** workflow runs `npm run dev` on port 5000. The server uses the Replit-managed PostgreSQL database through `DATABASE_URL`.
 
-Wrangler runs the existing Cloudflare Pages site without changing its stack:
-- `public/`: plain HTML, CSS, and JavaScript; no frontend build step.
-- `functions/`: ad detail pages at `/a/<id>` and `/sitemap.xml`.
-- `supabase/`: existing database schema and separately hosted WhatsApp webhook.
+`server/schema.js` is the Drizzle schema source. Run `npm run db:push` only against the development database. Replit Publish applies production schema changes through its supported schema flow.
 
-## Existing services
+## Migration safety
 
-The production site keeps the Supabase URL and public publishable key in
-`public/config.js` and the Pages functions. Only `servekuwait.com` and
-`www.servekuwait.com` may connect to Supabase. Replit and other preview hosts use
-sample ads, and posting, reporting, or removing an ad stays local to that browser.
-The ad detail function returns not-found and the sitemap lists only the home page
-on preview hosts, so neither route reads production listings there. No development
-database setup is required for manual preview testing; do not edit the production
-Supabase values to enable it.
+The browser talks only to the same-origin Replit API. It must never receive database credentials, removal tokens from other listings, verification codes from other listings, or WhatsApp inbox records.
 
-The WhatsApp verification number is empty in the imported configuration;
-verification remains disabled as described in the README. Running the preview
-does not deploy the Supabase webhook or change Cloudflare production hosting.
+The owner selected **Asia** as the first publishing geography. Replit makes this choice permanent at first publish.
 
-Keep the existing structure, database, language support, and product scope in
-`README.md`. Do not replace Supabase or migrate the frontend for setup work.
+Do not run `scripts/migrate-from-supabase.mjs` until the owner provides the existing Supabase service-role key through Replit Secrets. The script reads source data and writes only to the Replit development database; it reports counts and exact row-match results and leaves Supabase unchanged.
+
+Keep the existing Cloudflare deployment and Supabase data intact until the owner separately approves a domain cutover or provider retirement. Do not publish or change DNS as part of routine code work.
+
+## Scheduled and WhatsApp behavior
+
+Run `npm run cleanup` as an hourly Replit Scheduled Deployment after the schema is published. It deletes only unverified ads older than 24 hours; verified expired ads are hidden from reads and retained as before.
+
+WhatsApp verification remains off unless `app_settings.require_verification` is true and the owner explicitly configures `WHATSAPP_ENABLED=true`, all WhatsApp secrets, and `WHATSAPP_BUSINESS_NUMBER`. Never enable it or invent credentials.
+
+Keep the existing four languages, categories, safety rules, and no-account user experience.

@@ -1,52 +1,60 @@
 # Serve Kuwait
 
-A free, Craigslist-simple job board for service jobs in Kuwait (cafés, kitchens, shops, salons, commercial cleaning), for expats already living in Kuwait. Live at **https://servekuwait.com**.
+Serve Kuwait is a free, plain-language job board for service jobs in Kuwait. It has no accounts and supports English, Arabic, Urdu, and Filipino.
 
-Two sides: **I'm looking for a job** (job openings from businesses) and **I'm looking for a worker** (people who want work). Languages: English, Arabic, Urdu, Filipino.
+## Replit app
 
-## How it fits together
+- `public/` contains the lightweight HTML, CSS, and JavaScript interface.
+- `server/index.js` serves the site, private listing APIs, individual ad pages, the sitemap, and the optional WhatsApp webhook.
+- `server/schema.js` is the Replit PostgreSQL schema source used by Drizzle and Replit's Publish schema flow.
+- `scripts/cleanup.mjs` removes unverified ads older than 24 hours. Expired verified ads stop appearing but retain the existing stored-data retention behavior.
+- `scripts/migrate-from-supabase.mjs` performs an owner-authorized, read-only Supabase export and imports all public and private records into the Replit development database.
 
-| Part | Where | Notes |
-|---|---|---|
-| Site | `public/` | Plain HTML/CSS/JS modules. No build step, no framework. |
-| Per-ad pages and sitemap | `functions/` (Cloudflare Pages Functions) | `/a/<id>` renders one ad (Google JobPosting data for job openings); `/sitemap.xml` |
-| Hosting | Cloudflare Pages (free) | Every merge to `main` deploys to servekuwait.com. Every pull request gets a preview link. |
-| Database | Supabase (project ref `fakbryjjjoyfyhierkhf`) | Postgres with row-level security. Full setup in `supabase/schema.sql`. |
-| WhatsApp verification | `supabase/functions/whatsapp-webhook/` | Deployed in Supabase. Switched off until the business number is connected. |
-
-The key in `public/config.js` is Supabase's **publishable** key: it's meant to be public, and the database rules decide what it can do. Never commit the service-role key, the database password or WhatsApp secrets.
-
-## Run it locally
+Run the Replit preview with:
 
 ```sh
 npm run dev
-# open the local preview; add ?lang=ar for Arabic
 ```
 
-Only `servekuwait.com` and `www.servekuwait.com` connect to Supabase. Replit, local, and Cloudflare preview hosts automatically use sample ads and do not send database requests. The ad detail function returns a not-found page on those hosts, and the preview sitemap contains only the home page. No development database setup is required; do not change the production Supabase values in `public/config.js` for preview testing.
+Apply the schema to the development database with:
 
-## Making a change
+```sh
+npm run db:push
+```
 
-1. Pick or open an issue. Assign yourself.
-2. Make a branch: `git checkout -b short-description`.
-3. Commit, push, open a pull request. Cloudflare posts a preview link on it.
-4. The other person checks the preview (phone and desktop, English and Arabic) and merges. Merging deploys.
+Replit Publish manages the production schema. Do not run development schema commands against production.
 
-**Database changes:** write the SQL as a new file in `supabase/migrations/` (e.g. `2026-11-22-add-bengali.sql`), mention it in the pull request, and apply it to Supabase when merging. Keep `supabase/schema.sql` up to date too.
+Run the read-only smoke tests with `npm test`. The optional end-to-end API test creates and removes temporary test listings in development only; set `REPLIT_DEV_DATABASE_OID` to the OID confirmed from Replit's development database before running `npm run test:api`.
 
-## Rules worth knowing
+## Data migration gate
 
-- Category keys (`kitchen`, `service_crew`, `cafe`, `shop_sales`, `cleaning`, `salon`, `other`) and the English job titles must stay spelled exactly as they are: the database check and the outreach bot use the same values.
-- **New job title or category:** add it to `CATEGORIES` in `config.js`, its label to every language in `i18n.js`, and the pair to `ads_category_job_title_check` in the database.
-- **New language:** add it to `LANGS` in `config.js`, a block in `i18n.js`, the `lang` check in the database, and replies in the webhook.
-- Out of scope on purpose: drivers and delivery, household jobs, construction, part-time or side jobs, overseas recruitment. The site and database both reject them.
-- Worker ads are `noindex` so workers' phone numbers stay out of search engines.
-- Keep it simple: no accounts, one short form, WhatsApp for contact.
+The Replit API keeps removal tokens and verification codes server-side. Public listing responses include only visible, verified, unexpired ads. The posting API preserves the listing rules, per-number rate limit, reporting threshold, and token-protected removal/status checks.
 
-## Deploys
+The data copy must run only after the owner provides `SUPABASE_SERVICE_ROLE_KEY` through Replit Secrets. The import script reads the Supabase tables without changing them, copies ads, reports, the verification setting, and the WhatsApp inbox, then checks exact record counts and contents against the Replit development database. It stops on missing access or mismatches. Never place the service-role key in source files or terminal output.
 
-Cloudflare Pages is linked to this repo (build command: none, output directory: `public`, functions in `functions/`). Every merge to `main` goes live on servekuwait.com; every pull request gets a preview link. Headers and caching are in `public/_headers`. Removed ads disappear at once because ad pages aren't cached.
+To run the copy after the schema is ready, set `REPLIT_DEV_DATABASE_OID` to the database OID confirmed from Replit's development database. The script compares that value to the connected database before it reads or writes any listing data:
 
-Run it locally with the functions: `npx wrangler pages dev public`.
+```sh
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> node scripts/migrate-from-supabase.mjs
+```
 
-(Until 2026-11-22 the site was on Netlify; it moved because the free plan's monthly credits ran out.)
+Keep the Supabase database and Cloudflare Pages deployment intact for rollback. Do not change DNS or retire either provider without the owner's separate approval.
+
+## Scheduled cleanup
+
+Configure a Replit Scheduled Deployment to run `npm run cleanup` hourly (for example, at minute 7). The command is a one-shot job and exits after deleting pending ads older than 24 hours. Replit must apply the schema to the published database before the scheduled deployment is enabled.
+
+## WhatsApp verification
+
+Verification remains governed by `app_settings.require_verification`. The Replit webhook returns not found unless verification is enabled in that setting, `WHATSAPP_ENABLED=true` is explicitly set, and all required owner-provided WhatsApp credentials and the connected business number are configured. Required secret names: `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_ID`. The configured business number is `WHATSAPP_BUSINESS_NUMBER`. Do not enable verification before the business number and credentials are ready.
+
+## Existing product rules
+
+- Supported languages: English (`en`), Arabic (`ar`), Urdu (`ur`), and Filipino (`tl`).
+- Categories and approved job titles are defined in `public/config.js`; translated labels are in `public/i18n.js`.
+- Out-of-scope work, fee requests, and personal ID numbers remain rejected.
+- Worker listings remain `noindex`; hiring ads include `JobPosting` structured data.
+- The sitemap lists only live hiring ads.
+- Keep the existing no-account experience and business rules.
+
+The original `supabase/` schema and Cloudflare Pages functions are retained as historical rollback references; the Replit server does not call them.

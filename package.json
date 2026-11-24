@@ -1,11 +1,15 @@
 {
   "name": "serve-kuwait",
+  "type": "module",
   "private": true,
   "version": "1.0.0",
   "description": "A free, Craigslist-simple job board for service jobs in Kuwait (cafés, kitchens, shops, salons, commercial cleaning), for expats already living in Kuwait. Live at **https://servekuwait.com**.",
   "scripts": {
-    "dev": "wrangler pages dev public --ip 0.0.0.0 --port 5000 --compatibility-date 2026-11-24",
-    "test": "node scripts/smoke-test.mjs"
+    "dev": "node server/index.js",
+    "db:push": "drizzle-kit push",
+    "cleanup": "node scripts/cleanup.mjs",
+    "test": "node scripts/smoke-test.mjs",
+    "test:api": "node scripts/test-api-flows.mjs"
   },
   "repository": {
     "type": "git",
@@ -18,6 +22,9 @@
   },
   "homepage": "https://github.com/amaalgharaballi/Serve-kuwait#readme",
   "dependencies": {
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
     "wrangler": "^4.168.0"
   }
 }
