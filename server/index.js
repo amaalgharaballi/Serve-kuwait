@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { createEmployerService } from "./employers.js";
+import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import {
   AREAS,
   BENEFITS,
@@ -17,6 +19,7 @@ import {
 const { Pool } = pg;
 const root = resolve(fileURLToPath(new URL("../public", import.meta.url)));
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
+const employers = createEmployerService(pool);
 const port = Number(process.env.PORT || 5000);
 const siteUrl = (process.env.PUBLIC_SITE_URL || "https://servekuwait.com").replace(/\/+$/, "");
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
@@ -123,7 +126,10 @@ function validateAd(input) {
   add(salary === null || (Number.isInteger(salary) && salary >= 0 && salary <= 5000), "eMissing");
   add(description.length >= 10 && description.length <= 800, "eMissing");
   add(posterName.length >= 2 && posterName.length <= 60, "eMissing");
-  add(/^[4569]\d{7}$/.test(whatsapp), "ePhone");
+  const validContact = input.employer_verified_phone === true
+    ? /^\d{8}$/.test(whatsapp)
+    : /^[4569]\d{7}$/.test(whatsapp);
+  add(validContact, "ePhone");
   add(kind === "seeking" ? Number.isInteger(age) && age >= 18 && age <= 75 : age === null, "eAge");
   add(kind === "seeking" ? TRANSFER.includes(canTransfer) : canTransfer === null, "eTransfer");
   add(kind === "seeking"
@@ -158,7 +164,12 @@ const adStyle = `@font-face{font-family:"Readex Pro";font-weight:400;font-displa
 *{box-sizing:border-box}body{margin:0;background:#F7F5F0;color:#14213D;font:400 16px/1.55 "Readex Pro","Noto Sans Arabic",system-ui,sans-serif}header{background:#fff;border-bottom:1px solid #E2DED5}header a{display:inline-flex;align-items:center;gap:10px;padding:14px 20px;text-decoration:none;font-size:22px;color:#14213D}header b{font-weight:600}header span{color:#0E4C92}main{max-width:640px;margin:24px auto 40px;padding:0 16px}.card{background:#fff;border:1px solid #E2DED5;border-radius:12px;padding:22px}.kind{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:2px 8px;border:1.5px solid #0E4C92;background:#0E4C92;color:#fff}.kind.s{background:#fff;border-color:#14213D;color:#14213D}h1{font-size:26px;line-height:1.2;margin:12px 0 4px}.meta{color:#5A6478}.pay{font-size:20px;font-weight:600;margin:12px 0 0}.tag{display:inline-block;font-size:13px;background:#E3EEFA;color:#0E4C92;border-radius:6px;padding:1px 8px;margin-top:8px}p.d{white-space:pre-line;margin:16px 0}.facts{color:#5A6478;font-size:14px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 20px;border-radius:12px;font-weight:600;text-decoration:none;margin:18px 10px 0 0}.wa{background:#1F7A4D;color:#fff}.all{border:1px solid #8A8F9C;color:#14213D;background:#fff}.trust{margin-top:22px;font-size:14px;color:#14213D}@media(max-width:600px){.btn{width:100%;margin-right:0}}`;
 const mark = `<svg width="37" height="28" viewBox="4 11 56 42" aria-hidden="true"><path d="M8 31a16 16 0 0 1 32 0z" fill="#0E4C92"/><path d="M24 33a16 16 0 0 0 32 0z" fill="#F2B33D"/></svg>`;
 
-function detailPage({ title, description, url, index, body, jsonld, status = 200 }) {
+function detailPage({ title, description, url, index, body, jsonld, status = 200, contactHref, businessLink }) {
+  if (contactHref) body = body.replace(/href="https:\/\/wa\.me\/965[^"]*"/, `href="${esc(contactHref)}"`);
+  if (businessLink) {
+    const end = body.lastIndexOf("</div>");
+    if (end >= 0) body = body.slice(0, end) + businessLink + body.slice(end);
+  }
   const image = `${siteUrl}/assets/og.png`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}">${index ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${esc(url)}"><meta property="og:type" content="website"><meta property="og:site_name" content="Serve Kuwait"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image"><link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg"><link rel="preload" href="/fonts/readex-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><style>${adStyle}</style>${jsonld ? `<script type="application/ld+json">${jsonld}</script>` : ""}</head><body><header><a href="/">${mark}<span><b style="color:#14213D">serve</b> kuwait</span></a></header><main>${body}<p class="trust">Serve Kuwait is free for workers. Never pay anyone to get a job.</p></main></body></html>`;
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, must-revalidate", "x-content-type-options": "nosniff" } });
@@ -178,13 +189,19 @@ async function handleAdPage(req, res, id) {
     const page = gonePage();
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
   }
-  const result = await pool.query(`select ${publicColumns}, verified_at from ads where id = $1`, [id]);
+  const result = await pool.query(`select ${publicColumns}, verified_at, business_id from ads where id = $1`, [id]);
   const ad = result.rows[0];
   if (!adIsLive(ad)) {
     const page = gonePage();
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
   }
   const hiring = ad.kind === "hiring";
+  let business = null;
+  if (hiring && ad.business_id) {
+    await employers.recordView(ad.id, req.headers["user-agent"]);
+    business = await employers.renderAdBusinessLink(ad.business_id);
+  }
+  const pageText = EMPLOYER_STRINGS[ad.lang] || EMPLOYER_STRINGS.en;
   const url = `${siteUrl}/a/${ad.id}`;
   const benefits = (ad.benefits || []).map(item => benefitLabel[item] || item).join(", ");
   const benefitsText = benefits ? ` + ${benefits}` : "";
@@ -214,13 +231,24 @@ async function handleAdPage(req, res, id) {
     structuredData = JSON.stringify(job).replace(/</g, "\\u003c");
   }
   const canonical = canonicalHosts.has(new URL(req.url, `http://${req.headers.host}`).hostname.toLowerCase());
-  const page = detailPage({ title, description, url, index: hiring && canonical, body, jsonld: structuredData });
+  const businessLink = business
+    ? `<a class="btn all" href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(ad.lang)}">${esc(pageText.openBusiness)}</a>`
+    : undefined;
+  const contactHref = hiring && business
+    ? `/contact/${ad.id}?text=${encodeURIComponent(message)}`
+    : undefined;
+  const page = detailPage({
+    title, description, url, index: hiring && canonical, body, jsonld: structuredData,
+    contactHref, businessLink
+  });
   res.writeHead(page.status, Object.fromEntries(page.headers)); res.end(await page.text());
 }
 
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/ads") {
-    const rows = await pool.query(`select ${publicColumns} from ads
+    const rows = await pool.query(`select ${publicColumns},
+      (select b.slug from businesses b where b.id = ads.business_id) as business_slug
+      from ads
       where hidden = false and verified_at is not null and expires_at > now()
       order by created_at desc limit 1000`);
     return sendJson(res, 200, rows.rows);
@@ -236,7 +264,23 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "POST" && url.pathname === "/api/ads") {
     const input = await readJson(req);
-    const validated = validateAd(input);
+    let businessId = null;
+    let validationInput = input;
+    if (input.kind === "hiring") {
+      const employer = await employers.resolveSession(req);
+      if (!employer) return sendJson(res, 401, { error: "employer_login_required" });
+      if (!employer.business) return sendJson(res, 409, { error: "business_profile_required" });
+      businessId = employer.business.id;
+      validationInput = {
+        ...input,
+        area: employer.business.area,
+        poster_name: employer.business.name,
+        whatsapp: employer.business.whatsapp,
+        is_business: true,
+        employer_verified_phone: true
+      };
+    }
+    const validated = validateAd(validationInput);
     if (validated.error) return sendJson(res, 400, { error: validated.error });
     const settings = await pool.query("select require_verification from app_settings where id = 1");
     const requiresVerification = settings.rows[0]?.require_verification === true;
@@ -259,16 +303,17 @@ async function handleApi(req, res, url) {
       const code = requiresVerification ? String(randomInt(0, 1_000_000)).padStart(6, "0") : null;
       const verifiedAt = requiresVerification ? null : new Date();
       const values = [
-        id, validated.ad.kind, validated.ad.lang, validated.ad.category,
+        id, businessId, validated.ad.kind, validated.ad.lang, validated.ad.category,
         validated.ad.job_title, validated.ad.title, validated.ad.area, validated.ad.salary,
         validated.ad.benefits, validated.ad.can_transfer, validated.ad.residency_title,
         validated.ad.description, validated.ad.poster_name, validated.ad.whatsapp,
         validated.ad.age, token, code, verifiedAt
       ];
       await client.query(`insert into ads
-        (id, kind, lang, category, job_title, title, area, salary, benefits, can_transfer,
+        (id, business_id, kind, lang, category, job_title, title, area, salary, benefits, can_transfer,
          residency_title, description, poster_name, whatsapp, age, delete_token, verify_code, verified_at)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, values);
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, values);
+      if (businessId) await client.query("insert into ad_stats (ad_id) values ($1) on conflict (ad_id) do nothing", [id]);
       await client.query("commit");
       return sendJson(res, 201, { id, deleteToken: token, status: requiresVerification ? "pending" : "live", verificationCode: code });
     } catch (error) {
@@ -328,8 +373,11 @@ async function handleSitemap(res) {
     order by created_at desc limit 5000`);
   const canonical = `<url><loc>${rootUrl}</loc><changefreq>hourly</changefreq></url>`;
   const adUrls = rows.rows.map(row => `<url><loc>${rootUrl}a/${row.id}</loc><lastmod>${new Date(row.created_at).toISOString().slice(0, 10)}</lastmod></url>`).join("");
+  const businessUrls = (await employers.listBusinessSlugs()).map(row =>
+    `<url><loc>${rootUrl}b/${encodeURIComponent(row.slug)}</loc><lastmod>${new Date(row.created_at).toISOString().slice(0, 10)}</lastmod></url>`
+  ).join("");
   res.writeHead(200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=900", "x-content-type-options": "nosniff" });
-  res.end(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${canonical}${adUrls}</urlset>`);
+  res.end(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${canonical}${adUrls}${businessUrls}</urlset>`);
 }
 
 function webhookSignatureOk(raw, signature) {
@@ -462,9 +510,19 @@ const server = createServer(async (req, res) => {
       await pool.query("select 1");
       return sendJson(res, 200, { ok: true });
     }
+    if (url.pathname.startsWith("/api/employer/") &&
+        await employers.handleApi(req, res, url, readJson)) return;
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     if (url.pathname === "/webhooks/whatsapp") return await handleWebhook(req, res, url);
     if (url.pathname === "/sitemap.xml" && req.method === "GET") return await handleSitemap(res);
+    const contact = url.pathname.match(/^\/contact\/([0-9a-f-]{36})$/i);
+    if (contact && req.method === "GET") {
+      return await employers.contactRedirect(res, contact[1], url.searchParams.get("text"), req.headers["user-agent"]);
+    }
+    const businessPage = url.pathname.match(/^\/b\/([^/]+)$/);
+    if (businessPage && req.method === "GET") {
+      return await employers.renderBusinessPage(res, businessPage[1], url, siteUrl);
+    }
     const adPage = url.pathname.match(/^\/a\/([^/]+)$/);
     if (adPage && req.method === "GET") return await handleAdPage(req, res, adPage[1]);
     if (req.method !== "GET" && req.method !== "HEAD") return sendText(res, 405, "method not allowed");

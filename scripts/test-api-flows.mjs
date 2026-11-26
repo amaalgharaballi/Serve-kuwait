@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
@@ -17,6 +17,10 @@ if (!/^\d+$/.test(expectedOid || "")) {
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
 const marker = `API flow test ${randomUUID()}`;
 const created = [];
+const employerPhones = new Set();
+
+const hash = (value, purpose) => createHmac("sha256", process.env.SESSION_SECRET)
+  .update(`${purpose}:${value}`).digest("hex");
 
 function requestWithHost(port, path, host) {
   return new Promise((resolvePromise, reject) => {
@@ -59,7 +63,7 @@ async function waitFor(url, child) {
   throw new Error("The test application did not become ready.");
 }
 
-async function postAd(origin, kind) {
+async function postAd(origin, kind, { cookie, expectedStatus = 201 } = {}) {
   const phone = `${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
   const description = `${marker} describes a suitable Kuwait service job.`;
   const body = {
@@ -80,17 +84,28 @@ async function postAd(origin, kind) {
     no_fees: kind === "hiring",
     in_kuwait: kind === "seeking"
   };
+  const headers = { "content-type": "application/json" };
+  if (cookie) headers.cookie = cookie;
   const response = await fetch(`${origin}/api/ads`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers,
     body: JSON.stringify(body)
   });
-  assert.equal(response.status, 201, `The ${kind} test ad should be accepted.`);
+  assert.equal(response.status, expectedStatus, `The ${kind} test ad should return ${expectedStatus}.`);
   const result = await response.json();
+  if (!response.ok) return result;
   created.push({ id: result.id, token: result.deleteToken, description });
   assert.equal(result.status, "live");
   assert.equal(result.verificationCode, null);
   return result;
+}
+
+async function postJson(origin, path, body, headers = {}) {
+  return fetch(`${origin}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body)
+  });
 }
 
 async function main() {
@@ -102,22 +117,158 @@ async function main() {
   }
   const port = await unusedPort();
   const origin = `http://127.0.0.1:${port}`;
+  let productionChild;
   const child = spawn(process.execPath, ["server/index.js"], {
     cwd: root,
-    env: { ...process.env, PORT: String(port) },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      NODE_ENV: "development",
+      REPLIT_DEPLOYMENT: "",
+      WHATSAPP_TOKEN: "",
+      WHATSAPP_PHONE_NUMBER_ID: "",
+      WHATSAPP_OTP_TEMPLATE: "",
+      WHATSAPP_OTP_LANG: ""
+    },
     stdio: ["ignore", "pipe", "pipe"]
   });
   let output = "";
   child.stdout.on("data", chunk => { output += chunk.toString(); });
   child.stderr.on("data", chunk => { output += chunk.toString(); });
+  const phoneHashes = new Set();
+  const requestIpHashes = new Set();
+  const codeLogs = () => [...output.matchAll(/Development employer login OTP: (\d{6})/g)].map(match => match[1]);
+  const requestOtp = async (phone, ip, expectedStatus = 200) => {
+    employerPhones.add(phone);
+    phoneHashes.add(hash(phone, "otp-phone"));
+    requestIpHashes.add(hash(ip, "otp-ip"));
+    const previousLogCount = codeLogs().length;
+    const response = await postJson(origin, "/api/employer/otp/request", { phone }, { "x-forwarded-for": ip });
+    const data = await response.json();
+    assert.equal(response.status, expectedStatus, `OTP request should return ${expectedStatus}.`);
+    assert.equal(Object.hasOwn(data, "code"), false, "The OTP must never be returned to the browser.");
+    if (response.ok) {
+      const deadline = Date.now() + 5_000;
+      while (codeLogs().length <= previousLogCount && Date.now() < deadline) await delay(20);
+      assert.ok(codeLogs().length > previousLogCount, "Development OTP should be written to the server console.");
+      return { response, data, code: codeLogs().at(-1) };
+    }
+    return { response, data };
+  };
   try {
     await waitFor(`${origin}/health`, child);
-    const hiring = await postAd(origin, "hiring");
+    const phone = () => `+965${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
+    const firstIp = "198.51.100.10";
+
+    await postAd(origin, "hiring", { expectedStatus: 401 });
+    const anonymousHiring = await fetch(`${origin}/api/ads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "hiring" }) });
+    assert.equal(anonymousHiring.status, 401, "Anonymous users must not post hiring ads.");
+
+    const ratePhone = phone();
+    await requestOtp(ratePhone, firstIp);
+    const oneMinuteLimit = await requestOtp(ratePhone, firstIp, 429);
+    assert.ok(oneMinuteLimit.data.retryAfterSeconds > 0);
+    for (let i = 1; i < 5; i++) {
+      await pool.query(
+        "update employer_otp_send_events set created_at = now() - interval '61 seconds' where phone_hash = $1",
+        [hash(ratePhone, "otp-phone")]
+      );
+      await requestOtp(ratePhone, `198.51.100.${10 + i}`);
+    }
+    await pool.query(
+      "update employer_otp_send_events set created_at = now() - interval '61 seconds' where phone_hash = $1",
+      [hash(ratePhone, "otp-phone")]
+    );
+    const phoneHourLimit = await requestOtp(ratePhone, "198.51.100.20", 429);
+    assert.ok(phoneHourLimit.data.retryAfterSeconds > 0);
+
+    const ipLimit = "198.51.100.99";
+    for (let i = 0; i < 20; i++) await requestOtp(`+965${String(10_000_000 + i)}`, ipLimit);
+    const ipHourLimit = await requestOtp(phone(), ipLimit, 429);
+    assert.ok(ipHourLimit.data.retryAfterSeconds > 0);
+
+    const badLoginPhone = phone();
+    const badOtp = await requestOtp(badLoginPhone, "198.51.100.31");
+    const storedOtp = await pool.query(
+      "select code_hash from employer_otp_challenges where phone = $1 order by created_at desc limit 1",
+      [badLoginPhone]
+    );
+    assert.match(storedOtp.rows[0]?.code_hash || "", /^[a-f0-9]{64}$/i);
+    assert.notEqual(storedOtp.rows[0]?.code_hash, badOtp.code, "OTP storage must contain only a hash.");
+    const wrongCode = badOtp.code === "000000" ? "000001" : "000000";
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const result = await postJson(origin, "/api/employer/otp/verify", { phone: badLoginPhone, code: wrongCode });
+      assert.equal(result.status, 400, "Wrong OTP attempts should be rejected.");
+      const data = await result.json();
+      assert.equal(data.error, "otp_invalid");
+      assert.equal(data.attemptsRemaining, 5 - attempt);
+    }
+    const usedOtp = await postJson(origin, "/api/employer/otp/verify", { phone: badLoginPhone, code: badOtp.code });
+    assert.equal(usedOtp.status, 410, "The challenge must be void after five wrong attempts.");
+    employerPhones.add(badLoginPhone);
+
+    const expiredPhone = phone();
+    const expiredOtp = await requestOtp(expiredPhone, "198.51.100.30");
+    await pool.query(
+      "update employer_otp_challenges set expires_at = now() - interval '1 second' where phone = $1",
+      [expiredPhone]
+    );
+    const expiredResponse = await postJson(origin, "/api/employer/otp/verify", {
+      phone: expiredPhone, code: expiredOtp.code
+    });
+    assert.equal(expiredResponse.status, 410, "OTP challenges must expire after five minutes.");
+
+    const employerPhone = `+9652${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
+    const loginOtp = await requestOtp(employerPhone, "198.51.100.32");
+    const loginResponse = await postJson(origin, "/api/employer/otp/verify", {
+      phone: employerPhone, code: loginOtp.code
+    });
+    assert.equal(loginResponse.status, 200);
+    const loginData = await loginResponse.json();
+    assert.equal(loginData.authenticated, true);
+    assert.equal(loginData.business, null);
+    assert.doesNotMatch(JSON.stringify(loginData), /\d{6}/, "The OTP code must not be echoed in the login response.");
+    const setCookie = loginResponse.headers.get("set-cookie") || "";
+    assert.match(setCookie, /HttpOnly/i);
+    assert.match(setCookie, /Secure/i);
+    assert.match(setCookie, /SameSite=Lax/i);
+    assert.match(setCookie, /Max-Age=2592000/);
+    const cookie = setCookie.split(";")[0];
+
+    const me = await fetch(`${origin}/api/employer/me`, { headers: { cookie } }).then(response => response.json());
+    assert.equal(me.authenticated, true);
+    assert.equal(me.phone, employerPhone);
+    const beforeProfile = await fetch(`${origin}/api/employer/ads`, { headers: { cookie } });
+    assert.equal(beforeProfile.status, 409, "Employers must create a profile before posting or managing jobs.");
+    await postAd(origin, "hiring", { cookie, expectedStatus: 409 });
+
+    const profileResponse = await fetch(`${origin}/api/employer/business`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        name: marker,
+        area: "Salmiya",
+        about: `${marker} local business profile`,
+        instagram: "@serve.test"
+      })
+    });
+    assert.equal(profileResponse.status, 200);
+    const profile = (await profileResponse.json()).business;
+    assert.equal(profile.phone, employerPhone);
+    assert.equal(profile.plan, "free");
+    assert.match(profile.slug, /^api-flow-test-/);
+    assert.equal(profile.instagram, "serve.test");
+
+    const hiring = await postAd(origin, "hiring", { cookie });
     const seeking = await postAd(origin, "seeking");
 
     const listings = await fetch(`${origin}/api/ads`).then(response => response.json());
     const publicHiring = listings.find(row => row.id === hiring.id);
     assert.ok(publicHiring, "A live job opening should appear in the public list.");
+    assert.equal(publicHiring.poster_name, marker, "The employer profile name must replace submitted values.");
+    assert.equal(publicHiring.area, "Salmiya");
+    assert.equal(publicHiring.whatsapp, employerPhone.slice(4));
+    assert.equal(publicHiring.business_slug, profile.slug);
     assert.equal(Object.hasOwn(publicHiring, "delete_token"), false);
     assert.equal(Object.hasOwn(publicHiring, "verify_code"), false);
 
@@ -126,6 +277,8 @@ async function main() {
     assert.equal(hiringPage.status, 200);
     assert.match(hiringHtml, /"@type":"JobPosting"/);
     assert.doesNotMatch(hiringHtml, /name="robots" content="noindex"/);
+    assert.match(hiringHtml, new RegExp(`/contact/${hiring.id}`));
+    assert.match(hiringHtml, new RegExp(`/b/${profile.slug}`));
 
     const workerPage = await requestWithHost(port, `/a/${seeking.id}`, "servekuwait.com");
     const workerHtml = workerPage.body;
@@ -135,7 +288,57 @@ async function main() {
 
     const sitemap = await fetch(`${origin}/sitemap.xml`).then(response => response.text());
     assert.match(sitemap, new RegExp(`/a/${hiring.id}`));
+    assert.match(sitemap, new RegExp(`/b/${profile.slug}`));
     assert.doesNotMatch(sitemap, new RegExp(`/a/${seeking.id}`));
+
+    const businessPageResponse = await fetch(`${origin}/b/${profile.slug}?lang=ar`);
+    const businessHtml = await businessPageResponse.text();
+    assert.equal(businessPageResponse.status, 200);
+    assert.match(businessHtml, /lang="ar" dir="rtl"/);
+    assert.match(businessHtml, new RegExp(marker));
+    assert.match(businessHtml, new RegExp(`/a/${hiring.id}`));
+
+    const ordinaryView = await fetch(`${origin}/a/${hiring.id}`, { headers: { "user-agent": "Mozilla/5.0 API flow test" } });
+    assert.equal(ordinaryView.status, 200);
+    const botView = await fetch(`${origin}/a/${hiring.id}`, { headers: { "user-agent": "Googlebot" } });
+    assert.equal(botView.status, 200);
+    const contactTap = await fetch(`${origin}/contact/${hiring.id}?text=Interested`, {
+      redirect: "manual", headers: { "user-agent": "Mozilla/5.0 API flow test" }
+    });
+    assert.equal(contactTap.status, 302);
+    assert.match(contactTap.headers.get("location"), new RegExp(`wa\\.me/965${employerPhone.slice(4)}`));
+    const botTap = await fetch(`${origin}/contact/${hiring.id}?text=bot`, {
+      redirect: "manual", headers: { "user-agent": "Googlebot" }
+    });
+    assert.equal(botTap.status, 302);
+    const dashboard = await fetch(`${origin}/api/employer/ads`, { headers: { cookie } }).then(response => response.json());
+    const dashboardAd = dashboard.ads.find(row => row.id === hiring.id);
+    assert.ok(dashboardAd);
+    assert.equal(dashboardAd.views, 2, "Obvious bots should not count as ad page views.");
+    assert.equal(dashboardAd.contact_taps, 1, "Obvious bots should not count as contact taps.");
+
+    const renew = await fetch(`${origin}/api/employer/ads/${hiring.id}/renew`, {
+      method: "POST", headers: { "content-type": "application/json", cookie }, body: "{}"
+    });
+    assert.equal(renew.status, 200);
+
+    const otherPhone = phone();
+    const otherOtp = await requestOtp(otherPhone, "198.51.100.33");
+    const otherLogin = await postJson(origin, "/api/employer/otp/verify", { phone: otherPhone, code: otherOtp.code });
+    assert.equal(otherLogin.status, 200);
+    const otherCookie = (otherLogin.headers.get("set-cookie") || "").split(";")[0];
+    const otherProfile = await fetch(`${origin}/api/employer/business`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie: otherCookie },
+      body: JSON.stringify({ name: "Other test business", area: "Hawalli", about: "Another unrelated business." })
+    });
+    assert.equal(otherProfile.status, 200);
+    const crossAccountRemove = await fetch(`${origin}/api/employer/ads/${hiring.id}/remove`, {
+      method: "DELETE", headers: { cookie: otherCookie }
+    });
+    assert.equal(crossAccountRemove.status, 200);
+    assert.equal((await crossAccountRemove.json()).removed, false, "Employers must not remove another business's job.");
+    employerPhones.add(otherPhone);
 
     for (let i = 0; i < 3; i++) {
       const report = await fetch(`${origin}/api/ads/${hiring.id}/report`, { method: "POST" });
@@ -144,7 +347,13 @@ async function main() {
     const afterReports = await fetch(`${origin}/api/ads`).then(response => response.json());
     assert.equal(afterReports.some(row => row.id === hiring.id), false, "Three reports should hide a listing.");
 
-    for (const ad of created) {
+    const employerRemove = await fetch(`${origin}/api/employer/ads/${hiring.id}/remove`, {
+      method: "DELETE", headers: { cookie }
+    });
+    assert.equal(employerRemove.status, 200);
+    assert.equal((await employerRemove.json()).removed, true);
+
+    for (const ad of created.filter(item => item.id !== hiring.id)) {
       const removal = await fetch(`${origin}/api/ads/${ad.id}/remove`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -152,10 +361,63 @@ async function main() {
       });
       assert.equal((await removal.json()).removed, true, "The private removal token should remove its own ad.");
     }
-    console.log("PASS posting, private tokens, reports, removal, JobPosting data, worker noindex, and sitemap filtering.");
+    const logout = await postJson(origin, "/api/employer/logout", {}, { cookie });
+    assert.equal(logout.status, 200);
+    assert.match(logout.headers.get("set-cookie") || "", /Max-Age=0/);
+    const loggedOut = await fetch(`${origin}/api/employer/me`, { headers: { cookie } }).then(response => response.json());
+    assert.equal(loggedOut.authenticated, false);
+
+    const productionPort = await unusedPort();
+    const productionOrigin = `http://127.0.0.1:${productionPort}`;
+    productionChild = spawn(process.execPath, ["server/index.js"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        PORT: String(productionPort),
+        NODE_ENV: "production",
+        REPLIT_DEPLOYMENT: "1",
+        SESSION_SECRET: "",
+        WHATSAPP_TOKEN: "",
+        WHATSAPP_PHONE_NUMBER_ID: ""
+      },
+      stdio: "ignore"
+    });
+    await waitFor(`${productionOrigin}/health`, productionChild);
+    const productionStatus = await fetch(`${productionOrigin}/api/employer/me`).then(response => response.json());
+    assert.equal(productionStatus.loginAvailable, false);
+    const productionOtp = await postJson(productionOrigin, "/api/employer/otp/request", { phone: phone() });
+    assert.equal(productionOtp.status, 503);
+    assert.equal((await productionOtp.json()).error, "login_coming_soon");
+    productionChild.kill("SIGTERM");
+    await Promise.race([
+      new Promise(resolvePromise => productionChild.once("exit", resolvePromise)),
+      delay(2_000)
+    ]);
+    productionChild = null;
+    console.log("PASS employer OTP/rate limits, profile-gated posting, business pages, stats, ownership, and existing worker/ad flows.");
   } finally {
+    if (productionChild?.exitCode === null) {
+      productionChild.kill("SIGTERM");
+      await Promise.race([
+        new Promise(resolvePromise => productionChild.once("exit", resolvePromise)),
+        delay(2_000)
+      ]);
+      if (productionChild.exitCode === null) productionChild.kill("SIGKILL");
+    }
+    const phones = [...employerPhones];
+    if (phones.length) {
+      await pool.query("delete from employer_sessions where phone = any($1::text[])", [phones]).catch(() => {});
+      await pool.query("delete from businesses where phone = any($1::text[])", [phones]).catch(() => {});
+      await pool.query("delete from employer_otp_challenges where phone = any($1::text[])", [phones]).catch(() => {});
+    }
     for (const ad of created) {
       await pool.query("delete from ads where id = $1 or description = $2", [ad.id, ad.description]).catch(() => {});
+    }
+    if (phoneHashes.size || requestIpHashes.size) {
+      await pool.query(
+        "delete from employer_otp_send_events where phone_hash = any($1::text[]) or ip_hash = any($2::text[])",
+        [[...phoneHashes], [...requestIpHashes]]
+      ).catch(() => {});
     }
     await pool.query("delete from ads where description like $1", [`%${marker}%`]).catch(() => {});
     if (child.exitCode === null) {

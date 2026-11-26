@@ -20,12 +20,15 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=employer-accounts-3">
 </head>
 <body>
 <header><div class="wrap">
   <a class="logo" href="#" id="home" aria-label="Serve Kuwait"><img src="assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b id="wmA">serve</b> <span id="wmB">kuwait</span></span></a>
-  <select id="lang" aria-label="Language"></select>
+  <div class="header-actions">
+    <button type="button" id="employerBtn">Employer</button>
+    <select id="lang" aria-label="Language"></select>
+  </div>
 </div></header>
 
 <div class="hero" id="hero"><div class="wrap">
@@ -55,10 +58,15 @@
     <p class="note" id="demoNote" hidden></p>
   </section>
 
+  <section id="employer" hidden>
+    <div id="employerContent" aria-live="polite"></div>
+  </section>
+
   <section id="post" hidden>
     <form id="form" novalidate>
       <h1 id="fTitle"></h1>
       <p class="sub" data-i18n="formIntro"></p>
+      <div id="hiringBusinessSummary" class="keep h-only" hidden></div>
       <label><span data-i18n="fCategory"></span><select name="category" required></select></label>
       <label id="jobSelRow"><span data-i18n="fJob"></span><select name="job_title" required disabled></select></label>
       <label id="jobOtherRow" hidden><span data-i18n="fJobOther"></span><input name="job_other" maxlength="40" autocomplete="off"></label>
@@ -67,11 +75,11 @@
       <fieldset class="s-only radios"><legend data-i18n="fTransfer"></legend><div id="transferRadios"></div></fieldset>
       <label class="s-only"><span><span data-i18n="fResidency"></span> <small data-i18n="fResidencyHint"></small></span><input name="residency_title" maxlength="60" autocomplete="off"></label>
       <label class="s-only"><span><span data-i18n="fSalaryS"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_s" type="number" inputmode="numeric" min="0" max="5000"></label>
-      <label><span id="lArea"></span><select name="area" required></select></label>
+      <label id="areaField"><span id="lArea"></span><select name="area" required></select></label>
       <label><span><span id="lDetails"></span> <small id="hDetails"></small></span><textarea name="description" maxlength="800" required></textarea></label>
-      <label><span id="lName"></span><input name="poster_name" maxlength="60" required></label>
+      <label id="posterField"><span id="lName"></span><input name="poster_name" maxlength="60" required></label>
       <label class="s-only"><span data-i18n="fAge"></span><input name="age" type="number" inputmode="numeric" min="18" max="75"></label>
-      <label><span><span data-i18n="fWhatsapp"></span> <small data-i18n="fWhatsappHint"></small></span><input name="whatsapp" inputmode="tel" placeholder="9xxxxxxx" required></label>
+      <label id="whatsappField"><span><span data-i18n="fWhatsapp"></span> <small data-i18n="fWhatsappHint"></small></span><input name="whatsapp" inputmode="tel" placeholder="9xxxxxxx" required></label>
       <div id="checksHiring" class="h-only">
         <label class="check"><input type="checkbox" name="isBusiness"><span data-i18n="cBusiness"></span></label>
         <label class="check" style="margin-top:10px"><input type="checkbox" name="noFees"><span data-i18n="cNoFees"></span></label>
@@ -109,6 +117,6 @@
   <details><summary data-i18n="rulesTitle">Rules and privacy</summary><ul id="rules"></ul></details>
 </div></footer>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=employer-accounts-3"></script>
 </body>
 </html>

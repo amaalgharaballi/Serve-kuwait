@@ -20,7 +20,7 @@ Keep the existing Cloudflare deployment and Supabase data intact until the owner
 
 ## Scheduled and WhatsApp behavior
 
-Run `npm run cleanup` as an hourly Replit Scheduled Deployment after the schema is published. It deletes only unverified ads older than 24 hours; verified expired ads are hidden from reads and retained as before.
+Run `npm run cleanup` as an hourly Replit Scheduled Deployment after the schema is published. It deletes unverified ads older than 24 hours and expired employer OTP, rate-limit, and session records; verified expired ads are hidden from reads and retained as before.
 
 WhatsApp verification remains off unless `app_settings.require_verification` is true and the owner explicitly configures `WHATSAPP_ENABLED=true`, all WhatsApp secrets, and `WHATSAPP_BUSINESS_NUMBER`. Never enable it or invent credentials.
 

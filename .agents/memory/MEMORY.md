@@ -1,0 +1,1 @@
+- [Employer phone validation](employer-phone-validation.md) — OTP-verified hiring contacts may use any 8-digit Kuwait number; worker validation stays unchanged.
