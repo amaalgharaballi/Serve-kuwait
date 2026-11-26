@@ -1,7 +1,7 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
 import { STRINGS } from "./i18n.js";
-import { createEmployerUi } from "./employer.js?v=employer-accounts-3";
+import { createEmployerUi } from "./employer.js?v=employer-accounts-5";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -43,11 +43,17 @@ const titlesOf = key => CATEGORIES.find(c => c.key === key)?.titles ?? [];
 const benefitsText = list => (list || []).map(b => sub("benefits", b)).join(t("listSep"));
 const employerUi = createEmployerUi({
   root: $("employerContent"),
+  dialog: $("employerDialog"),
+  dialogTitle: $("employerDialogTitle"),
   api,
   getLanguage: () => state.lang,
   areaOptions: () => AREAS,
   areaLabel,
-  onPostJob: () => show("post")
+  jobLabel,
+  onPostJob: () => show("post"),
+  onReady: enterWorkerView,
+  onClose: (_intent, business) => { if (!business) enterFindJob(); },
+  onLogout: enterFindJob
 });
 
 function pickLang() {
@@ -89,6 +95,7 @@ function applyLang() {
   document.documentElement.dir = L.dir;
   $("lang").value = L.code;
   $("lang").setAttribute("aria-label", t("language"));
+  $("closeEmployerDialog").setAttribute("aria-label", employerUi.text("close"));
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   $("wmA").textContent = t("brandA"); $("wmB").textContent = t("brandB");
   $("roleJob").textContent = t("roleJob");
@@ -132,6 +139,8 @@ function renderSide() {
   state.formKind = hiring ? "seeking" : "hiring";
   $("postBtn").textContent = t(hiring ? "postSeeking" : "postHiring");
   $("postBtn").classList.toggle("outline", hiring); // job seekers: the jobs come first
+  $("myBusinessBtn").hidden = hiring || !employerUi.business;
+  $("myBusinessBtn").textContent = employerUi.text("myBusiness");
   fillSelect($("catFilter"), CAT_KEYS, catLabel, t("allTypes"));
   $("catFilter").value = state.cat;
   $("catFilter").setAttribute("aria-label", t("fCategory"));
@@ -229,7 +238,7 @@ function renderForm() {
 }
 
 function show(view) {
-  $("browse").hidden = view !== "browse"; $("post").hidden = view !== "post"; $("employer").hidden = view !== "employer"; $("hero").hidden = view !== "browse";
+  $("browse").hidden = view !== "browse"; $("post").hidden = view !== "post"; $("hero").hidden = view !== "browse";
   stopPolling();
   if (view === "post") { renderForm(); $("form").hidden = false; $("done").hidden = true; $("verify").hidden = true; $("err").textContent = ""; }
   note("");
@@ -258,7 +267,7 @@ async function submit(e) {
   if (!h && !TRANSFER.includes(ad.can_transfer)) return (err.textContent = t("eTransfer"));
   if (/\d{4,}/.test(ad.residency_title || "") || /\d{12}/.test(ad.description)) return (err.textContent = t("eId"));
   if (!h && !(ad.age >= 18 && ad.age <= 75)) return (err.textContent = t("eAge"));
-  if (!/^[4569]\d{7}$/.test(ad.whatsapp)) return (err.textContent = t("ePhone"));
+  if (!(h && employerUi.business) && !/^[4569]\d{7}$/.test(ad.whatsapp)) return (err.textContent = t("ePhone"));
   if (h ? !(f.get("isBusiness") && f.get("noFees")) : !f.get("inKuwait")) return (err.textContent = t("eChecks"));
   if (FEE_PATTERN.test(ad.description)) return (err.textContent = t("eFees"));
   const btn = $("submitBtn"); btn.disabled = true;
@@ -272,7 +281,7 @@ async function submit(e) {
     });
   } catch (error) {
     if (error.message === "employer_login_required" || error.message === "business_profile_required") {
-      await openEmployer();
+      await openEmployer("worker");
       return;
     }
     const messages = {
@@ -332,9 +341,31 @@ async function showDone() {
   $("verify").hidden = true; $("done").hidden = false; window.scrollTo(0, 0);
 }
 
-async function openEmployer() {
-  show("employer");
-  await employerUi.open();
+async function enterWorkerView() {
+  state.kind = "seeking";
+  state.cat = "";
+  state.q = "";
+  state.open = null;
+  $("q").value = "";
+  renderSide();
+  render();
+  await load();
+}
+
+async function enterFindJob() {
+  state.kind = "hiring";
+  state.cat = "";
+  state.q = "";
+  state.open = null;
+  state.ads = state.ads.filter(ad => ad.kind === "hiring");
+  $("q").value = "";
+  renderSide();
+  render();
+  await load();
+}
+
+async function openEmployer(intent = "worker") {
+  await employerUi.open(intent);
 }
 
 async function report(id) {
@@ -364,7 +395,11 @@ $("lang").innerHTML = LANGS.map(l => `<option value="${l.code}">${esc(l.name)}</
 $("lang").addEventListener("change", e => { state.lang = e.target.value; store.set("sk-lang", state.lang); applyLang(); });
 document.querySelector(".roles").addEventListener("click", e => {
   const b = e.target.closest("[data-kind]"); if (!b) return;
-  state.kind = b.dataset.kind; state.open = null; note(""); store.set("sk-side", state.kind); renderSide(); render();
+  note("");
+  if (b.dataset.kind === "seeking") {
+    return employerUi.enterWorker();
+  }
+  state.kind = "hiring"; state.open = null; renderSide(); render();
 });
 $("catFilter").addEventListener("change", e => { state.cat = e.target.value; state.open = null; renderSide(); render(); });
 $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
@@ -390,10 +425,11 @@ $("list").addEventListener("click", e => {
   render();
 });
 $("postBtn").addEventListener("click", () => {
-  if (state.formKind === "hiring" && (!employerUi.authenticated || !employerUi.business)) return openEmployer();
+  if (state.formKind === "hiring" && (!employerUi.authenticated || !employerUi.business)) return openEmployer("worker");
   show("post");
 });
-$("employerBtn").addEventListener("click", openEmployer);
+$("myBusinessBtn").addEventListener("click", () => openEmployer("manage"));
+$("closeEmployerDialog").addEventListener("click", () => employerUi.close());
 $("cancel").addEventListener("click", () => show("browse"));
 $("back").addEventListener("click", () => { show("browse"); renderSide(); render(); });
 $("viewAd").addEventListener("click", () => {
@@ -406,7 +442,7 @@ $("copyLink").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(i.value); } catch { i.select(); try { document.execCommand("copy"); } catch {} }
   $("copyLink").textContent = t("copied");
 });
-$("home").addEventListener("click", e => { e.preventDefault(); show("browse"); });
+$("home").addEventListener("click", e => { e.preventDefault(); enterFindJob(); });
 $("form").addEventListener("submit", submit);
 $("form").elements.category.addEventListener("change", e => fillJobs(e.target.value));
 $("demoVerify").addEventListener("click", () => showDone());
@@ -414,6 +450,6 @@ window.addEventListener("hashchange", openFromHash);
 
 // ---------- start ----------
 state.lang = pickLang();
-const side = store.get("sk-side"); if (side === "hiring" || side === "seeking") state.kind = side;
 applyLang();
+employerUi.refresh().catch(() => {});
 load();

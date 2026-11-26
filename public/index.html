@@ -20,13 +20,12 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="styles.css?v=employer-accounts-3">
+<link rel="stylesheet" href="styles.css?v=employer-accounts-5">
 </head>
 <body>
 <header><div class="wrap">
   <a class="logo" href="#" id="home" aria-label="Serve Kuwait"><img src="assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b id="wmA">serve</b> <span id="wmB">kuwait</span></span></a>
   <div class="header-actions">
-    <button type="button" id="employerBtn">Employer</button>
     <select id="lang" aria-label="Language"></select>
   </div>
 </div></header>
@@ -43,7 +42,10 @@
   <section id="browse">
     <div class="context">
       <p id="intro">Jobs posted by businesses in Kuwait.</p>
-      <button class="primary" id="postBtn">Post that I'm looking for work</button>
+      <div class="context-actions">
+        <button class="primary" id="postBtn">Post that I'm looking for work</button>
+        <button id="myBusinessBtn" hidden>My business</button>
+      </div>
     </div>
     <div class="filters">
       <div class="row2">
@@ -56,10 +58,6 @@
     <div class="count" id="count">&nbsp;</div>
     <ul class="ads" id="list"><li class="loading" aria-busy="true"></li></ul>
     <p class="note" id="demoNote" hidden></p>
-  </section>
-
-  <section id="employer" hidden>
-    <div id="employerContent" aria-live="polite"></div>
   </section>
 
   <section id="post" hidden>
@@ -112,11 +110,19 @@
   </section>
 </main>
 
+<dialog id="employerDialog" class="employer-dialog" aria-labelledby="employerDialogTitle">
+  <div class="employer-dialog-head">
+    <h2 id="employerDialogTitle">Employer login</h2>
+    <button type="button" id="closeEmployerDialog" class="dialog-close" aria-label="Close">×</button>
+  </div>
+  <div id="employerContent" aria-live="polite"></div>
+</dialog>
+
 <footer><div class="wrap">
   <p class="trust" data-i18n="footer">Serve Kuwait is free for workers. Never pay anyone to get a job.</p>
   <details><summary data-i18n="rulesTitle">Rules and privacy</summary><ul id="rules"></ul></details>
 </div></footer>
 
-<script type="module" src="app.js?v=employer-accounts-3"></script>
+<script type="module" src="app.js?v=employer-accounts-5"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
-import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=employer-accounts-3";
+import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=employer-accounts-5";
 
-export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabel, onPostJob, onHeaderChange }) {
+export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, areaOptions, areaLabel, jobLabel, onPostJob, onReady, onClose, onLogout }) {
   const model = {
     authenticated: false,
     business: null,
@@ -10,6 +10,8 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     view: "login",
     notice: ""
   };
+  let intent = "worker";
+  let flowSequence = 0;
 
   const language = () => EMPLOYER_STRINGS[getLanguage()] || EMPLOYER_STRINGS.en;
   const text = (key, vars = {}) => String(language()[key] ?? EMPLOYER_STRINGS.en[key] ?? key)
@@ -24,12 +26,6 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[char]));
 
-  function renderHeader() {
-    const button = document.getElementById("employerBtn");
-    if (button) button.textContent = model.authenticated ? text("myBusiness") : text("employerLogin");
-    onHeaderChange?.();
-  }
-
   function renderLogin() {
     if (!model.loginAvailable) {
       root.innerHTML = `<div class="ok employer-panel"><h1>${esc(text("loginTitle"))}</h1><p>${esc(text("comingSoon"))}</p></div>`;
@@ -38,7 +34,7 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     root.innerHTML = `<form data-employer-form="phone" class="employer-panel">
       <h1>${esc(text("loginTitle"))}</h1>
       <p class="sub">${esc(text("loginIntro"))}</p>
-      <label>${esc(text("phone"))}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+96550000000" pattern="\\+965[0-9]{8}" value="${esc(model.phone)}" required></label>
+      <label>${esc(text("phone"))}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="+96550000000" pattern="\\+965[0-9]{8}" value="${esc(model.phone)}" required></label>
       <p class="err" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(text("sendCode"))}</button></div>
     </form>`;
@@ -48,7 +44,7 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     root.innerHTML = `<form data-employer-form="code" class="employer-panel">
       <h1>${esc(text("loginTitle"))}</h1>
       <p class="sub">${esc(text("codeSent"))}</p>
-      <label>${esc(text("code"))}<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <label>${esc(text("code"))}<input name="code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6" required></label>
       <p class="err" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(text("verifyCode"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
     </form>`;
@@ -65,7 +61,7 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
       <label>${esc(text("businessName"))}<input name="name" maxlength="80" value="${esc(business.name || "")}" required></label>
       <label>${esc(text("area"))}<select name="area" required><option value="">${esc(text("area"))}</option>${options}</select></label>
       <label>${esc(text("about"))}<textarea name="about" maxlength="180" required>${esc(business.about || "")}</textarea></label>
-      <label>${esc(text("instagram"))}<input name="instagram" maxlength="31" autocomplete="off" value="${esc(business.instagram ? `@${business.instagram}` : "")}"></label>
+      <label>${esc(text("instagram"))}<input name="instagram" maxlength="31" autocomplete="off" dir="ltr" value="${esc(business.instagram ? `@${business.instagram}` : "")}"></label>
       <p class="small" dir="ltr">+965 ${esc(model.phone.slice(4))}</p>
       <p class="err" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(business.id ? text("save") : text("saveProfile"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
@@ -81,8 +77,8 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
   function renderDashboard() {
     const business = model.business;
     const jobs = model.jobs.map(job => `<li class="employer-job">
-      <h3><a href="/a/${encodeURIComponent(job.id)}">${esc(job.job_title)}</a></h3>
-      <p>${esc(job.area)} · ${esc(jobState(job))}</p>
+      <h3><a href="/a/${encodeURIComponent(job.id)}">${esc(jobLabel(job.job_title))}</a></h3>
+      <p>${esc(areaLabel(job.area))} · ${esc(jobState(job))}</p>
       <div class="employer-stats"><span>${esc(text("views"))}: ${Number(job.views) || 0}</span><span>${esc(text("contactTaps"))}: ${Number(job.contact_taps) || 0}</span></div>
       <div class="employer-actions">
         ${job.hidden ? "" : `<button type="button" data-employer-action="renew" data-ad-id="${esc(job.id)}">${esc(text("renew"))}</button>`}
@@ -92,7 +88,7 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     root.innerHTML = `<div class="ok employer-panel">
       <h1>${esc(text("dashboardTitle"))}</h1>
       <h2>${esc(business.name)}</h2>
-      <p>${esc(business.area)} · <span dir="ltr">+965 ${esc(business.whatsapp)}</span></p>
+      <p>${esc(areaLabel(business.area))} · <span dir="ltr">+965 ${esc(business.whatsapp)}</span></p>
       <p>${esc(business.about)}</p>
       ${business.instagram ? `<p><a href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/" rel="nofollow">@${esc(business.instagram)}</a></p>` : ""}
       <div class="employer-actions">
@@ -102,7 +98,7 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
         <button type="button" data-employer-action="logout">${esc(text("logout"))}</button>
       </div>
       <h2>${esc(text("jobs"))}</h2>
-      ${jobs ? `<ul class="ads">${jobs}</ul>` : `<p>${esc(text("noJobs"))}</p>`}
+      ${jobs.length ? `<ul class="ads">${jobs}</ul>` : `<p>${esc(text("noJobs"))}</p>`}
       <p class="err" role="status">${esc(model.notice)}</p>
     </div>`;
   }
@@ -112,7 +108,10 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     else if (model.view === "profile") renderProfile();
     else if (model.view === "dashboard") renderDashboard();
     else renderLogin();
-    renderHeader();
+    if (dialogTitle) {
+      const titleKey = model.view === "dashboard" ? "dashboardTitle" : model.view === "profile" ? "profileTitle" : "loginTitle";
+      dialogTitle.textContent = text(titleKey);
+    }
   }
 
   async function refresh() {
@@ -121,13 +120,18 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     model.loginAvailable = data.loginAvailable !== false;
     model.business = data.business || null;
     model.phone = data.phone || model.business?.phone || model.phone;
+    model.notice = "";
     if (!model.authenticated) model.view = "login";
     else if (!model.business) model.view = "profile";
     else {
       model.view = "dashboard";
-      await loadJobs();
+      try {
+        await loadJobs();
+      } catch {
+        model.jobs = [];
+        model.notice = text("genericError");
+      }
     }
-    model.notice = "";
     render();
   }
 
@@ -140,15 +144,63 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     model.jobs = Array.isArray(data.ads) ? data.ads : [];
   }
 
-  async function open() {
+  async function open(nextIntent = "worker") {
+    intent = nextIntent === "manage" ? "manage" : "worker";
+    const currentSequence = ++flowSequence;
     model.notice = "";
+    if (!dialog.open) dialog.showModal();
     try {
       await refresh();
+      if (currentSequence !== flowSequence || !dialog.open) return;
+      if (intent === "worker" && model.business) {
+        dialog.close();
+        await onReady?.();
+      }
     } catch {
+      model.authenticated = false;
+      model.business = null;
+      model.jobs = [];
       model.view = "login";
       model.notice = text("genericError");
       render();
     }
+  }
+
+  async function enterWorker() {
+    if (model.authenticated && model.business) {
+      try {
+        const data = await api("/api/employer/me");
+        model.authenticated = Boolean(data.authenticated);
+        model.business = data.business || null;
+        model.phone = data.phone || model.business?.phone || model.phone;
+        if (model.business) {
+          await onReady?.();
+          return;
+        }
+      } catch {
+        model.authenticated = false;
+        model.business = null;
+        model.jobs = [];
+      }
+    }
+    await open("worker");
+  }
+
+  function close() {
+    flowSequence++;
+    if (dialog.open) dialog.close();
+    model.notice = "";
+    onClose?.(intent, model.business);
+  }
+
+  async function completeLogin() {
+    if (intent === "worker" && model.business) {
+      dialog.close();
+      await onReady?.();
+      return;
+    }
+    model.view = "dashboard";
+    render();
   }
 
   async function submit(event) {
@@ -172,8 +224,10 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
         });
         model.authenticated = true;
         model.business = result.business || null;
-        model.view = model.business ? "dashboard" : "profile";
-        if (model.business) await loadJobs();
+        if (model.business) {
+          await loadJobs();
+          await completeLogin();
+        } else model.view = "profile";
       } else if (form.dataset.employerForm === "profile") {
         const result = await api("/api/employer/business", "PUT", {
           name: values.name,
@@ -182,9 +236,14 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
           instagram: values.instagram
         });
         model.business = result.business;
-        model.view = "dashboard";
-        model.notice = text("profileSaved");
         await loadJobs();
+        if (intent === "worker") {
+          dialog.close();
+          await onReady?.();
+        } else {
+          model.view = "dashboard";
+          model.notice = text("profileSaved");
+        }
       }
     } catch (error) {
       if (error.message === "login_coming_soon") model.notice = text("comingSoon");
@@ -208,9 +267,19 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
     if (!button) return;
     const action = button.dataset.employerAction;
     if (action === "back") {
-      model.view = model.authenticated ? (model.business ? "dashboard" : "profile") : "login";
-      model.notice = "";
-      render();
+      if (model.view === "code") {
+        model.view = "login";
+        model.notice = "";
+        render();
+      } else if (model.view === "profile" && model.business) {
+        model.view = "dashboard";
+        model.notice = "";
+        render();
+      } else close();
+      return;
+    }
+    if (action === "close") {
+      close();
       return;
     }
     if (action === "edit") {
@@ -224,7 +293,10 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
         model.view = "profile";
         model.notice = text("profileRequired");
         render();
-      } else onPostJob();
+      } else {
+        dialog.close();
+        onPostJob();
+      }
       return;
     }
     if (action === "logout") {
@@ -236,6 +308,8 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
       model.view = "login";
       model.notice = "";
       render();
+      dialog.close();
+      await onLogout?.();
       return;
     }
     const adId = button.dataset.adId;
@@ -254,11 +328,21 @@ export function createEmployerUi({ root, api, getLanguage, areaOptions, areaLabe
 
   root.addEventListener("submit", submit);
   root.addEventListener("click", click);
+  dialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    close();
+  });
+  dialog.addEventListener("click", event => {
+    if (event.target === dialog) close();
+  });
 
   return {
     open,
+    enterWorker,
+    close,
     render,
     refresh,
+    text,
     get business() { return model.business; },
     get authenticated() { return model.authenticated; }
   };

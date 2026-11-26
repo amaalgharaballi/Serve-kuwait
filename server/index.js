@@ -196,6 +196,13 @@ async function handleAdPage(req, res, id) {
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
   }
   const hiring = ad.kind === "hiring";
+  if (!hiring) {
+    const employer = await employers.resolveSession(req);
+    if (!employer?.business) {
+      const page = gonePage();
+      res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
+    }
+  }
   let business = null;
   if (hiring && ad.business_id) {
     await employers.recordView(ad.id, req.headers["user-agent"]);
@@ -246,11 +253,14 @@ async function handleAdPage(req, res, id) {
 
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/ads") {
+    const employer = await employers.resolveSession(req);
+    const canSeeWorkers = Boolean(employer?.business);
     const rows = await pool.query(`select ${publicColumns},
       (select b.slug from businesses b where b.id = ads.business_id) as business_slug
       from ads
       where hidden = false and verified_at is not null and expires_at > now()
-      order by created_at desc limit 1000`);
+        and (kind = 'hiring' or (kind = 'seeking' and $1))
+      order by created_at desc limit 1000`, [canSeeWorkers]);
     return sendJson(res, 200, rows.rows);
   }
   if (req.method === "GET" && url.pathname === "/api/config") {

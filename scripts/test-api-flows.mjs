@@ -7,6 +7,7 @@ import pg from "pg";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const expectedOid = process.env.REPLIT_DEV_DATABASE_OID;
@@ -22,13 +23,13 @@ const employerPhones = new Set();
 const hash = (value, purpose) => createHmac("sha256", process.env.SESSION_SECRET)
   .update(`${purpose}:${value}`).digest("hex");
 
-function requestWithHost(port, path, host) {
+function requestWithHost(port, path, host, cookie) {
   return new Promise((resolvePromise, reject) => {
     const request = httpRequest({
       hostname: "127.0.0.1",
       port,
       path,
-      headers: { host }
+      headers: { host, ...(cookie ? { cookie } : {}) }
     }, response => {
       let body = "";
       response.setEncoding("utf8");
@@ -109,6 +110,10 @@ async function postJson(origin, path, body, headers = {}) {
 }
 
 async function main() {
+  const localeKeys = Object.keys(EMPLOYER_STRINGS.en).sort();
+  for (const locale of ["ar", "ur", "tl"]) {
+    assert.deepEqual(Object.keys(EMPLOYER_STRINGS[locale]).sort(), localeKeys, `${locale} employer copy must stay complete.`);
+  }
   const target = await pool.query(
     "select (select oid::text from pg_database where datname = current_database()) as oid"
   );
@@ -265,12 +270,15 @@ async function main() {
     const listings = await fetch(`${origin}/api/ads`).then(response => response.json());
     const publicHiring = listings.find(row => row.id === hiring.id);
     assert.ok(publicHiring, "A live job opening should appear in the public list.");
+    assert.equal(listings.some(row => row.id === seeking.id), false, "Worker ads must not be listed to anonymous visitors.");
     assert.equal(publicHiring.poster_name, marker, "The employer profile name must replace submitted values.");
     assert.equal(publicHiring.area, "Salmiya");
     assert.equal(publicHiring.whatsapp, employerPhone.slice(4));
     assert.equal(publicHiring.business_slug, profile.slug);
     assert.equal(Object.hasOwn(publicHiring, "delete_token"), false);
     assert.equal(Object.hasOwn(publicHiring, "verify_code"), false);
+    const employerListings = await fetch(`${origin}/api/ads`, { headers: { cookie } }).then(response => response.json());
+    assert.ok(employerListings.some(row => row.id === seeking.id), "An employer with a business profile can browse worker ads.");
 
     const hiringPage = await requestWithHost(port, `/a/${hiring.id}`, "servekuwait.com");
     const hiringHtml = hiringPage.body;
@@ -280,7 +288,9 @@ async function main() {
     assert.match(hiringHtml, new RegExp(`/contact/${hiring.id}`));
     assert.match(hiringHtml, new RegExp(`/b/${profile.slug}`));
 
-    const workerPage = await requestWithHost(port, `/a/${seeking.id}`, "servekuwait.com");
+    const anonymousWorkerPage = await requestWithHost(port, `/a/${seeking.id}`, "servekuwait.com");
+    assert.equal(anonymousWorkerPage.status, 404, "Worker ad pages must be hidden from anonymous visitors.");
+    const workerPage = await requestWithHost(port, `/a/${seeking.id}`, "servekuwait.com", cookie);
     const workerHtml = workerPage.body;
     assert.equal(workerPage.status, 200);
     assert.match(workerHtml, /name="robots" content="noindex"/);
@@ -394,7 +404,7 @@ async function main() {
       delay(2_000)
     ]);
     productionChild = null;
-    console.log("PASS employer OTP/rate limits, profile-gated posting, business pages, stats, ownership, and existing worker/ad flows.");
+    console.log("PASS employer OTP/rate limits, profile-gated posting, business pages, stats, ownership, employer-only worker ads, and existing worker/ad flows.");
   } finally {
     if (productionChild?.exitCode === null) {
       productionChild.kill("SIGTERM");

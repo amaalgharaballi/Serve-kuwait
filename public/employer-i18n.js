@@ -3,6 +3,7 @@ export const EMPLOYER_STRINGS = {
   en: {
     employerLogin: "Employer",
     myBusiness: "My business",
+    close: "Close",
     loginTitle: "Employer login",
     loginIntro: "Sign in with your Kuwait WhatsApp number.",
     phone: "WhatsApp number",
@@ -56,6 +57,7 @@ export const EMPLOYER_STRINGS = {
   ar: {
     employerLogin: "أصحاب العمل",
     myBusiness: "نشاطي التجاري",
+    close: "إغلاق",
     loginTitle: "دخول أصحاب العمل",
     loginIntro: "سجّل الدخول برقم واتساب كويتي.",
     phone: "رقم واتساب",
@@ -109,6 +111,7 @@ export const EMPLOYER_STRINGS = {
   ur: {
     employerLogin: "آجر",
     myBusiness: "میرا کاروبار",
+    close: "بند کریں",
     loginTitle: "آجر کا لاگ اِن",
     loginIntro: "کویت کے واٹس ایپ نمبر سے لاگ اِن کریں۔",
     phone: "واٹس ایپ نمبر",
@@ -162,6 +165,7 @@ export const EMPLOYER_STRINGS = {
   tl: {
     employerLogin: "Employer",
     myBusiness: "Aking negosyo",
+    close: "Isara",
     loginTitle: "Pag-login ng employer",
     loginIntro: "Mag-sign in gamit ang WhatsApp number sa Kuwait.",
     phone: "WhatsApp number",

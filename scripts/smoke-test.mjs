@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STRINGS } from "../public/i18n.js";
+import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const LOCALE_NAMES = { ar: "Arabic", ur: "Urdu", tl: "Filipino" };
@@ -43,9 +44,10 @@ function missingTranslationKeys(english, locale, prefix = "") {
 }
 
 function assertTranslationsComplete() {
-  const issues = Object.entries(LOCALE_NAMES).flatMap(([code, name]) =>
-    missingTranslationKeys(STRINGS.en, STRINGS[code]).map(key => `${name} (${code}): ${key}`)
-  );
+  const issues = Object.entries(LOCALE_NAMES).flatMap(([code, name]) => [
+    ...missingTranslationKeys(STRINGS.en, STRINGS[code]).map(key => `${name} (${code}): ${key}`),
+    ...missingTranslationKeys(EMPLOYER_STRINGS.en, EMPLOYER_STRINGS[code]).map(key => `Employer ${name} (${code}): ${key}`)
+  ]);
 
   assert.equal(
     issues.length,
@@ -99,6 +101,8 @@ async function main() {
     const html = await home.text();
     assert.match(html, /<title>Serve Kuwait<\/title>/);
     assert.match(html, /id="lang"/);
+    assert.match(html, /<dialog id="employerDialog"/);
+    assert.doesNotMatch(html, /id="employerBtn"/);
 
     for (const asset of ["/styles.css", "/app.js", "/i18n.js", "/config.js", "/assets/dome-s-mark.svg"]) {
       const response = await fetch(`${origin}${asset}`);

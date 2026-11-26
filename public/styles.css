@@ -53,6 +53,8 @@ input[name=whatsapp]{direction:ltr;text-align:start}
 
 .context{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-block:var(--space-4) 10px}
 .context p{margin:0;color:var(--ink-muted)}
+.context-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.context-actions button{flex:0 1 auto}
 
 /* filters */
 .filters{padding-block:6px 14px;display:grid;gap:10px}
@@ -145,6 +147,16 @@ legend{font-weight:500;font-size:15px;padding:0;margin-bottom:6px}
 .business-card p{white-space:pre-line}
 .business-card .job{list-style:none;padding:var(--space-4) 0;border-bottom:1px solid var(--line)}
 .business-card .job:last-child{border-bottom:0}
+.employer-dialog{width:min(600px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--page);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+.employer-dialog::backdrop{background:rgb(20 33 61 / 56%);backdrop-filter:blur(2px)}
+.employer-dialog-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.employer-dialog-head h2{margin:0;font-size:17px;line-height:24px}
+.dialog-close{width:44px;height:44px;min-height:44px;padding:0;font-size:24px;line-height:1}
+#employerContent{padding:0 16px 16px}
+#employerContent form.employer-panel,#employerContent .ok.employer-panel{margin:12px auto;padding:16px;max-width:none}
+#employerContent .employer-actions>*{flex:1 1 125px;min-height:44px}
+#employerContent .acts>*{flex:1 1 120px;min-width:0}
+#employerContent .employer-stats{gap:8px 14px}
 
 /* footer: the trust line */
 footer{margin-top:var(--space-10);background:var(--surface);border-top:1px solid var(--line);font-size:14px;line-height:20px;color:var(--ink)}
@@ -156,25 +168,25 @@ details ul{margin:8px 0 0;padding-inline-start:20px;color:var(--ink-muted);displ
 
 @media(max-width:600px){
   .header-actions{gap:6px}
-  .header-actions button{padding-inline:10px;font-size:14px}
-  #lang{min-width:6em}
+  #lang{min-width:6.5em}
   .logo{gap:8px;flex-shrink:0}
   .wm{font-size:20px}
+  .context-actions{width:100%}
+  .context-actions button{flex:1 1 140px}
+  .row2{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"category clear" "search search"}
+  #catFilter{grid-area:category;width:100%}
+  #q{grid-area:search;width:100%}
+  #clear{grid-area:clear;min-width:72px}
+  .employer-dialog{position:fixed;inset-inline:0;inset-block:auto 0;margin:0 auto;width:100%;max-height:90dvh;border-radius:16px 16px 0 0;border-bottom:0}
 }
 @media(max-width:360px){
-  header .wrap{flex-wrap:wrap}
-  .header-actions{margin-inline-start:auto}
-  .wm{font-size:19px}
   /* phones: less on screen at once */
   .hero .wrap{padding-block:14px 16px}
   .tagline{font-size:16px;line-height:22px;margin-bottom:12px}
   .role{font-size:15px;min-height:50px;padding:6px 10px;border-width:1.5px}
   .context{padding-block:12px 6px}
   .context p{display:none}
-  .context .primary{width:100%}
   .filters{padding-block:6px 10px;gap:8px}
-  .row2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  #clear{display:none}
   /* listing: two lines. job + pay on top; area, transfer or benefits, date below */
   .head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main pay" "main date";gap:2px 12px;padding:12px}
   .main{grid-area:main}
@@ -189,4 +201,7 @@ details ul{margin:8px 0 0;padding-inline-start:20px;color:var(--ink-muted);displ
   .ok{padding:var(--space-4)}
   form{padding:var(--space-4)}
   h1{font-size:24px;line-height:30px}
+}
+@media(max-width:380px){
+  #employerContent{padding-inline:10px}
 }
