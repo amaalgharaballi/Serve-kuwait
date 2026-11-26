@@ -41,6 +41,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 input,select,textarea{font:400 16px/24px var(--sans);min-height:44px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--ink);width:100%}
 textarea{min-height:110px;resize:vertical}
 input[name=whatsapp]{direction:ltr;text-align:start}
+.phone-control{display:grid;grid-template-columns:108px minmax(0,1fr);gap:8px;width:100%;direction:ltr}
+.phone-control select{width:100%;padding-inline:6px;text-align:center;direction:ltr}
+.phone-control input{width:100%;direction:ltr;text-align:left;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.phone-control-static>span{display:flex;align-items:center;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--surface);white-space:nowrap}
+.phone-control-static .phone-code{justify-content:center}
+.phone-control-static .phone-national{justify-content:flex-start;direction:ltr}
+.sample-badge{display:inline-flex;align-items:center;vertical-align:middle;padding:2px 7px;border-radius:999px;background:#fff0c7;color:#714a00;font-size:11px;font-weight:700;line-height:16px}
+.sample-only{background:#fff0c7!important;color:#714a00!important;cursor:default;pointer-events:none}
+@media(max-width:380px){.phone-control{grid-template-columns:100px minmax(0,1fr)}}
 
 /* hero band: dome-wave pattern on gulf, the two sides */
 .hero{background:var(--gulf) url("assets/dome-wave-tile.svg") 0 0/64px 64px repeat;color:var(--on-gulf)}

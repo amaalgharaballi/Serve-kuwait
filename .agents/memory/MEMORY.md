@@ -1,1 +1,2 @@
-- [Employer phone validation](employer-phone-validation.md) — OTP-verified hiring contacts may use any 8-digit Kuwait number; worker validation stays unchanged.
+- [International phone validation](employer-phone-validation.md) — employer and worker contacts use only the explicitly supported country codes and their configured national lengths.
+- [Worker contact access](worker-contact-access.md) — listings are public, but worker phone details and contact redirects require an employer with a business profile.

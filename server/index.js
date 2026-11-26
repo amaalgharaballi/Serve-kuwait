@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { createEmployerService } from "./employers.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
+import { formatInternationalPhone, isValidInternationalPhone, normalizeInternationalPhone, whatsappDestination } from "../public/phone.js";
+import { SAMPLE_ADS } from "../public/sample.js";
 import {
   AREAS,
   BENEFITS,
@@ -55,11 +57,17 @@ const replies = {
   }
 };
 
-const publicColumns = `id, created_at, expires_at, kind, lang, category, job_title, title,
+const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, title,
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
-  whatsapp, age, featured, hidden`;
-const privateColumns = `${publicColumns}, delete_token, verify_code, verified_at`;
+  age, featured, hidden`;
 const maxBodyBytes = 32 * 1024;
+
+function sampleDataEnabled() {
+  const production = process.env.NODE_ENV === "production" ||
+    process.env.REPLIT_DEPLOYMENT === "1" ||
+    process.env.REPLIT_DEPLOYMENT === "true";
+  return !production && process.env.SAMPLE_DATA !== "off";
+}
 
 function sendJson(res, status, value) {
   res.writeHead(status, {
@@ -107,7 +115,7 @@ function validateAd(input) {
   const description = String(input.description || "").trim();
   const posterName = String(input.poster_name || "").trim();
   const area = String(input.area || "").trim();
-  const whatsapp = String(input.whatsapp || "").replace(/\D/g, "").replace(/^965(?=\d{8}$)/, "");
+  const whatsapp = normalizeInternationalPhone(input.whatsapp) || "";
   const language = String(input.lang || "");
   const salary = input.salary === null || input.salary === "" ? null : Number(input.salary);
   const age = input.age === null || input.age === "" ? null : Number(input.age);
@@ -126,9 +134,7 @@ function validateAd(input) {
   add(salary === null || (Number.isInteger(salary) && salary >= 0 && salary <= 5000), "eMissing");
   add(description.length >= 10 && description.length <= 800, "eMissing");
   add(posterName.length >= 2 && posterName.length <= 60, "eMissing");
-  const validContact = input.employer_verified_phone === true
-    ? /^\d{8}$/.test(whatsapp)
-    : /^[4569]\d{7}$/.test(whatsapp);
+  const validContact = isValidInternationalPhone(whatsapp);
   add(validContact, "ePhone");
   add(kind === "seeking" ? Number.isInteger(age) && age >= 18 && age <= 75 : age === null, "eAge");
   add(kind === "seeking" ? TRANSFER.includes(canTransfer) : canTransfer === null, "eTransfer");
@@ -165,7 +171,7 @@ const adStyle = `@font-face{font-family:"Readex Pro";font-weight:400;font-displa
 const mark = `<svg width="37" height="28" viewBox="4 11 56 42" aria-hidden="true"><path d="M8 31a16 16 0 0 1 32 0z" fill="#0E4C92"/><path d="M24 33a16 16 0 0 0 32 0z" fill="#F2B33D"/></svg>`;
 
 function detailPage({ title, description, url, index, body, jsonld, status = 200, contactHref, businessLink }) {
-  if (contactHref) body = body.replace(/href="https:\/\/wa\.me\/965[^"]*"/, `href="${esc(contactHref)}"`);
+  if (contactHref) body = body.replace(/href="https:\/\/wa\.me\/[^"]*"/, `href="${esc(contactHref)}"`);
   if (businessLink) {
     const end = body.lastIndexOf("</div>");
     if (end >= 0) body = body.slice(0, end) + businessLink + body.slice(end);
@@ -184,25 +190,53 @@ function gonePage() {
   });
 }
 
+async function handleSampleAdPage(req, res, id) {
+  const ad = sampleDataEnabled() ? SAMPLE_ADS.find(item => item.id === id) : null;
+  if (!ad) {
+    const page = gonePage();
+    res.writeHead(page.status, Object.fromEntries(page.headers));
+    return res.end(await page.text());
+  }
+  const employer = await employers.resolveSession(req);
+  const canContact = Boolean(employer?.business);
+  const isWorker = ad.kind === "seeking";
+  const phone = !isWorker || canContact ? `<p class="facts">Sample number: ${esc(ad.whatsapp)}</p>` : "";
+  const action = isWorker && !canContact
+    ? `<a class="btn all" href="/?contact=${encodeURIComponent(ad.id)}&lang=en">Log in to contact</a>`
+    : `<span class="btn all" aria-disabled="true">Sample only</span>`;
+  const body = `<div class="card"><span class="kind">Sample</span><span class="kind${isWorker ? " s" : ""}">${isWorker ? "Looking for work" : "Hiring"}</span><h1 dir="auto">${esc(ad.job_title)}</h1><div class="meta">${esc(ad.area)} · ${esc(categoriesLabel[ad.category] || ad.category)}</div>${ad.salary ? `<div class="pay">KD ${ad.salary} / month</div>` : ""}${!isWorker && ad.benefits.length ? `<span class="tag">${esc(ad.benefits.map(item => benefitLabel[item]).join(", "))}</span>` : ""}${isWorker && ad.can_transfer ? `<span class="tag">${esc(transferLabel[ad.can_transfer])}</span>` : ""}<p class="d" dir="auto">${esc(ad.description)}</p><div class="facts"><span dir="auto">${esc(ad.poster_name)}</span>${isWorker && ad.age ? ` · Age ${ad.age}` : ""} · ${esc(ad.area)}</div>${phone}<p>${action}</p><a class="btn all" href="/">See all listings</a></div>`;
+  const page = detailPage({
+    title: `${ad.job_title} · Sample listing · Serve Kuwait`,
+    description: `Sample listing only. ${ad.description}`,
+    url: `${siteUrl}/a/${encodeURIComponent(ad.id)}`,
+    index: false,
+    body
+  });
+  res.writeHead(page.status, Object.fromEntries(page.headers));
+  res.end(await page.text());
+}
+
 async function handleAdPage(req, res, id) {
+  if (/^sample-(?:job|worker)-\d{2}$/.test(id)) return handleSampleAdPage(req, res, id);
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
     const page = gonePage();
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
   }
-  const result = await pool.query(`select ${publicColumns}, verified_at, business_id from ads where id = $1`, [id]);
+  const employer = await employers.resolveSession(req);
+  const canContactWorkers = Boolean(employer?.business);
+  const result = await pool.query(
+    `select ${publicListingColumns},
+      case when kind = 'hiring' or $2 then whatsapp else null end as whatsapp,
+      verified_at, business_id
+     from ads where id = $1`,
+    [id, canContactWorkers]
+  );
   const ad = result.rows[0];
   if (!adIsLive(ad)) {
     const page = gonePage();
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
   }
   const hiring = ad.kind === "hiring";
-  if (!hiring) {
-    const employer = await employers.resolveSession(req);
-    if (!employer?.business) {
-      const page = gonePage();
-      res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
-    }
-  }
   let business = null;
   if (hiring && ad.business_id) {
     await employers.recordView(ad.id, req.headers["user-agent"]);
@@ -243,9 +277,21 @@ async function handleAdPage(req, res, id) {
     : undefined;
   const contactHref = hiring && business
     ? `/contact/${ad.id}?text=${encodeURIComponent(message)}`
+    : !hiring && canContactWorkers
+      ? `/contact/${ad.id}?text=${encodeURIComponent(message)}`
     : undefined;
+  let safeBody = body;
+  if (!hiring && !canContactWorkers) {
+    safeBody = safeBody
+      .replace(` · +965&nbsp;${esc(ad.whatsapp)}`, "")
+      .replace(/<a class="btn wa" href="https:\/\/wa\.me\/[^"]*" rel="nofollow">Message on WhatsApp<\/a>/,
+        `<a class="btn all" href="/?contact=${encodeURIComponent(ad.id)}&lang=${encodeURIComponent(ad.lang)}">Log in to contact</a>`);
+  }
+  const formattedBody = safeBody
+    .replace(`+965&nbsp;${esc(ad.whatsapp)}`, ad.whatsapp ? esc(formatInternationalPhone(ad.whatsapp)) : "")
+    .replace(`https://wa.me/965${esc(ad.whatsapp)}?text=`, `https://wa.me/${esc(ad.whatsapp)}?text=`);
   const page = detailPage({
-    title, description, url, index: hiring && canonical, body, jsonld: structuredData,
+    title, description, url, index: hiring && canonical, body: formattedBody, jsonld: structuredData,
     contactHref, businessLink
   });
   res.writeHead(page.status, Object.fromEntries(page.headers)); res.end(await page.text());
@@ -255,13 +301,22 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/ads") {
     const employer = await employers.resolveSession(req);
     const canSeeWorkers = Boolean(employer?.business);
-    const rows = await pool.query(`select ${publicColumns},
+    const rows = await pool.query(`select ${publicListingColumns},
+      case when kind = 'hiring' or $1 then whatsapp else null end as whatsapp,
       (select b.slug from businesses b where b.id = ads.business_id) as business_slug
       from ads
       where hidden = false and verified_at is not null and expires_at > now()
-        and (kind = 'hiring' or (kind = 'seeking' and $1))
       order by created_at desc limit 1000`, [canSeeWorkers]);
-    return sendJson(res, 200, rows.rows);
+    const listings = [...rows.rows];
+    if (sampleDataEnabled()) {
+      listings.push(...SAMPLE_ADS.map(ad => ({
+        ...ad,
+        whatsapp: ad.kind === "seeking" && !canSeeWorkers ? null : ad.whatsapp,
+        business_slug: null
+      })));
+    }
+    listings.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return sendJson(res, 200, listings.slice(0, 1000));
   }
   if (req.method === "GET" && url.pathname === "/api/config") {
     const result = await pool.query("select require_verification from app_settings where id = 1");
@@ -269,7 +324,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       requireVerification,
       verificationReady: verificationConfigReady(),
-      whatsappNumber: verificationConfigReady() ? process.env.WHATSAPP_BUSINESS_NUMBER : ""
+      whatsappNumber: verificationConfigReady() ? whatsappDestination(process.env.WHATSAPP_BUSINESS_NUMBER) : ""
     });
   }
   if (req.method === "POST" && url.pathname === "/api/ads") {
@@ -417,9 +472,9 @@ async function handleInboundMessage(message) {
   );
   if (!saved.rowCount) return;
 
-  const local = /^965(\d{8})$/.exec(message.from)?.[1];
+  const senderPhone = normalizeInternationalPhone(message.from);
   const code = /(?<!\d)(\d{6})(?!\d)/.exec(toLatinDigits(text))?.[1];
-  if (!local || !code) {
+  if (!senderPhone || !code) {
     await pool.query("update wa_inbox set handled = 'other' where wamid = $1", [message.id]);
     return;
   }
@@ -435,7 +490,7 @@ async function handleInboundMessage(message) {
     );
     const ad = candidate.rows[0];
     if (!ad) result = { status: "not_found", adId: null, lang: null };
-    else if (ad.whatsapp !== local) result = { status: "wrong_number", adId: ad.id, lang: ad.lang };
+    else if (ad.whatsapp !== senderPhone) result = { status: "wrong_number", adId: ad.id, lang: ad.lang };
     else {
       await client.query(
         "update ads set verified_at = now(), verify_code = null, expires_at = now() + interval '30 days' where id = $1",
@@ -527,7 +582,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/sitemap.xml" && req.method === "GET") return await handleSitemap(res);
     const contact = url.pathname.match(/^\/contact\/([0-9a-f-]{36})$/i);
     if (contact && req.method === "GET") {
-      return await employers.contactRedirect(res, contact[1], url.searchParams.get("text"), req.headers["user-agent"]);
+      return await employers.contactRedirect(req, res, contact[1], url.searchParams.get("text"), req.headers["user-agent"]);
     }
     const businessPage = url.pathname.match(/^\/b\/([^/]+)$/);
     if (businessPage && req.method === "GET") {

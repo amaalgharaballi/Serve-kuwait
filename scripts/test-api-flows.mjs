@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
+import { PHONE_COUNTRIES, isValidInternationalPhone, normalizePhoneInput } from "../public/phone.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const expectedOid = process.env.REPLIT_DEV_DATABASE_OID;
@@ -65,7 +66,9 @@ async function waitFor(url, child) {
 }
 
 async function postAd(origin, kind, { cookie, expectedStatus = 201 } = {}) {
-  const phone = `${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
+  const phone = kind === "seeking"
+    ? `91${9}${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`
+    : `965${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
   const description = `${marker} describes a suitable Kuwait service job.`;
   const body = {
     kind,
@@ -95,10 +98,10 @@ async function postAd(origin, kind, { cookie, expectedStatus = 201 } = {}) {
   assert.equal(response.status, expectedStatus, `The ${kind} test ad should return ${expectedStatus}.`);
   const result = await response.json();
   if (!response.ok) return result;
-  created.push({ id: result.id, token: result.deleteToken, description });
+  created.push({ id: result.id, token: result.deleteToken, description, phone });
   assert.equal(result.status, "live");
   assert.equal(result.verificationCode, null);
-  return result;
+  return { ...result, phone };
 }
 
 async function postJson(origin, path, body, headers = {}) {
@@ -114,6 +117,15 @@ async function main() {
   for (const locale of ["ar", "ur", "tl"]) {
     assert.deepEqual(Object.keys(EMPLOYER_STRINGS[locale]).sort(), localeKeys, `${locale} employer copy must stay complete.`);
   }
+  for (const country of PHONE_COUNTRIES) {
+    assert.equal(isValidInternationalPhone(`${country.dialCode}${"1".repeat(country.length)}`), true, `${country.iso} number should match its configured length.`);
+    assert.equal(isValidInternationalPhone(`${country.dialCode}${"1".repeat(country.length - 1)}`), false, `${country.iso} number should reject the wrong length.`);
+  }
+  assert.deepEqual(normalizePhoneInput("+91 09876 543210"), {
+    country: PHONE_COUNTRIES.find(country => country.iso === "IN"),
+    dialCode: "91",
+    nationalNumber: "9876543210"
+  });
   const target = await pool.query(
     "select (select oid::text from pg_database where datname = current_database()) as oid"
   );
@@ -130,6 +142,7 @@ async function main() {
       PORT: String(port),
       NODE_ENV: "development",
       REPLIT_DEPLOYMENT: "",
+      SAMPLE_DATA: "on",
       WHATSAPP_TOKEN: "",
       WHATSAPP_PHONE_NUMBER_ID: "",
       WHATSAPP_OTP_TEMPLATE: "",
@@ -162,8 +175,11 @@ async function main() {
   };
   try {
     await waitFor(`${origin}/health`, child);
-    const phone = () => `+965${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
+    const phone = () => `965${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
     const firstIp = "198.51.100.10";
+    const invalidCountryNumber = await postJson(origin, "/api/employer/otp/request", { phone: "9112345678" });
+    assert.equal(invalidCountryNumber.status, 400, "The server should reject an India number with the wrong national length.");
+    assert.equal((await invalidCountryNumber.json()).error, "phone_invalid");
 
     await postAd(origin, "hiring", { expectedStatus: 401 });
     const anonymousHiring = await fetch(`${origin}/api/ads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "hiring" }) });
@@ -188,7 +204,7 @@ async function main() {
     assert.ok(phoneHourLimit.data.retryAfterSeconds > 0);
 
     const ipLimit = "198.51.100.99";
-    for (let i = 0; i < 20; i++) await requestOtp(`+965${String(10_000_000 + i)}`, ipLimit);
+    for (let i = 0; i < 20; i++) await requestOtp(`965${String(10_000_000 + i)}`, ipLimit);
     const ipHourLimit = await requestOtp(phone(), ipLimit, 429);
     assert.ok(ipHourLimit.data.retryAfterSeconds > 0);
 
@@ -223,7 +239,7 @@ async function main() {
     });
     assert.equal(expiredResponse.status, 410, "OTP challenges must expire after five minutes.");
 
-    const employerPhone = `+9652${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
+    const employerPhone = `91${9}${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;
     const loginOtp = await requestOtp(employerPhone, "198.51.100.32");
     const loginResponse = await postJson(origin, "/api/employer/otp/verify", {
       phone: employerPhone, code: loginOtp.code
@@ -269,16 +285,26 @@ async function main() {
 
     const listings = await fetch(`${origin}/api/ads`).then(response => response.json());
     const publicHiring = listings.find(row => row.id === hiring.id);
+    const publicSeeking = listings.find(row => row.id === seeking.id);
     assert.ok(publicHiring, "A live job opening should appear in the public list.");
-    assert.equal(listings.some(row => row.id === seeking.id), false, "Worker ads must not be listed to anonymous visitors.");
+    assert.ok(publicSeeking, "Worker ads should appear to anonymous visitors.");
+    assert.equal(publicSeeking.whatsapp, null, "Anonymous API responses must not include worker contact numbers.");
+    const sampleJobs = listings.filter(row => row.is_sample && row.kind === "hiring");
+    const sampleWorkers = listings.filter(row => row.is_sample && row.kind === "seeking");
+    assert.equal(sampleJobs.length, 8, "Development should include eight sample job openings.");
+    assert.equal(sampleWorkers.length, 8, "Development should include eight sample worker listings.");
+    assert.ok(sampleJobs.every(row => row.whatsapp === "00000000"), "Sample job contacts must be obviously fake.");
+    assert.ok(sampleWorkers.every(row => row.whatsapp === null), "Anonymous sample worker responses must hide their fake contact.");
     assert.equal(publicHiring.poster_name, marker, "The employer profile name must replace submitted values.");
     assert.equal(publicHiring.area, "Salmiya");
-    assert.equal(publicHiring.whatsapp, employerPhone.slice(4));
+    assert.equal(publicHiring.whatsapp, employerPhone);
     assert.equal(publicHiring.business_slug, profile.slug);
     assert.equal(Object.hasOwn(publicHiring, "delete_token"), false);
     assert.equal(Object.hasOwn(publicHiring, "verify_code"), false);
     const employerListings = await fetch(`${origin}/api/ads`, { headers: { cookie } }).then(response => response.json());
     assert.ok(employerListings.some(row => row.id === seeking.id), "An employer with a business profile can browse worker ads.");
+    assert.equal(employerListings.find(row => row.id === seeking.id).whatsapp, seeking.phone, "An employer can receive a worker's full international contact number.");
+    assert.equal(employerListings.find(row => row.id === sampleWorkers[0].id).whatsapp, "00000000", "An employer may see a sample's explicitly fake contact.");
 
     const hiringPage = await requestWithHost(port, `/a/${hiring.id}`, "servekuwait.com");
     const hiringHtml = hiringPage.body;
@@ -289,17 +315,44 @@ async function main() {
     assert.match(hiringHtml, new RegExp(`/b/${profile.slug}`));
 
     const anonymousWorkerPage = await requestWithHost(port, `/a/${seeking.id}`, "servekuwait.com");
-    assert.equal(anonymousWorkerPage.status, 404, "Worker ad pages must be hidden from anonymous visitors.");
+    assert.equal(anonymousWorkerPage.status, 200, "Worker ad pages should be visible to anonymous visitors.");
+    assert.match(anonymousWorkerPage.body, /Log in to contact/);
+    assert.match(anonymousWorkerPage.body, new RegExp(`\\?contact=${seeking.id}`));
+    assert.doesNotMatch(anonymousWorkerPage.body, new RegExp(seeking.phone), "Anonymous worker ad pages must not expose the phone number.");
+    assert.doesNotMatch(anonymousWorkerPage.body, /wa\.me\//, "Anonymous worker ad pages must not expose a contact link.");
+    const anonymousWorkerContact = await fetch(`${origin}/contact/${seeking.id}`, { redirect: "manual" });
+    assert.equal(anonymousWorkerContact.status, 303);
+    assert.match(anonymousWorkerContact.headers.get("location"), new RegExp(`\\?contact=${seeking.id}`));
     const workerPage = await requestWithHost(port, `/a/${seeking.id}`, "servekuwait.com", cookie);
     const workerHtml = workerPage.body;
     assert.equal(workerPage.status, 200);
     assert.match(workerHtml, /name="robots" content="noindex"/);
     assert.doesNotMatch(workerHtml, /"@type":"JobPosting"/);
+    assert.match(workerHtml, new RegExp(`\\+91\\s*${seeking.phone.slice(2)}`));
+    assert.match(workerHtml, new RegExp(`/contact/${seeking.id}`));
+    const employerWorkerContact = await fetch(`${origin}/contact/${seeking.id}?text=Interested`, {
+      redirect: "manual", headers: { cookie }
+    });
+    assert.equal(employerWorkerContact.status, 302);
+    assert.match(employerWorkerContact.headers.get("location"), new RegExp(`wa\\.me/${seeking.phone}`));
+
+    const sampleWorkerPage = await requestWithHost(port, "/a/sample-worker-01", "servekuwait.com");
+    assert.equal(sampleWorkerPage.status, 200);
+    assert.match(sampleWorkerPage.body, /Sample/);
+    assert.match(sampleWorkerPage.body, /name="robots" content="noindex"/);
+    assert.doesNotMatch(sampleWorkerPage.body, /00000000/, "Anonymous sample worker pages must not expose their fake contact.");
+    assert.match(sampleWorkerPage.body, /Log in to contact/);
+    const sampleJobPage = await requestWithHost(port, "/a/sample-job-01", "servekuwait.com");
+    assert.equal(sampleJobPage.status, 200);
+    assert.match(sampleJobPage.body, /Sample/);
+    assert.match(sampleJobPage.body, /00000000/);
+    assert.match(sampleJobPage.body, /name="robots" content="noindex"/);
 
     const sitemap = await fetch(`${origin}/sitemap.xml`).then(response => response.text());
     assert.match(sitemap, new RegExp(`/a/${hiring.id}`));
     assert.match(sitemap, new RegExp(`/b/${profile.slug}`));
     assert.doesNotMatch(sitemap, new RegExp(`/a/${seeking.id}`));
+    assert.doesNotMatch(sitemap, /sample-(?:job|worker)-/);
 
     const businessPageResponse = await fetch(`${origin}/b/${profile.slug}?lang=ar`);
     const businessHtml = await businessPageResponse.text();
@@ -316,7 +369,7 @@ async function main() {
       redirect: "manual", headers: { "user-agent": "Mozilla/5.0 API flow test" }
     });
     assert.equal(contactTap.status, 302);
-    assert.match(contactTap.headers.get("location"), new RegExp(`wa\\.me/965${employerPhone.slice(4)}`));
+    assert.match(contactTap.headers.get("location"), new RegExp(`wa\\.me/${employerPhone}`));
     const botTap = await fetch(`${origin}/contact/${hiring.id}?text=bot`, {
       redirect: "manual", headers: { "user-agent": "Googlebot" }
     });
@@ -332,7 +385,7 @@ async function main() {
     });
     assert.equal(renew.status, 200);
 
-    const otherPhone = phone();
+    const otherPhone = `63${9}${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;
     const otherOtp = await requestOtp(otherPhone, "198.51.100.33");
     const otherLogin = await postJson(origin, "/api/employer/otp/verify", { phone: otherPhone, code: otherOtp.code });
     assert.equal(otherLogin.status, 200);
@@ -386,6 +439,7 @@ async function main() {
         PORT: String(productionPort),
         NODE_ENV: "production",
         REPLIT_DEPLOYMENT: "1",
+        SAMPLE_DATA: "on",
         SESSION_SECRET: "",
         WHATSAPP_TOKEN: "",
         WHATSAPP_PHONE_NUMBER_ID: ""
@@ -395,6 +449,8 @@ async function main() {
     await waitFor(`${productionOrigin}/health`, productionChild);
     const productionStatus = await fetch(`${productionOrigin}/api/employer/me`).then(response => response.json());
     assert.equal(productionStatus.loginAvailable, false);
+    const productionListings = await fetch(`${productionOrigin}/api/ads`).then(response => response.json());
+    assert.equal(productionListings.some(row => row.is_sample === true), false, "Production must suppress samples even if SAMPLE_DATA is on.");
     const productionOtp = await postJson(productionOrigin, "/api/employer/otp/request", { phone: phone() });
     assert.equal(productionOtp.status, 503);
     assert.equal((await productionOtp.json()).error, "login_coming_soon");
@@ -404,7 +460,7 @@ async function main() {
       delay(2_000)
     ]);
     productionChild = null;
-    console.log("PASS employer OTP/rate limits, profile-gated posting, business pages, stats, ownership, employer-only worker ads, and existing worker/ad flows.");
+    console.log("PASS public worker listings with gated contact, employer OTP/rate limits, sample data, business pages, stats, ownership, and existing ad flows.");
   } finally {
     if (productionChild?.exitCode === null) {
       productionChild.kill("SIGTERM");

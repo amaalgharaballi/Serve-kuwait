@@ -1,13 +1,21 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
 import { STRINGS } from "./i18n.js";
-import { createEmployerUi } from "./employer.js?v=employer-accounts-5";
+import { createEmployerUi } from "./employer.js?v=worker-contact-samples-2";
+import {
+  composeInternationalPhone,
+  formatInternationalPhone,
+  initializePhoneControl,
+  isValidInternationalPhone,
+  splitInternationalPhone,
+  whatsappDestination
+} from "./phone.js?v=worker-contact-samples-2";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
-const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, ads: [], reported: new Set(), armed: null, lastAd: null, verification: { requireVerification: false, verificationReady: false, whatsappNumber: "" } };
+const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), armed: null, lastAd: null, verification: { requireVerification: false, verificationReady: false, whatsappNumber: "" } };
 async function api(path, method = "GET", body) {
   const response = await fetch(path, {
     method,
@@ -52,7 +60,7 @@ const employerUi = createEmployerUi({
   jobLabel,
   onPostJob: () => show("post"),
   onReady: enterWorkerView,
-  onClose: (_intent, business) => { if (!business) enterFindJob(); },
+  onClose: (intent, business) => { if (intent === "worker" && !business) enterFindJob(); },
   onLogout: enterFindJob
 });
 
@@ -155,7 +163,9 @@ function visible() {
 }
 
 // Each listing has its own server-rendered page for social previews and search indexing.
-const adUrl = id => /^[0-9a-f-]{36}$/i.test(String(id)) ? `${location.origin}/a/${id}` : baseUrl() + "#ad-" + id;
+const adUrl = id => /^[0-9a-f-]{36}$/i.test(String(id)) || /^sample-(?:job|worker)-\d{2}$/.test(String(id))
+  ? `${location.origin}/a/${encodeURIComponent(id)}`
+  : baseUrl() + "#ad-" + id;
 
 function render() {
   if (!state.loaded) { $("count").textContent = t("loading"); $("list").innerHTML = `<li class="loading" aria-busy="true"></li>`; return; }
@@ -164,25 +174,36 @@ function render() {
   $("list").innerHTML = rows.length ? rows.map(a => {
     const open = state.open === a.id;
     const hiring = a.kind === "hiring";
+    const sample = a.is_sample === true;
     const job = jobLabel(a.job_title);
     const msg = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: a.poster_name, cat: job });
     const share = t("shareMsg", { title: job, area: areaLabel(a.area), url: adUrl(a.id) });
     const ben = hiring && a.benefits?.length ? t("benefitsPlus", { list: benefitsText(a.benefits) }) : "";
     const pay = `<span class="payblock">${a.salary ? `<span>${esc(t("pay", { n: a.salary }))}</span>` : ""}${ben ? `<span class="ben ben-pay">${esc(ben)}</span>` : ""}</span>`;
     const xfer = !hiring && a.can_transfer ? `<span class="xfer xfer-${esc(a.can_transfer)}">${esc(sub("transferBadge", a.can_transfer))}</span>` : "";
+    const phoneFact = a.whatsapp
+      ? `<span class="num" dir="ltr">${esc(sample ? t("sampleNumber", { number: a.whatsapp }) : formatInternationalPhone(a.whatsapp))}</span>`
+      : "";
+    const contactAction = !hiring && !a.whatsapp
+      ? `<button class="btn" type="button" data-contact-login="${esc(a.id)}">${esc(t("loginToContact"))}</button>`
+      : sample
+        ? `<span class="btn sample-only" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
+        : hiring
+          ? `<a class="btn wa" href="https://wa.me/${esc(a.whatsapp)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${esc(t("waHiring"))}</a>`
+          : `<a class="btn wa" href="/contact/${encodeURIComponent(a.id)}?text=${encodeURIComponent(msg)}">${esc(t("waSeeking"))}</a>`;
     return `<li class="ad ${hiring ? "ad-hiring" : "ad-seeking"}" id="ad-${esc(a.id)}">
       <button class="head" data-id="${esc(a.id)}" aria-expanded="${open}">
         <span class="date">${esc(ago(a.created_at))}</span>
-        <span class="main"><span class="kind ${hiring ? "k-hiring" : "k-seeking"}">${esc(t(hiring ? "badgeHiring" : "badgeSeeking"))}</span> <span class="title" dir="auto">${esc(job)}</span> <span class="l2"><span class="meta area">${esc(areaLabel(a.area))}</span> <span class="tag">${esc(catLabel(a.category))}</span>${xfer ? " " + xfer : ""}${ben ? `<span class="ben ben-line">${esc(ben)}</span>` : ""}</span></span>
+        <span class="main"><span class="kind ${hiring ? "k-hiring" : "k-seeking"}">${esc(t(hiring ? "badgeHiring" : "badgeSeeking"))}</span>${sample ? ` <span class="sample-badge">${esc(t("sampleBadge"))}</span>` : ""} <span class="title" dir="auto">${esc(job)}</span> <span class="l2"><span class="meta area">${esc(areaLabel(a.area))}</span> <span class="tag">${esc(catLabel(a.category))}</span>${xfer ? " " + xfer : ""}${ben ? `<span class="ben ben-line">${esc(ben)}</span>` : ""}</span></span>
         <span class="pay">${pay}</span>
       </button>
       ${open ? `<div class="detail">
         <p dir="auto">${esc(a.description)}</p>
-        <div class="facts"><span dir="auto">${esc(a.poster_name)}</span>${a.age ? ` · ${esc(t("ageFact", { n: a.age }))}` : ""} · ${esc(areaLabel(a.area))}${a.salary ? ` · <span class="iso">${esc(t("payMonth", { n: a.salary }))}${ben ? " " + esc(ben) : ""}</span>` : ben ? ` · ${esc(ben)}` : ""}${a.residency_title ? ` · ${esc(t("residencyFact", { t: a.residency_title }))}` : ""} · <span class="num">+965 ${esc(a.whatsapp)}</span></div>
+        <div class="facts"><span dir="auto">${esc(a.poster_name)}</span>${a.age ? ` · ${esc(t("ageFact", { n: a.age }))}` : ""} · ${esc(areaLabel(a.area))}${a.salary ? ` · <span class="iso">${esc(t("payMonth", { n: a.salary }))}${ben ? " " + esc(ben) : ""}</span>` : ben ? ` · ${esc(ben)}` : ""}${a.residency_title ? ` · ${esc(t("residencyFact", { t: a.residency_title }))}` : ""}${phoneFact ? ` · ${phoneFact}` : ""}</div>
         <div class="acts">
-          <a class="btn wa" href="https://wa.me/965${esc(a.whatsapp)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${esc(t(hiring ? "waHiring" : "waSeeking"))}</a>
+          ${contactAction}
           <a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">${esc(t("share"))}</a>
-          ${mine.get(a.id) ? `<button class="btn remove${state.armed === a.id ? " armed" : ""}" data-remove="${esc(a.id)}">${esc(t(state.armed === a.id ? "removeAgain" : "removeAd"))}</button>`
+          ${sample ? "" : mine.get(a.id) ? `<button class="btn remove${state.armed === a.id ? " armed" : ""}" data-remove="${esc(a.id)}">${esc(t(state.armed === a.id ? "removeAgain" : "removeAd"))}</button>`
             : `<button class="link" data-report="${esc(a.id)}"${state.reported.has(String(a.id)) ? " disabled" : ""}>${esc(t(state.reported.has(String(a.id)) ? "reported" : "report"))}</button>`}
         </div>
       </div>` : ""}
@@ -196,7 +217,7 @@ async function load() {
     state.ads = ads;
     state.verification = config;
     state.loaded = true;
-    $("demoNote").hidden = true;
+    $("demoNote").hidden = !ads.some(ad => ad.is_sample === true);
     render(); openFromHash();
   } catch {
     state.loaded = true; state.ads = [];
@@ -219,6 +240,7 @@ function openFromHash() {
 function renderForm() {
   const h = state.formKind === "hiring";
   const business = h ? employerUi.business : null;
+  const useBusiness = Boolean(business);
   $("fTitle").textContent = t(h ? "formHiringTitle" : "formSeekingTitle");
   $("lArea").textContent = t(h ? "fAreaH" : "fAreaS");
   document.querySelectorAll("#form .h-only").forEach(el => { el.hidden = !h; });
@@ -227,13 +249,15 @@ function renderForm() {
   $("hDetails").textContent = t(h ? "fDetailsHhint" : "fDetailsShint");
   $("lName").textContent = t(h ? "fNameH" : "fNameS");
   $("doneText").textContent = t(h ? "doneHiring" : "doneSeeking");
-  $("areaField").hidden = Boolean(business);
-  $("posterField").hidden = Boolean(business);
-  $("whatsappField").hidden = Boolean(business);
+  $("areaField").hidden = useBusiness;
+  $("posterField").hidden = useBusiness;
+  $("whatsappField").hidden = useBusiness;
+  $("workerPhoneControl").querySelector("[data-phone-number]").required = !useBusiness;
   const summary = $("hiringBusinessSummary");
-  summary.hidden = !h || !business;
-  if (business) {
-    summary.innerHTML = `<strong>${esc(business.name)}</strong><br>${esc(areaLabel(business.area))} · <span dir="ltr">+965 ${esc(business.whatsapp)}</span>`;
+  summary.hidden = !useBusiness;
+  if (useBusiness) {
+    const phone = splitInternationalPhone(business.whatsapp);
+    summary.innerHTML = `<strong>${esc(business.name)}</strong><br>${esc(areaLabel(business.area))}<div class="phone-control phone-control-static" dir="ltr"><span class="phone-code">${phone ? `${phone.country.flag} +${phone.dialCode}` : ""}</span><span class="phone-national" dir="ltr">${esc(phone?.nationalNumber || formatInternationalPhone(business.whatsapp))}</span></div>`;
   }
 }
 
@@ -257,7 +281,9 @@ async function submit(e) {
     can_transfer: h ? null : f.get("can_transfer"),
     residency_title: h ? null : ((f.get("residency_title") || "").trim() || null),
     description: (f.get("description") || "").trim(), poster_name: h && employerUi.business ? employerUi.business.name : (f.get("poster_name") || "").trim(),
-    whatsapp: h && employerUi.business ? employerUi.business.whatsapp : (f.get("whatsapp") || "").replace(/\D/g, "").replace(/^965(?=\d{8}$)/, ""),
+    whatsapp: h && employerUi.business
+      ? employerUi.business.whatsapp
+      : composeInternationalPhone(f.get("phone_country"), f.get("whatsapp")),
     age: h ? null : parseInt(f.get("age"), 10)
   };
   const jobOk = ad.category === "other" ? ad.job_title.length >= 2 : titlesOf(ad.category).includes(ad.job_title);
@@ -267,7 +293,7 @@ async function submit(e) {
   if (!h && !TRANSFER.includes(ad.can_transfer)) return (err.textContent = t("eTransfer"));
   if (/\d{4,}/.test(ad.residency_title || "") || /\d{12}/.test(ad.description)) return (err.textContent = t("eId"));
   if (!h && !(ad.age >= 18 && ad.age <= 75)) return (err.textContent = t("eAge"));
-  if (!(h && employerUi.business) && !/^[4569]\d{7}$/.test(ad.whatsapp)) return (err.textContent = t("ePhone"));
+  if (!(h && employerUi.business) && !isValidInternationalPhone(ad.whatsapp)) return (err.textContent = t("ePhone"));
   if (h ? !(f.get("isBusiness") && f.get("noFees")) : !f.get("inKuwait")) return (err.textContent = t("eChecks"));
   if (FEE_PATTERN.test(ad.description)) return (err.textContent = t("eFees"));
   const btn = $("submitBtn"); btn.disabled = true;
@@ -310,14 +336,14 @@ let pollTimer = null;
 function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
 
 function showVerify(code) {
-  const a = state.lastAd, phone = `+965\u00A0${a.whatsapp}`;
+  const a = state.lastAd, phone = formatInternationalPhone(a.whatsapp);
   $("verify").hidden = false; $("done").hidden = true; window.scrollTo(0, 0);
   $("verifyText").textContent = t("verifyText", { phone });
   $("verifyExpire").textContent = t("verifyExpire", { phone });
   const ready = state.verification.verificationReady;
   $("verifyBtn").hidden = !ready; $("verifyWaiting").hidden = !ready;
   if (!ready) $("verifyText").textContent = t("verifySetup");
-  $("verifyBtn").href = `https://wa.me/965${state.verification.whatsappNumber}?text=${encodeURIComponent(t("verifyMsg", { code }))}`;
+  $("verifyBtn").href = `https://wa.me/${whatsappDestination(state.verification.whatsappNumber)}?text=${encodeURIComponent(t("verifyMsg", { code }))}`;
   $("demoVerify").hidden = true;
   stopPolling();
   const started = Date.now();
@@ -336,16 +362,35 @@ async function showDone() {
   await load();
   const link = `${baseUrl()}#remove-${a.id}.${a.token}`;
   $("removeUrl").value = link;
-  $("sendToMe").href = `https://wa.me/965${a.whatsapp}?text=${encodeURIComponent(t("selfMsg", { title: a.title, url: link }))}`;
+  $("sendToMe").href = `https://wa.me/${a.whatsapp}?text=${encodeURIComponent(t("selfMsg", { title: a.title, url: link }))}`;
   $("copyLink").textContent = t("copyLink");
   $("verify").hidden = true; $("done").hidden = false; window.scrollTo(0, 0);
 }
 
-async function enterWorkerView() {
+async function enterWorkerView(intent = "worker") {
+  const contactId = intent === "contact" ? state.pendingContactId : null;
+  state.pendingContactId = null;
+  state.kind = "seeking";
+  state.cat = "";
+  state.q = "";
+  state.open = contactId;
+  $("q").value = "";
+  renderSide();
+  render();
+  await load();
+  if (contactId && !state.ads.some(ad => String(ad.id) === String(contactId))) {
+    state.open = null;
+    state.pendingContactId = null;
+    render();
+  }
+}
+
+async function browseWorkerListings() {
   state.kind = "seeking";
   state.cat = "";
   state.q = "";
   state.open = null;
+  state.pendingContactId = null;
   $("q").value = "";
   renderSide();
   render();
@@ -357,6 +402,7 @@ async function enterFindJob() {
   state.cat = "";
   state.q = "";
   state.open = null;
+  state.pendingContactId = null;
   state.ads = state.ads.filter(ad => ad.kind === "hiring");
   $("q").value = "";
   renderSide();
@@ -397,7 +443,7 @@ document.querySelector(".roles").addEventListener("click", e => {
   const b = e.target.closest("[data-kind]"); if (!b) return;
   note("");
   if (b.dataset.kind === "seeking") {
-    return employerUi.enterWorker();
+    return browseWorkerListings();
   }
   state.kind = "hiring"; state.open = null; renderSide(); render();
 });
@@ -405,6 +451,13 @@ $("catFilter").addEventListener("change", e => { state.cat = e.target.value; sta
 $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
 $("clear").addEventListener("click", () => { state.cat = state.q = ""; $("q").value = ""; renderSide(); render(); });
 $("list").addEventListener("click", e => {
+  const loginToContact = e.target.closest("[data-contact-login]");
+  if (loginToContact) {
+    state.pendingContactId = loginToContact.dataset.contactLogin;
+    state.open = state.pendingContactId;
+    render();
+    return openEmployer("contact");
+  }
   const contact = e.target.closest("a.btn.wa");
   if (contact) {
     const row = contact.closest(".ad");
@@ -449,7 +502,19 @@ $("demoVerify").addEventListener("click", () => showDone());
 window.addEventListener("hashchange", openFromHash);
 
 // ---------- start ----------
-state.lang = pickLang();
-applyLang();
-employerUi.refresh().catch(() => {});
-load();
+async function startApp() {
+  state.lang = pickLang();
+  const contactId = new URLSearchParams(location.search).get("contact");
+  if (/^(?:[0-9a-f-]{36}|sample-worker-\d{2})$/i.test(contactId || "")) {
+    state.kind = "seeking";
+    state.open = contactId;
+    state.pendingContactId = contactId;
+  }
+  applyLang();
+  initializePhoneControl($("workerPhoneControl"));
+  await employerUi.refresh().catch(() => {});
+  await load();
+  if (state.pendingContactId) await openEmployer("contact");
+}
+
+startApp();

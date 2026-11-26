@@ -26,7 +26,7 @@ export const businesses = pgTable("businesses", {
 }, table => [
   uniqueIndex("businesses_phone_uidx").on(table.phone),
   uniqueIndex("businesses_slug_uidx").on(table.slug),
-  check("businesses_phone_check", sql`${table.phone} ~ '^\\+965[0-9]{8}$'`),
+  check("businesses_phone_check", sql`${table.phone} ~ '^(965[0-9]{8}|91[0-9]{10}|63[0-9]{10}|92[0-9]{10}|20[0-9]{10}|880[0-9]{10}|94[0-9]{9}|977[0-9]{10}|966[0-9]{9}|971[0-9]{9}|973[0-9]{8}|974[0-9]{8}|968[0-9]{8}|962[0-9]{9}|961[0-9]{8}|963[0-9]{9})$'`),
   check("businesses_name_check", sql`char_length(trim(${table.name})) between 2 and 80`),
   check("businesses_area_check", sql`${table.area} in ('Kuwait City','Salmiya','Hawalli','Jabriya','Farwaniya','Jleeb Al-Shuyoukh','Khaitan','Shuwaikh','Sharq','Mirqab','Rumaithiya','Mishref','Fahaheel','Mangaf','Mahboula','Abu Halifa','Jahra','Ahmadi','Other')`),
   check("businesses_about_check", sql`char_length(trim(${table.about})) between 2 and 180`),
@@ -68,7 +68,7 @@ export const ads = pgTable("ads", {
   check("ads_salary_check", sql`${table.salary} is null or ${table.salary} between 0 and 5000`),
   check("ads_description_length_check", sql`char_length(${table.description}) between 10 and 800`),
   check("ads_poster_name_length_check", sql`char_length(${table.posterName}) between 2 and 60`),
-  check("ads_whatsapp_kind_check", sql`(${table.kind} = 'hiring' and ${table.whatsapp} ~ '^[0-9]{8}$') or (${table.kind} = 'seeking' and ${table.whatsapp} ~ '^[4569][0-9]{7}$')`),
+  check("ads_whatsapp_kind_check", sql`${table.whatsapp} ~ '^(965[0-9]{8}|91[0-9]{10}|63[0-9]{10}|92[0-9]{10}|20[0-9]{10}|880[0-9]{10}|94[0-9]{9}|977[0-9]{10}|966[0-9]{9}|971[0-9]{9}|973[0-9]{8}|974[0-9]{8}|968[0-9]{8}|962[0-9]{9}|961[0-9]{8}|963[0-9]{9})$'`),
   check("ads_age_check", sql`${table.age} is null or ${table.age} between 18 and 75`),
   check("ads_verify_code_check", sql`${table.verifyCode} is null or ${table.verifyCode} ~ '^[0-9]{6}$'`),
   check("ads_business_ownership_check", sql`(${table.kind} = 'hiring' and ${table.businessId} is not null) or (${table.kind} = 'seeking' and ${table.businessId} is null)`),

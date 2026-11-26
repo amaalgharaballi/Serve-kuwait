@@ -2,12 +2,12 @@ import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { AREAS } from "../public/config.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { STRINGS } from "../public/i18n.js";
+import { normalizeInternationalPhone } from "../public/phone.js";
 
 const COOKIE = "sk_employer_session";
 const SESSION_DAYS = 30;
 const OTP_MINUTES = 5;
 const OTP_DIGITS = /^\d{6}$/;
-const KUWAIT_PHONE = /^\+965\d{8}$/;
 const OBVIOUS_BOT = /bot|crawler|spider|slurp|headless|preview|facebookexternalhit|whatsapp|twitterbot|linkedinbot/i;
 const publicBusinessFields = "id, phone, slug, name, area, about, instagram, plan, created_at, updated_at";
 
@@ -42,8 +42,11 @@ function escapeHtml(value) {
 }
 
 function normalizePhone(value) {
-  const phone = String(value ?? "").trim().replace(/[ ()-]/g, "");
-  return KUWAIT_PHONE.test(phone) ? phone : null;
+  return normalizeInternationalPhone(value);
+}
+
+function phoneAliases(phone) {
+  return /^965\d{8}$/.test(phone) ? [phone, `+${phone}`] : [phone];
 }
 
 function getClientIp(req) {
@@ -116,10 +119,11 @@ function makeSlug(name) {
 
 function businessForClient(row) {
   if (!row) return null;
+  const phone = normalizePhone(row.phone) || row.phone;
   return {
     id: row.id,
-    phone: row.phone,
-    whatsapp: row.phone.slice(4),
+    phone,
+    whatsapp: phone,
     slug: row.slug,
     name: row.name,
     area: row.area,
@@ -152,7 +156,7 @@ export function createEmployerService(pool) {
     const row = result.rows[0];
     if (!row) return null;
     return {
-      phone: row.session_phone,
+      phone: normalizePhone(row.session_phone) || row.session_phone,
       business: row.id ? businessForClient(row) : null
     };
   }
@@ -175,7 +179,7 @@ export function createEmployerService(pool) {
           body: JSON.stringify({
             messaging_product: "whatsapp",
             recipient_type: "individual",
-            to: phone.slice(1),
+            to: phone,
             type: "template",
             template: {
               name: templateName,
@@ -210,6 +214,11 @@ export function createEmployerService(pool) {
     if (isProduction() && !whatsappReady()) return sendJson(res, 503, { error: "login_coming_soon" });
 
     const phoneHash = keyedHash(phone, "otp-phone");
+    const phoneValues = phoneAliases(phone);
+    const phoneHashes = [
+      phoneHash,
+      ...phoneValues.slice(1).map(alias => keyedHash(alias, "otp-phone"))
+    ];
     const ipHash = keyedHash(getClientIp(req), "otp-ip");
     const challengeId = randomUUID();
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -225,16 +234,16 @@ export function createEmployerService(pool) {
       }
       const limits = await client.query(
         `select
-          count(*) filter (where phone_hash = $1 and created_at > now() - interval '60 seconds')::int as phone_minute_count,
-          min(created_at) filter (where phone_hash = $1 and created_at > now() - interval '60 seconds') as phone_minute_oldest,
-          count(*) filter (where phone_hash = $1 and created_at > now() - interval '1 hour')::int as phone_hour_count,
-          min(created_at) filter (where phone_hash = $1 and created_at > now() - interval '1 hour') as phone_hour_oldest,
+          count(*) filter (where phone_hash = any($1::text[]) and created_at > now() - interval '60 seconds')::int as phone_minute_count,
+          min(created_at) filter (where phone_hash = any($1::text[]) and created_at > now() - interval '60 seconds') as phone_minute_oldest,
+          count(*) filter (where phone_hash = any($1::text[]) and created_at > now() - interval '1 hour')::int as phone_hour_count,
+          min(created_at) filter (where phone_hash = any($1::text[]) and created_at > now() - interval '1 hour') as phone_hour_oldest,
           count(*) filter (where ip_hash = $2 and created_at > now() - interval '1 hour')::int as ip_hour_count,
           min(created_at) filter (where ip_hash = $2 and created_at > now() - interval '1 hour') as ip_hour_oldest
          from employer_otp_send_events
-         where (phone_hash = $1 and created_at > now() - interval '1 hour')
+         where (phone_hash = any($1::text[]) and created_at > now() - interval '1 hour')
             or (ip_hash = $2 and created_at > now() - interval '1 hour')`,
-        [phoneHash, ipHash]
+        [phoneHashes, ipHash]
       );
       const row = limits.rows[0];
       const now = Date.now();
@@ -249,8 +258,8 @@ export function createEmployerService(pool) {
       }
 
       await client.query(
-        "update employer_otp_challenges set consumed_at = now() where phone = $1 and consumed_at is null",
-        [phone]
+        "update employer_otp_challenges set consumed_at = now() where phone = any($1::text[]) and consumed_at is null",
+        [phoneValues]
       );
       await client.query(
         `insert into employer_otp_send_events (phone_hash, ip_hash) values ($1, $2)`,
@@ -300,10 +309,10 @@ export function createEmployerService(pool) {
       await client.query("begin");
       await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`phone:${phoneHash}`]);
       const result = await client.query(
-        `select id, code_hash, attempts, expires_at, consumed_at
-         from employer_otp_challenges where phone = $1
+        `select id, phone, code_hash, attempts, expires_at, consumed_at
+         from employer_otp_challenges where phone = any($1::text[])
          order by created_at desc limit 1 for update`,
-        [phone]
+        [phoneAliases(phone)]
       );
       const challenge = result.rows[0];
       if (!challenge || challenge.consumed_at || new Date(challenge.expires_at) <= new Date()) {
@@ -313,7 +322,7 @@ export function createEmployerService(pool) {
         }
         await client.query("commit");
       } else {
-        const suppliedHash = keyedHash(`${phone}:${challenge.id}:${code}`, "otp-code");
+        const suppliedHash = keyedHash(`${challenge.phone}:${challenge.id}:${code}`, "otp-code");
         if (!safeEqualHex(challenge.code_hash, suppliedHash)) {
           const attempts = Number(challenge.attempts) + 1;
           attemptsRemaining = Math.max(0, 5 - attempts);
@@ -537,7 +546,7 @@ export function createEmployerService(pool) {
       .map(([code, label]) => `<a href="/b/${encodeURIComponent(business.slug)}?lang=${code}" lang="${code}">${label}</a>`)
       .join(" · ");
     const body = `<!doctype html><html lang="${lang}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(business.about)}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(business.about)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:type" content="profile"><link rel="stylesheet" href="/styles.css"></head><body><header><div class="wrap"><a class="logo" href="/"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> kuwait</span></a></div></header><main class="wrap business-page"><section class="business-card"><nav class="business-language" aria-label="Language">${languageLinks}</nav><h1>${escapeHtml(business.name)}</h1><p>${escapeHtml(STRINGS[lang]?.areas?.[business.area] || business.area)}</p><h2>${escapeHtml(text("businessAbout"))}</h2><p>${escapeHtml(business.about)}</p>${instagram}<h2>${escapeHtml(text("publicJobs"))}</h2><ul class="ads">${cards || `<li class="empty">${escapeHtml(text("noPublicJobs"))}</li>`}</ul></section></main><footer><div class="wrap"><p class="trust">${escapeHtml(STRINGS[lang]?.footer || STRINGS.en.footer)}</p></div></footer></body></html>`;
-    return sendHtml(res, 200, body.replace('href="/styles.css"', 'href="/styles.css?v=employer-accounts-5"'));
+    return sendHtml(res, 200, body.replace('href="/styles.css"', 'href="/styles.css?v=worker-contact-samples-2"'));
   }
 
   async function renderAdBusinessLink(businessId) {
@@ -555,15 +564,28 @@ export function createEmployerService(pool) {
     );
   }
 
-  async function contactRedirect(res, adId, message, userAgent) {
+  async function contactRedirect(req, res, adId, message, userAgent) {
     if (!/^[0-9a-f-]{36}$/i.test(adId)) return sendJson(res, 404, { error: "not_found" });
     const result = await pool.query(
-      `select whatsapp from ads where id = $1 and kind = 'hiring' and business_id is not null
-       and hidden = false and verified_at is not null and expires_at > now()`,
+      `select kind, whatsapp from ads where id = $1
+       and hidden = false and verified_at is not null and expires_at > now()
+       and ((kind = 'hiring' and business_id is not null) or (kind = 'seeking' and business_id is null))`,
       [adId]
     );
-    const job = result.rows[0];
-    if (!job) return sendJson(res, 404, { error: "not_found" });
+    const ad = result.rows[0];
+    if (!ad) return sendJson(res, 404, { error: "not_found" });
+    if (ad.kind === "seeking") {
+      const session = await resolveSession(req);
+      if (!session?.business) {
+        res.writeHead(303, {
+          location: `/?contact=${encodeURIComponent(adId)}`,
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        });
+        return res.end();
+      }
+    }
     if (!OBVIOUS_BOT.test(String(userAgent || ""))) {
       await pool.query(
         `insert into ad_stats (ad_id, contact_taps) values ($1, 1)
@@ -573,7 +595,7 @@ export function createEmployerService(pool) {
     }
     const text = String(message || "Hi, I saw your job ad on Serve Kuwait. I'm interested.").slice(0, 500);
     res.writeHead(302, {
-      location: `https://wa.me/965${job.whatsapp}?text=${encodeURIComponent(text)}`,
+      location: `https://wa.me/${ad.whatsapp}?text=${encodeURIComponent(text)}`,
       "cache-control": "no-store",
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff"

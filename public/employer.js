@@ -1,4 +1,11 @@
-import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=employer-accounts-5";
+import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=worker-contact-samples-2";
+import {
+  DEFAULT_PHONE_COUNTRY,
+  composeInternationalPhone,
+  formatInternationalPhone,
+  initializePhoneControl,
+  splitInternationalPhone
+} from "./phone.js?v=worker-contact-samples-2";
 
 export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, areaOptions, areaLabel, jobLabel, onPostJob, onReady, onClose, onLogout }) {
   const model = {
@@ -31,13 +38,21 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       root.innerHTML = `<div class="ok employer-panel"><h1>${esc(text("loginTitle"))}</h1><p>${esc(text("comingSoon"))}</p></div>`;
       return;
     }
+    const parsedPhone = splitInternationalPhone(model.phone);
     root.innerHTML = `<form data-employer-form="phone" class="employer-panel">
       <h1>${esc(text("loginTitle"))}</h1>
       <p class="sub">${esc(text("loginIntro"))}</p>
-      <label>${esc(text("phone"))}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="+96550000000" pattern="\\+965[0-9]{8}" value="${esc(model.phone)}" required></label>
+      <label>${esc(text("phone"))}<div class="phone-control" data-phone-control dir="ltr">
+        <select name="phone_country" data-phone-country></select>
+        <input name="phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr" required>
+      </div></label>
       <p class="err" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(text("sendCode"))}</button></div>
     </form>`;
+    initializePhoneControl(root.querySelector("[data-phone-control]"), {
+      dialCode: parsedPhone?.dialCode || DEFAULT_PHONE_COUNTRY.dialCode,
+      number: parsedPhone?.nationalNumber || ""
+    });
   }
 
   function renderCode() {
@@ -52,6 +67,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
 
   function renderProfile() {
     const business = model.business || {};
+    const phone = splitInternationalPhone(model.phone);
     const options = areaOptions().map(area =>
       `<option value="${esc(area)}"${business.area === area ? " selected" : ""}>${esc(areaLabel(area))}</option>`
     ).join("");
@@ -62,7 +78,10 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       <label>${esc(text("area"))}<select name="area" required><option value="">${esc(text("area"))}</option>${options}</select></label>
       <label>${esc(text("about"))}<textarea name="about" maxlength="180" required>${esc(business.about || "")}</textarea></label>
       <label>${esc(text("instagram"))}<input name="instagram" maxlength="31" autocomplete="off" dir="ltr" value="${esc(business.instagram ? `@${business.instagram}` : "")}"></label>
-      <p class="small" dir="ltr">+965 ${esc(model.phone.slice(4))}</p>
+      <label>${esc(text("phone"))}<div class="phone-control phone-control-static" dir="ltr">
+        <span class="phone-code">${phone ? `${phone.country.flag} +${phone.dialCode}` : ""}</span>
+        <span class="phone-national" dir="ltr">${esc(phone?.nationalNumber || formatInternationalPhone(model.phone))}</span>
+      </div></label>
       <p class="err" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(business.id ? text("save") : text("saveProfile"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
     </form>`;
@@ -88,7 +107,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
     root.innerHTML = `<div class="ok employer-panel">
       <h1>${esc(text("dashboardTitle"))}</h1>
       <h2>${esc(business.name)}</h2>
-      <p>${esc(areaLabel(business.area))} · <span dir="ltr">+965 ${esc(business.whatsapp)}</span></p>
+      <p>${esc(areaLabel(business.area))} · <span dir="ltr">${esc(formatInternationalPhone(business.whatsapp))}</span></p>
       <p>${esc(business.about)}</p>
       ${business.instagram ? `<p><a href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/" rel="nofollow">@${esc(business.instagram)}</a></p>` : ""}
       <div class="employer-actions">
@@ -145,16 +164,16 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
   }
 
   async function open(nextIntent = "worker") {
-    intent = nextIntent === "manage" ? "manage" : "worker";
+    intent = nextIntent === "manage" || nextIntent === "contact" ? nextIntent : "worker";
     const currentSequence = ++flowSequence;
     model.notice = "";
     if (!dialog.open) dialog.showModal();
     try {
       await refresh();
       if (currentSequence !== flowSequence || !dialog.open) return;
-      if (intent === "worker" && model.business) {
+      if (intent !== "manage" && model.business) {
         dialog.close();
-        await onReady?.();
+        await onReady?.(intent);
       }
     } catch {
       model.authenticated = false;
@@ -194,9 +213,9 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
   }
 
   async function completeLogin() {
-    if (intent === "worker" && model.business) {
+    if (intent !== "manage" && model.business) {
       dialog.close();
-      await onReady?.();
+      await onReady?.(intent);
       return;
     }
     model.view = "dashboard";
@@ -213,7 +232,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
 
     try {
       if (form.dataset.employerForm === "phone") {
-        model.phone = String(values.phone || "").trim();
+        model.phone = composeInternationalPhone(values.phone_country, values.phone);
         await api("/api/employer/otp/request", "POST", { phone: model.phone });
         model.view = "code";
         model.notice = "";
@@ -237,9 +256,9 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
         });
         model.business = result.business;
         await loadJobs();
-        if (intent === "worker") {
+        if (intent !== "manage") {
           dialog.close();
-          await onReady?.();
+          await onReady?.(intent);
         } else {
           model.view = "dashboard";
           model.notice = text("profileSaved");

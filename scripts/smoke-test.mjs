@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STRINGS } from "../public/i18n.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
+import { PHONE_COUNTRIES, isValidInternationalPhone, normalizeInternationalPhone, normalizePhoneInput } from "../public/phone.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const LOCALE_NAMES = { ar: "Arabic", ur: "Urdu", tl: "Filipino" };
@@ -56,6 +57,35 @@ function assertTranslationsComplete() {
   );
 }
 
+function assertPhoneHelpers() {
+  assert.equal(PHONE_COUNTRIES.length, 16);
+  for (const country of PHONE_COUNTRIES) {
+    const valid = `${country.dialCode}${"1".repeat(country.length)}`;
+    const invalid = `${country.dialCode}${"1".repeat(country.length - 1)}`;
+    assert.equal(isValidInternationalPhone(valid), true, `${country.iso} should accept its configured national length.`);
+    assert.equal(isValidInternationalPhone(invalid), false, `${country.iso} should reject the wrong length.`);
+  }
+  assert.equal(normalizeInternationalPhone("+965 9776 2990"), "96597762990");
+  assert.deepEqual(
+    normalizePhoneInput("91 09876 543210", "965"),
+    {
+      country: PHONE_COUNTRIES.find(country => country.iso === "IN"),
+      dialCode: "91",
+      nationalNumber: "9876543210"
+    }
+  );
+  assert.deepEqual(normalizePhoneInput("965 0 97762990", "965"), {
+    country: PHONE_COUNTRIES[0],
+    dialCode: "965",
+    nationalNumber: "97762990"
+  });
+  assert.deepEqual(normalizePhoneInput("50012345", "965"), {
+    country: PHONE_COUNTRIES[0],
+    dialCode: "965",
+    nationalNumber: "50012345"
+  });
+}
+
 async function unusedPort() {
   const server = createNetServer();
   await new Promise((resolvePromise, reject) => {
@@ -82,6 +112,7 @@ async function waitFor(url, child) {
 
 async function main() {
   assertTranslationsComplete();
+  assertPhoneHelpers();
   const port = await unusedPort();
   const origin = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ["server/index.js"], {
@@ -104,7 +135,7 @@ async function main() {
     assert.match(html, /<dialog id="employerDialog"/);
     assert.doesNotMatch(html, /id="employerBtn"/);
 
-    for (const asset of ["/styles.css", "/app.js", "/i18n.js", "/config.js", "/assets/dome-s-mark.svg"]) {
+    for (const asset of ["/styles.css", "/app.js", "/i18n.js", "/config.js", "/phone.js", "/assets/dome-s-mark.svg"]) {
       const response = await fetch(`${origin}${asset}`);
       assert.equal(response.status, 200, `${asset} should be served.`);
     }
