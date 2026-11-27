@@ -71,6 +71,14 @@ async function postAd(origin, kind, { cookie, expectedStatus = 201 } = {}) {
     ? `91${9}${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`
     : `965${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
   const description = `${marker} describes a suitable Kuwait service job.`;
+  if (kind === "seeking" && expectedStatus === 201 && !cookie) {
+    employerPhones.add(phone);
+    const send = await postJson(origin, "/api/account/otp/request", { phone }, { "x-forwarded-for": "198.51.100.190" });
+    assert.equal(send.status, 200);
+    const login = await postJson(origin, "/api/account/otp/verify", { phone, code: "000000" });
+    assert.equal(login.status, 200);
+    cookie = (login.headers.get("set-cookie") || "").split(";")[0];
+  }
   const body = {
     kind,
     lang: "en",
@@ -104,10 +112,10 @@ async function postAd(origin, kind, { cookie, expectedStatus = 201 } = {}) {
   assert.equal(response.status, expectedStatus, `The ${kind} test ad should return ${expectedStatus}.`);
   const result = await response.json();
   if (!response.ok) return result;
-  created.push({ id: result.id, token: result.deleteToken, description, phone });
+  created.push({ id: result.id, cookie, description, phone });
   assert.equal(result.status, "live");
-  assert.equal(result.verificationCode, null);
-  return { ...result, phone };
+  assert.deepEqual(Object.keys(result).sort(), ["id", "status"]);
+  return { ...result, phone, cookie, input: body };
 }
 
 async function postJson(origin, path, body, headers = {}) {
@@ -208,7 +216,7 @@ async function main() {
     phoneHashes.add(hash(phone, "otp-phone"));
     requestIpHashes.add(hash(ip, "otp-ip"));
     const previousLogCount = codeLogs().length;
-    const response = await postJson(origin, "/api/employer/otp/request", { phone }, { "x-forwarded-for": ip });
+    const response = await postJson(origin, "/api/account/otp/request", { phone }, { "x-forwarded-for": ip });
     const data = await response.json();
     assert.equal(response.status, expectedStatus, `OTP request should return ${expectedStatus}.`);
     assert.equal(Object.hasOwn(data, "code"), false, "The OTP must never be returned to the browser.");
@@ -223,18 +231,19 @@ async function main() {
   };
   try {
     await waitFor(`${origin}/health`, child);
-    const devEmployerStatus = await fetch(`${origin}/api/employer/me`).then(response => response.json());
+    const devEmployerStatus = await fetch(`${origin}/api/account/me`).then(response => response.json());
     assert.equal(devEmployerStatus.devFixedOtp, true, "Fixed OTP should default on in development without WhatsApp.");
     fixedOtpActive = devEmployerStatus.devFixedOtp;
     const phone = () => `965${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
     const firstIp = "198.51.100.10";
-    const invalidCountryNumber = await postJson(origin, "/api/employer/otp/request", { phone: "9112345678" });
+    const invalidCountryNumber = await postJson(origin, "/api/account/otp/request", { phone: "9112345678" });
     assert.equal(invalidCountryNumber.status, 400, "The server should reject an India number with the wrong national length.");
     const invalidCountryData = await invalidCountryNumber.json();
     assert.equal(invalidCountryData.error, "phone_invalid");
     assert.equal(invalidCountryData.field, "phone");
 
     await postAd(origin, "hiring", { expectedStatus: 401 });
+    await postAd(origin, "seeking", { expectedStatus: 401 });
     const anonymousHiring = await fetch(`${origin}/api/ads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "hiring" }) });
     assert.equal(anonymousHiring.status, 401, "Anonymous users must not post hiring ads.");
 
@@ -272,14 +281,14 @@ async function main() {
     assert.notEqual(storedOtp.rows[0]?.code_hash, badOtp.code, "OTP storage must contain only a hash.");
     const wrongCode = badOtp.code === "000000" ? "000001" : "000000";
     for (let attempt = 1; attempt <= 5; attempt++) {
-      const result = await postJson(origin, "/api/employer/otp/verify", { phone: badLoginPhone, code: wrongCode });
+      const result = await postJson(origin, "/api/account/otp/verify", { phone: badLoginPhone, code: wrongCode });
       assert.equal(result.status, 400, "Wrong OTP attempts should be rejected.");
       const data = await result.json();
       assert.equal(data.error, "otp_invalid");
       assert.equal(data.field, "code");
       assert.equal(data.attemptsRemaining, 5 - attempt);
     }
-    const usedOtp = await postJson(origin, "/api/employer/otp/verify", { phone: badLoginPhone, code: badOtp.code });
+    const usedOtp = await postJson(origin, "/api/account/otp/verify", { phone: badLoginPhone, code: badOtp.code });
     assert.equal(usedOtp.status, 410, "The challenge must be void after five wrong attempts.");
     employerPhones.add(badLoginPhone);
 
@@ -289,14 +298,14 @@ async function main() {
       "update employer_otp_challenges set expires_at = now() - interval '1 second' where phone = $1",
       [expiredPhone]
     );
-    const expiredResponse = await postJson(origin, "/api/employer/otp/verify", {
+    const expiredResponse = await postJson(origin, "/api/account/otp/verify", {
       phone: expiredPhone, code: expiredOtp.code
     });
     assert.equal(expiredResponse.status, 410, "OTP challenges must expire after five minutes.");
 
     const employerPhone = `91${9}${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;
     const loginOtp = await requestOtp(employerPhone, "198.51.100.32");
-    const loginResponse = await postJson(origin, "/api/employer/otp/verify", {
+    const loginResponse = await postJson(origin, "/api/account/otp/verify", {
       phone: employerPhone, code: loginOtp.code
     });
     assert.equal(loginResponse.status, 200);
@@ -311,18 +320,18 @@ async function main() {
     assert.match(setCookie, /Max-Age=2592000/);
     const cookie = setCookie.split(";")[0];
 
-    const me = await fetch(`${origin}/api/employer/me`, { headers: { cookie } }).then(response => response.json());
+    const me = await fetch(`${origin}/api/account/me`, { headers: { cookie } }).then(response => response.json());
     assert.equal(me.authenticated, true);
     assert.equal(me.phone, employerPhone);
     const beforeProfile = await fetch(`${origin}/api/employer/ads`, { headers: { cookie } });
     assert.equal(beforeProfile.status, 409, "Employers must create a profile before posting or managing jobs.");
     await postAd(origin, "hiring", { cookie, expectedStatus: 409 });
 
-    const profileResponse = await fetch(`${origin}/api/employer/business`, {
+    const profileResponse = await fetch(`${origin}/api/account/business`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie },
       body: JSON.stringify({
-        name: marker,
+        name: marker.padEnd(75, "x"),
         area: "Salmiya",
         about: `${marker} local business profile`,
         instagram: "@serve.test"
@@ -335,7 +344,7 @@ async function main() {
     assert.match(profile.slug, /^api-flow-test-/);
     assert.equal(profile.instagram, "serve.test");
 
-    const invalidProfileResponse = await fetch(`${origin}/api/employer/business`, {
+    const invalidProfileResponse = await fetch(`${origin}/api/account/business`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie },
       body: JSON.stringify({ name: "", area: "Salmiya", about: `${marker} still valid`, instagram: "" })
@@ -380,7 +389,7 @@ async function main() {
     assert.equal(sampleWorkers.length, 8, "Development should include eight sample worker listings.");
     assert.ok(sampleJobs.every(row => row.whatsapp === "00000000"), "Sample job contacts must be obviously fake.");
     assert.ok(sampleWorkers.every(row => row.whatsapp === null), "Anonymous sample worker responses must hide their fake contact.");
-    assert.equal(publicHiring.poster_name, marker, "The employer profile name must replace submitted values.");
+    assert.equal(publicHiring.poster_name, profile.name, "The full employer profile name must replace submitted values, including names longer than 60 characters.");
     assert.equal(publicHiring.area, "Salmiya");
     assert.equal(publicHiring.whatsapp, employerPhone);
     assert.equal(publicHiring.business_slug, profile.slug);
@@ -472,10 +481,10 @@ async function main() {
 
     const otherPhone = `63${9}${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;
     const otherOtp = await requestOtp(otherPhone, "198.51.100.33");
-    const otherLogin = await postJson(origin, "/api/employer/otp/verify", { phone: otherPhone, code: otherOtp.code });
+    const otherLogin = await postJson(origin, "/api/account/otp/verify", { phone: otherPhone, code: otherOtp.code });
     assert.equal(otherLogin.status, 200);
     const otherCookie = (otherLogin.headers.get("set-cookie") || "").split(";")[0];
-    const otherProfile = await fetch(`${origin}/api/employer/business`, {
+    const otherProfile = await fetch(`${origin}/api/account/business`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie: otherCookie },
       body: JSON.stringify({ name: "Other test business", area: "Hawalli", about: "Another unrelated business." })
@@ -487,6 +496,59 @@ async function main() {
     assert.equal(crossAccountRemove.status, 200);
     assert.equal((await crossAccountRemove.json()).removed, false, "Employers must not remove another business's job.");
     employerPhones.add(otherPhone);
+
+    const workerMe = await fetch(`${origin}/api/account/me`, { headers: { cookie: seeking.cookie } }).then(r => r.json());
+    assert.equal(workerMe.authenticated, true);
+    assert.equal(workerMe.business, null, "Workers must sign in without creating a business profile.");
+    const workerAds = await fetch(`${origin}/api/account/ads`, { headers: { cookie: seeking.cookie } }).then(r => r.json());
+    assert.ok(workerAds.ads.some(ad => ad.id === seeking.id));
+    assert.ok(!workerAds.ads.some(ad => ad.id === hiring.id));
+    const workerListings = await fetch(`${origin}/api/ads`, { headers: { cookie: seeking.cookie } }).then(r => r.json());
+    assert.equal(workerListings.find(ad => ad.id === seeking.id).whatsapp, null, "Signing in without a business must not reveal worker numbers.");
+    const workerContact = await fetch(`${origin}/contact/${seeking.id}`, { headers: { cookie: seeking.cookie }, redirect: "manual" });
+    assert.equal(workerContact.status, 303, "Worker sign-in alone must not unlock worker contacts.");
+    const ownedWorker = await fetch(`${origin}/api/account/ads/${seeking.id}`, { headers: { cookie: seeking.cookie } });
+    assert.equal(ownedWorker.status, 200);
+    assert.equal((await ownedWorker.json()).ad.description, seeking.input.description);
+    const forbiddenWorker = await fetch(`${origin}/api/account/ads/${seeking.id}`, { headers: { cookie: otherCookie } });
+    assert.equal(forbiddenWorker.status, 404);
+    const anonymousRemove = await fetch(`${origin}/api/account/ads/${seeking.id}/remove`, { method: "DELETE" });
+    assert.equal(anonymousRemove.status, 401);
+    for (const legacy of ["status", "remove"]) {
+      const retired = await postJson(origin, `/api/ads/${seeking.id}/${legacy}`, { token: randomUUID() });
+      assert.equal(retired.status, 404, "Private-link routes must no longer exist.");
+    }
+    for (const [ad, ownerCookie, input] of [[hiring, cookie, validEmployerAd], [seeking, seeking.cookie, seeking.input]]) {
+      const invalid = await fetch(`${origin}/api/ads/${ad.id}`, {
+        method: "PUT", headers: { cookie: ownerCookie, "content-type": "application/json" },
+        body: JSON.stringify({ ...input, description: "short" })
+      });
+      assert.equal(invalid.status, 400);
+      assert.deepEqual(await invalid.json(), { error: "eDetails", field: "description" });
+      const crossEdit = await fetch(`${origin}/api/ads/${ad.id}`, {
+        method: "PUT", headers: { cookie: otherCookie, "content-type": "application/json" },
+        body: JSON.stringify(input)
+      });
+      assert.equal(crossEdit.status, 404, "Another account cannot edit an ad.");
+      const crossRenew = await postJson(origin, `/api/account/ads/${ad.id}/renew`, {}, { cookie: otherCookie });
+      assert.equal(crossRenew.status, 404, "Another account cannot renew an ad.");
+      const edited = await fetch(`${origin}/api/ads/${ad.id}`, {
+        method: "PUT", headers: { cookie: ownerCookie, "content-type": "application/json" },
+        body: JSON.stringify({ ...input, whatsapp: otherPhone, salary: 250, description: `${marker} updated account-owned ad.` })
+      });
+      assert.equal(edited.status, 200, await edited.text());
+      const saved = await pool.query("select whatsapp, salary from ads where id = $1", [ad.id]);
+      assert.equal(saved.rows[0].whatsapp, ad.id === hiring.id ? employerPhone : seeking.phone, "Editing cannot transfer ad ownership through a forged contact number.");
+      assert.equal(saved.rows[0].salary, 250);
+      const renewed = await postJson(origin, `/api/account/ads/${ad.id}/renew`, {}, { cookie: ownerCookie });
+      assert.equal(renewed.status, 200);
+      assert.equal((await renewed.json()).renewed, true);
+    }
+    const crossOriginEdit = await fetch(`${origin}/api/ads/${seeking.id}`, {
+      method: "PUT", headers: { cookie: seeking.cookie, origin: "https://unrelated.invalid", "content-type": "application/json" },
+      body: JSON.stringify(seeking.input)
+    });
+    assert.equal(crossOriginEdit.status, 403);
 
     for (let i = 0; i < 3; i++) {
       const report = await fetch(`${origin}/api/ads/${hiring.id}/report`, { method: "POST" });
@@ -502,31 +564,30 @@ async function main() {
     assert.equal((await employerRemove.json()).removed, true);
 
     for (const ad of created.filter(item => item.id !== hiring.id)) {
-      const removal = await fetch(`${origin}/api/ads/${ad.id}/remove`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token: ad.token })
+      const removal = await fetch(`${origin}/api/account/ads/${ad.id}/remove`, {
+        method: "DELETE",
+        headers: { cookie: ad.cookie }
       });
-      assert.equal((await removal.json()).removed, true, "The private removal token should remove its own ad.");
+      assert.equal((await removal.json()).removed, true, "The owner's signed-in session should remove its own ad.");
     }
-    const logout = await postJson(origin, "/api/employer/logout", {}, { cookie });
+    const logout = await postJson(origin, "/api/account/logout", {}, { cookie });
     assert.equal(logout.status, 200);
     assert.match(logout.headers.get("set-cookie") || "", /Max-Age=0/);
-    const loggedOut = await fetch(`${origin}/api/employer/me`, { headers: { cookie } }).then(response => response.json());
+    const loggedOut = await fetch(`${origin}/api/account/me`, { headers: { cookie } }).then(response => response.json());
     assert.equal(loggedOut.authenticated, false);
 
     const fixedOffOrigin = await startConfigServer({ DEV_FIXED_OTP: "off" });
-    const fixedOffStatus = await fetch(`${fixedOffOrigin}/api/employer/me`).then(response => response.json());
+    const fixedOffStatus = await fetch(`${fixedOffOrigin}/api/account/me`).then(response => response.json());
     assert.equal(fixedOffStatus.devFixedOtp, false, "DEV_FIXED_OTP=off should disable the shortcut.");
     assert.equal(fixedOffStatus.loginAvailable, true, "Development console OTP remains available when the shortcut is disabled.");
 
     const tokenOrigin = await startConfigServer({ DEV_FIXED_OTP: "on", WHATSAPP_TOKEN: "configured-token" });
-    const tokenStatus = await fetch(`${tokenOrigin}/api/employer/me`).then(response => response.json());
+    const tokenStatus = await fetch(`${tokenOrigin}/api/account/me`).then(response => response.json());
     assert.equal(tokenStatus.devFixedOtp, false, "Setting WHATSAPP_TOKEN must disable the fixed code.");
     assert.equal(tokenStatus.loginAvailable, false, "A partial WhatsApp setup must not fall back to the fixed code.");
-    const tokenRequest = await postJson(tokenOrigin, "/api/employer/otp/request", { phone: phone() });
+    const tokenRequest = await postJson(tokenOrigin, "/api/account/otp/request", { phone: phone() });
     assert.equal(tokenRequest.status, 503, "A token without a phone-number ID must fail closed.");
-    const disabledFixedVerify = await postJson(tokenOrigin, "/api/employer/otp/verify", {
+    const disabledFixedVerify = await postJson(tokenOrigin, "/api/account/otp/verify", {
       phone: `96597762990`, code: "000000"
     });
     assert.equal(disabledFixedVerify.status, 400, "The fixed code must be rejected once WHATSAPP_TOKEN is set.");
@@ -549,12 +610,12 @@ async function main() {
       stdio: "ignore"
     });
     await waitFor(`${productionOrigin}/health`, productionChild);
-    const productionStatus = await fetch(`${productionOrigin}/api/employer/me`).then(response => response.json());
+    const productionStatus = await fetch(`${productionOrigin}/api/account/me`).then(response => response.json());
     assert.equal(productionStatus.loginAvailable, false);
     assert.equal(productionStatus.devFixedOtp, false, "Production must refuse fixed OTP even when DEV_FIXED_OTP is on.");
     const productionListings = await fetch(`${productionOrigin}/api/ads`).then(response => response.json());
     assert.equal(productionListings.some(row => row.is_sample === true), false, "Production must suppress samples even if SAMPLE_DATA is on.");
-    const productionOtp = await postJson(productionOrigin, "/api/employer/otp/request", { phone: phone() });
+    const productionOtp = await postJson(productionOrigin, "/api/account/otp/request", { phone: phone() });
     assert.equal(productionOtp.status, 503);
     assert.equal((await productionOtp.json()).error, "login_coming_soon");
     productionChild.kill("SIGTERM");
@@ -563,7 +624,7 @@ async function main() {
       delay(2_000)
     ]);
     productionChild = null;
-    console.log("PASS employer profile-backed job publishing and field validation, OTP/rate limits, public worker access, samples, business pages, stats, and existing ad flows.");
+    console.log("PASS shared worker/employer OTP, profile-backed posting, account ownership, edit/renew/remove, privacy, retired token routes, rate limits, samples, business pages, and stats.");
   } finally {
     await stopConfigChildren();
     if (productionChild?.exitCode === null) {

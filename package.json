@@ -9,7 +9,8 @@
     "db:push": "drizzle-kit push",
     "cleanup": "node scripts/cleanup.mjs",
     "test": "node scripts/smoke-test.mjs",
-    "test:api": "node scripts/test-api-flows.mjs"
+    "test:api": "node scripts/test-api-flows.mjs",
+    "test:ui": "node scripts/test-account-ui.mjs"
   },
   "repository": {
     "type": "git",

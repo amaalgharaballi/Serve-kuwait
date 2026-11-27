@@ -444,7 +444,6 @@ export function createEmployerService(pool) {
   async function listAccountAds(req, res) {
     const session = await resolveSession(req);
     if (!session) return sendJson(res, 401, { error: "login_required" });
-    if (session.business) return sendJson(res, 200, { ads: [] });
     const result = await pool.query(
       `select id, kind, lang, category, job_title, title, area, salary, benefits,
         can_transfer, residency_title, description, poster_name, age, hidden,
@@ -459,15 +458,14 @@ export function createEmployerService(pool) {
   async function getOwnedAd(req, res, adId) {
     const session = await resolveSession(req);
     if (!session) return sendJson(res, 401, { error: "login_required" });
-    const owner = session.business
-      ? { sql: "business_id = $2 and kind = 'hiring'", value: session.business.id }
-      : { sql: "whatsapp = $2 and kind = 'seeking' and business_id is null", value: session.phone };
     const result = await pool.query(
       `select id, kind, lang, category, job_title, title, area, salary, benefits,
         can_transfer, residency_title, description, poster_name, age, hidden,
         created_at, expires_at
-       from ads where id = $1 and ${owner.sql}`,
-      [adId, owner.value]
+       from ads where id = $1 and
+       ((kind = 'seeking' and business_id is null and whatsapp = $2)
+         or (kind = 'hiring' and business_id = $3))`,
+      [adId, session.phone, session.business?.id || null]
     );
     if (!result.rowCount) return sendJson(res, 404, { error: "not_found" });
     return sendJson(res, 200, { ad: result.rows[0] });
@@ -476,15 +474,14 @@ export function createEmployerService(pool) {
   async function modifyOwnedAd(req, res, adId, action) {
     const session = await resolveSession(req);
     if (!session) return sendJson(res, 401, { error: "login_required" });
-    const owner = session.business
-      ? { sql: "business_id = $2 and kind = 'hiring'", value: session.business.id }
-      : { sql: "whatsapp = $2 and kind = 'seeking' and business_id is null", value: session.phone };
+    const ownerSql = `((kind = 'seeking' and business_id is null and whatsapp = $2)
+      or (kind = 'hiring' and business_id = $3))`;
     if (action === "renew") {
       const result = await pool.query(
         `update ads set expires_at = now() + interval '30 days'
-         where id = $1 and ${owner.sql} and hidden = false
+         where id = $1 and ${ownerSql} and hidden = false
          returning id, expires_at`,
-        [adId, owner.value]
+        [adId, session.phone, session.business?.id || null]
       );
       return result.rowCount
         ? sendJson(res, 200, { renewed: true, expiresAt: result.rows[0].expires_at })
@@ -492,8 +489,8 @@ export function createEmployerService(pool) {
     }
     if (action === "remove") {
       const result = await pool.query(
-        `delete from ads where id = $1 and ${owner.sql} returning id`,
-        [adId, owner.value]
+        `delete from ads where id = $1 and ${ownerSql} returning id`,
+        [adId, session.phone, session.business?.id || null]
       );
       return sendJson(res, 200, { removed: result.rowCount > 0 });
     }

@@ -319,14 +319,14 @@ async function main() {
 
     await assertMobilePostingForms(origin);
 
-    const [health, listings, config] = await Promise.all([
+    const [health, listings, account] = await Promise.all([
       fetch(`${origin}/health`).then(response => response.json()),
       fetch(`${origin}/api/ads`).then(response => response.json()),
-      fetch(`${origin}/api/config`).then(response => response.json())
+      fetch(`${origin}/api/account/me`).then(response => response.json())
     ]);
     assert.equal(health.ok, true);
     assert.ok(Array.isArray(listings));
-    assert.equal(typeof config.requireVerification, "boolean");
+    assert.equal(typeof account.authenticated, "boolean");
     for (const listing of listings) {
       for (const privateColumn of ["delete_token", "verify_code", "verified_at"]) {
         assert.equal(Object.hasOwn(listing, privateColumn), false, `${privateColumn} must not be public.`);
@@ -352,8 +352,8 @@ async function main() {
         can_transfer: "ready", in_kuwait: true
       })
     });
-    assert.equal(blockedPost.status, 400);
-    assert.equal((await blockedPost.json()).error, "eScope");
+    assert.equal(blockedPost.status, 401);
+    assert.equal((await blockedPost.json()).error, "login_required");
 
     const visibleFiles = await Promise.all(["/app.js", "/config.js", "/index.html"].map(path =>
       fetch(`${origin}${path}`).then(response => response.text())

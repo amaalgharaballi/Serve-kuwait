@@ -20,7 +20,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="styles.css?v=employer-field-errors-1">
+<link rel="stylesheet" href="styles.css?v=shared-accounts-2">
 </head>
 <body>
 <header><div class="wrap">
@@ -88,9 +88,10 @@
       </div>
       <div id="workerInlineAuth" class="worker-inline-auth" hidden>
         <p data-i18n="workerSignInIntro"></p>
+        <p id="workerTestHint" class="test-hint" hidden></p>
         <label><span data-i18n="fWhatsapp"></span><div id="workerLoginPhoneControl" class="phone-control" dir="ltr">
           <select name="worker_phone_country" data-phone-country></select>
-          <input name="worker_phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr">
+          <input id="workerLoginPhone" name="worker_phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr">
         </div></label>
         <div class="acts"><button type="button" class="primary" id="workerSendCode" data-i18n="sendCode"></button></div>
         <div id="workerCodeStep" hidden>
@@ -114,7 +115,7 @@
     <p class="sub" data-i18n="myAdsIntro"></p>
     <p class="err" id="myAdsError" role="status"></p>
     <ul class="ads" id="myAdsList"></ul>
-    <div class="acts"><button type="button" class="primary" id="postFromMyAds" data-i18n="postSeeking"></button><button type="button" id="backFromMyAds" data-i18n="backToList"></button></div>
+    <div class="acts"><button type="button" class="primary" id="postFromMyAds" data-i18n="postSeeking"></button><button type="button" id="backFromMyAds" data-i18n="backToList"></button><button type="button" id="workerLogout"></button></div>
   </section>
 </main>
 
@@ -131,6 +132,6 @@
   <details><summary data-i18n="rulesTitle">Rules and privacy</summary><ul id="rules"></ul></details>
 </div></footer>
 
-<script type="module" src="app.js?v=employer-field-errors-1"></script>
+<script type="module" src="app.js?v=shared-accounts-2"></script>
 </body>
 </html>

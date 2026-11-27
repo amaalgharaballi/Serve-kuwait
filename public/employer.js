@@ -1,4 +1,4 @@
-import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=employer-field-errors-1";
+import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=shared-accounts-2";
 import {
   DEFAULT_PHONE_COUNTRY,
   countryByDialCode,
@@ -9,7 +9,7 @@ import {
   splitInternationalPhone
 } from "./phone.js?v=worker-contact-samples-2";
 
-export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, areaOptions, areaLabel, jobLabel, onPostJob, onReady, onClose, onLogout, onEditAd, onAccountReady, onAccountChange }) {
+export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, areaOptions, areaLabel, jobLabel, onPostJob, onReady, onClose, onLogout, onEditAd, onAccountReady, onAccountChange, onWorkerAds }) {
   const model = {
     authenticated: false,
     business: null,
@@ -133,6 +133,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
         <button type="button" class="primary" data-employer-action="post">${esc(text("postJob"))}</button>
         <a class="btn" href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(getLanguage())}">${esc(text("businessPage"))}</a>
         <button type="button" data-employer-action="edit">${esc(text("editProfile"))}</button>
+        <button type="button" data-employer-action="worker-ads">${esc(text("workerAds"))}</button>
         <button type="button" data-employer-action="logout">${esc(text("logout"))}</button>
       </div>
       <h2>${esc(text("jobs"))}</h2>
@@ -160,7 +161,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
     model.loginAvailable = data.loginAvailable !== false;
     model.devFixedOtp = data.devFixedOtp === true;
     model.business = data.business || null;
-    model.phone = data.phone || model.business?.phone || model.phone;
+    model.phone = data.phone || "";
     model.notice = "";
     model.invalidField = "";
     if (!model.authenticated) model.view = "login";
@@ -391,7 +392,12 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       close();
       return;
     }
-    if (action === "edit") {
+    if (action === "worker-ads") {
+      dialog.close();
+      await onWorkerAds?.();
+      return;
+    }
+    if (action === "edit" && !button.dataset.adId) {
       model.view = "profile";
       model.notice = "";
       model.invalidField = "";
@@ -410,7 +416,8 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       return;
     }
     if (action === "logout") {
-      try { await api("/api/account/logout", "POST", {}); } catch {}
+      try { await api("/api/account/logout", "POST", {}); }
+      catch { model.notice = text("genericError"); render(); return; }
       model.authenticated = false;
       model.business = null;
       model.jobs = [];
@@ -461,6 +468,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
     refresh,
     text,
     get business() { return model.business; },
+    get devFixedOtp() { return model.devFixedOtp; },
     get phone() { return model.phone; },
     get authenticated() { return model.authenticated; }
   };

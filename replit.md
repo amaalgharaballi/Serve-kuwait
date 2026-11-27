@@ -10,7 +10,7 @@ Publishing uses Autoscale and starts the same `node server/index.js` server as t
 
 ## Migration safety
 
-The browser talks only to the same-origin Replit API. It must never receive database credentials, removal tokens from other listings, verification codes from other listings, or WhatsApp inbox records.
+The browser talks only to the same-origin Replit API. It must never receive database credentials, sign-in codes from server responses, private management tokens, or WhatsApp inbox records.
 
 The owner selected **Asia** as the first publishing geography. Replit makes this choice permanent at first publish.
 
@@ -18,10 +18,12 @@ Do not run `scripts/migrate-from-supabase.mjs` until the owner provides the exis
 
 Keep the existing Cloudflare deployment and Supabase data intact until the owner separately approves a domain cutover or provider retirement. Do not publish or change DNS as part of routine code work.
 
-## Scheduled and WhatsApp behavior
+## Scheduled cleanup and accounts
 
-Run `npm run cleanup` as an hourly Replit Scheduled Deployment after the schema is published. It deletes unverified ads older than 24 hours and expired employer OTP, rate-limit, and session records; verified expired ads are hidden from reads and retained as before.
+Run `npm run cleanup` as an hourly Replit Scheduled Deployment after the schema is published. It deletes expired OTP, rate-limit, and session records; expired ads are hidden from public reads and retained.
 
-WhatsApp verification remains off unless `app_settings.require_verification` is true and the owner explicitly configures `WHATSAPP_ENABLED=true`, all WhatsApp secrets, and `WHATSAPP_BUSINESS_NUMBER`. Never enable it or invent credentials.
+All posters sign in using the same WhatsApp number and one-time-code flow. Workers need no profile. Job posting and access to worker contact details require a business profile. Worker ads are owned by the session's verified international phone number, and job ads by the session's business. Only that owner may edit, renew, or remove an ad; private management links and the inbound WhatsApp ad-confirmation flow have been retired. Public worker listings and pages must never reveal their contact numbers to visitors without a business profile.
 
-Keep the existing four languages, categories, safety rules, and no-account user experience.
+WhatsApp authentication templates use `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, optional `WHATSAPP_OTP_TEMPLATE` (default `serve_login`) and `WHATSAPP_OTP_LANG` (default `en`). Production without WhatsApp configured shows sign-in unavailable. The fixed `000000` test shortcut is development-only, requires the normal send-code step, and must stop working whenever a WhatsApp token is configured or the app is published.
+
+Keep the existing four languages, categories, safety rules, OTP rate limits, and public browsing experience. Never send or log WhatsApp credentials.

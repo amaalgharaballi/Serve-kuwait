@@ -117,7 +117,7 @@ function validateAd(input) {
   } else {
     add(salary === null || (Number.isInteger(salary) && salary >= 0 && salary <= 5000), "eSalary", "salary");
     add(description.length >= 10 && description.length <= 800, "eDetails", "description");
-    add(posterName.length >= 2 && posterName.length <= 60, "eName", "poster_name");
+    add(posterName.length >= 2 && posterName.length <= 80, "eName", "poster_name");
     add(area.length <= 40 && AREAS.includes(area), "eArea", "area");
     add(isValidInternationalPhone(whatsapp), "ePhone", "whatsapp");
     add(age === null, "eAge", "age");
@@ -165,7 +165,7 @@ function detailPage({ title, description, url, index, body, jsonld, status = 200
   }
   const image = `${siteUrl}/assets/og.png`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}">${index ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${esc(url)}"><meta property="og:type" content="website"><meta property="og:site_name" content="Serve Kuwait"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image"><link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg"><link rel="preload" href="/fonts/readex-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><style>${adStyle}</style>${jsonld ? `<script type="application/ld+json">${jsonld}</script>` : ""}</head><body><header><a href="/">${mark}<span><b style="color:#14213D">serve</b> kuwait</span></a></header><main>${body}<p class="trust">Serve Kuwait is free for workers. Never pay anyone to get a job.</p></main></body></html>`;
-  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, must-revalidate", "x-content-type-options": "nosniff" } });
+  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store, must-revalidate", "x-content-type-options": "nosniff", vary: "Cookie" } });
 }
 
 function gonePage() {
@@ -360,8 +360,8 @@ async function handleApi(req, res, url) {
       ];
       await client.query(`insert into ads
         (id, business_id, kind, lang, category, job_title, title, area, salary, benefits, can_transfer,
-         residency_title, description, poster_name, whatsapp, age, delete_token, verify_code, verified_at)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,null,null,now())`, values);
+         residency_title, description, poster_name, whatsapp, age)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, values);
       if (businessId) await client.query("insert into ad_stats (ad_id) values ($1) on conflict (ad_id) do nothing", [id]);
       await client.query("commit");
       return sendJson(res, 201, { id, status: "live" });
@@ -377,12 +377,11 @@ async function handleApi(req, res, url) {
     const account = await employers.resolveSession(req);
     if (!account) return sendJson(res, 401, { error: "login_required" });
     const id = editRoute[1];
-    const owner = account.business
-      ? { sql: "business_id = $2 and kind = 'hiring'", value: account.business.id }
-      : { sql: "whatsapp = $2 and kind = 'seeking' and business_id is null", value: account.phone };
+    const ownerSql = `((kind = 'seeking' and business_id is null and whatsapp = $2)
+      or (kind = 'hiring' and business_id = $3))`;
     const existing = await pool.query(
-      `select kind from ads where id = $1 and ${owner.sql}`,
-      [id, owner.value]
+      `select kind from ads where id = $1 and ${ownerSql}`,
+      [id, account.phone, account.business?.id || null]
     );
     if (!existing.rowCount) return sendJson(res, 404, { error: "not_found" });
     const input = await readJson(req);
@@ -394,13 +393,13 @@ async function handleApi(req, res, url) {
     const result = await pool.query(
       `update ads set business_id = $2, lang = $3, category = $4, job_title = $5, title = $6,
         area = $7, salary = $8, benefits = $9, can_transfer = $10, residency_title = $11,
-        description = $12, poster_name = $13, whatsapp = $14, age = $15,
-        delete_token = null, verify_code = null, verified_at = now()
-       where id = $1 and ${owner.sql.replace("$2", "$16")} and hidden = false
+        description = $12, poster_name = $13, whatsapp = $14, age = $15
+       where id = $1 and ((kind = 'seeking' and business_id is null and whatsapp = $16)
+         or (kind = 'hiring' and business_id = $17)) and hidden = false
        returning id`,
       [id, prepared.businessId, a.lang, a.category, a.job_title, a.title, a.area, a.salary,
         a.benefits, a.can_transfer, a.residency_title, a.description, a.poster_name, a.whatsapp, a.age,
-        owner.value]
+        account.phone, account.business?.id || null]
     );
     if (!result.rowCount) return sendJson(res, 404, { error: "not_found" });
     return sendJson(res, 200, { id, updated: true });
@@ -478,6 +477,12 @@ async function serveStatic(res, pathname) {
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.headers.origin) {
+      let sameOrigin = false;
+      try { sameOrigin = new URL(req.headers.origin).host.toLowerCase() === String(req.headers.host || "").toLowerCase(); }
+      catch {}
+      if (!sameOrigin) return sendJson(res, 403, { error: "origin_not_allowed" });
+    }
     if (url.pathname === "/health") {
       await pool.query("select 1");
       return sendJson(res, 200, { ok: true });
