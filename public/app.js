@@ -1,21 +1,22 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
 import { STRINGS } from "./i18n.js";
-import { createEmployerUi } from "./employer.js?v=worker-contact-samples-2";
+import { createEmployerUi } from "./employer.js?v=employer-field-errors-1";
 import {
   composeInternationalPhone,
+  countryByDialCode,
   formatInternationalPhone,
   initializePhoneControl,
   isValidInternationalPhone,
-  splitInternationalPhone,
-  whatsappDestination
+  splitInternationalPhone
 } from "./phone.js?v=worker-contact-samples-2";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
-                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+                remove: k => { try { localStorage.removeItem(k); } catch {} } };
 
-const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), armed: null, lastAd: null, verification: { requireVerification: false, verificationReady: false, whatsappNumber: "" } };
+const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), lastAd: null, editingAdId: null, myAds: [], workerAuthVisible: false, workerOtpSent: false, workerOtpPhone: "" };
 async function api(path, method = "GET", body) {
   const response = await fetch(path, {
     method,
@@ -28,15 +29,50 @@ async function api(path, method = "GET", body) {
   return data;
 }
 
-// Ads posted from this browser: { [id]: deleteToken }. Lets the poster remove their own ad.
-const mine = {
-  all() { try { return JSON.parse(store.get("sk-mine") || "{}"); } catch { return {}; } },
-  get(id) { return this.all()[id]; },
-  set(id, token) { const m = this.all(); m[id] = token; store.set("sk-mine", JSON.stringify(m)); },
-  drop(id) { const m = this.all(); delete m[id]; store.set("sk-mine", JSON.stringify(m)); }
-};
 const baseUrl = () => location.href.split("#")[0];
 function note(msg) { $("notice").textContent = msg || ""; $("notice").hidden = !msg; }
+
+function clearValidationErrors(form) {
+  form?.querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute("aria-invalid"));
+  form?.querySelectorAll(".field-invalid").forEach(field => field.classList.remove("field-invalid"));
+}
+
+function markInvalidField(form, fieldName) {
+  if (!form || !fieldName) return;
+  const aliases = {
+    salary: state.formKind === "hiring" ? "salary_h" : "salary_s",
+    whatsapp: "whatsapp",
+    phone_country: "phone_country",
+    poster_name: "poster_name",
+    can_transfer: "can_transfer",
+    is_business: "isBusiness",
+    no_fees: "noFees",
+    in_kuwait: "inKuwait"
+  };
+  let name = aliases[fieldName] || fieldName;
+  if (fieldName === "job_title" && form.elements.category?.value === "other") name = "job_other";
+  let target = fieldName === "benefits"
+    ? form.querySelector("#benefitBoxes input")
+    : form.elements.namedItem(name);
+  if (target && !target.nodeType && target.length) target = target[0];
+  if (target?.closest?.("[hidden]")) {
+    const summary = $("hiringBusinessSummary");
+    target = !summary.hidden ? summary : null;
+  }
+  if (!target) return;
+  target.setAttribute("aria-invalid", "true");
+  const group = target.closest?.("label") || target.closest?.("fieldset") || target;
+  group.classList.add("field-invalid");
+  if (target === $("hiringBusinessSummary")) target.tabIndex = -1;
+  target.focus?.({ preventScroll: true });
+  target.scrollIntoView?.({ block: "center", behavior: "smooth" });
+}
+
+function showFormError(form, field, key, vars = {}) {
+  clearValidationErrors(form);
+  $("err").textContent = t(key, vars);
+  markInvalidField(form, field);
+}
 
 // ---------- language ----------
 const langInfo = () => LANGS.find(l => l.code === state.lang) || LANGS[0];
@@ -58,10 +94,13 @@ const employerUi = createEmployerUi({
   areaOptions: () => AREAS,
   areaLabel,
   jobLabel,
-  onPostJob: () => show("post"),
-  onReady: enterWorkerView,
+  onPostJob: () => { state.editingAdId = null; state.formKind = "hiring"; show("post"); },
+  onReady: intent => intent === "worker" ? (state.editingAdId = null, state.formKind = "hiring", show("post")) : enterWorkerView(intent),
   onClose: (intent, business) => { if (intent === "worker" && !business) enterFindJob(); },
-  onLogout: enterFindJob
+  onLogout: enterFindJob,
+  onEditAd: beginEditingAd,
+  onAccountReady: business => business ? employerUi.open("manage") : openMyAds(),
+  onAccountChange: updateAccountButton
 });
 
 function pickLang() {
@@ -111,6 +150,7 @@ function applyLang() {
   $("q").placeholder = t("search"); $("q").setAttribute("aria-label", t("search"));
   $("clear").textContent = t("clear");
   $("demoNote").textContent = t("demo");
+  updateAccountButton();
   $("rules").innerHTML = t("rules").split("\n").map(r => `<li>${esc(r)}</li>`).join("");
   const f = $("form").elements;
   const keep = { cat: f.category.value, job: f.job_title.value, area: f.area.value,
@@ -125,7 +165,10 @@ function applyLang() {
 
 function fillJobs(cat) {
   const sel = $("form").elements.job_title, other = cat === "other";
+  const otherInput = $("form").elements.job_other;
   $("jobSelRow").hidden = other; $("jobOtherRow").hidden = !other;
+  sel.required = !other;
+  otherInput.required = other;
   $("form").elements.job_other.placeholder = t("fJobOtherPh");
   if (other) { sel.innerHTML = ""; sel.disabled = true; return; }
   if (!cat) { sel.innerHTML = `<option value="" disabled selected>${esc(t("choose"))}</option>`; sel.disabled = true; return; }
@@ -149,6 +192,7 @@ function renderSide() {
   $("postBtn").classList.toggle("outline", hiring); // job seekers: the jobs come first
   $("myBusinessBtn").hidden = hiring || !employerUi.business;
   $("myBusinessBtn").textContent = employerUi.text("myBusiness");
+  updateAccountButton();
   fillSelect($("catFilter"), CAT_KEYS, catLabel, t("allTypes"));
   $("catFilter").value = state.cat;
   $("catFilter").setAttribute("aria-label", t("fCategory"));
@@ -203,8 +247,7 @@ function render() {
         <div class="acts">
           ${contactAction}
           <a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">${esc(t("share"))}</a>
-          ${sample ? "" : mine.get(a.id) ? `<button class="btn remove${state.armed === a.id ? " armed" : ""}" data-remove="${esc(a.id)}">${esc(t(state.armed === a.id ? "removeAgain" : "removeAd"))}</button>`
-            : `<button class="link" data-report="${esc(a.id)}"${state.reported.has(String(a.id)) ? " disabled" : ""}>${esc(t(state.reported.has(String(a.id)) ? "reported" : "report"))}</button>`}
+          ${sample ? "" : `<button class="link" data-report="${esc(a.id)}"${state.reported.has(String(a.id)) ? " disabled" : ""}>${esc(t(state.reported.has(String(a.id)) ? "reported" : "report"))}</button>`}
         </div>
       </div>` : ""}
     </li>`;
@@ -213,9 +256,8 @@ function render() {
 
 async function load() {
   try {
-    const [ads, config] = await Promise.all([api("/api/ads"), api("/api/config")]);
+    const ads = await api("/api/ads");
     state.ads = ads;
-    state.verification = config;
     state.loaded = true;
     $("demoNote").hidden = !ads.some(ad => ad.is_sample === true);
     render(); openFromHash();
@@ -227,9 +269,11 @@ async function load() {
 }
 
 function openFromHash() {
-  const r = location.hash.match(/^#remove-([0-9a-f-]{36})\.([0-9a-f-]{36})$/i);
-  if (r) mine.set(r[1], r[2]);   // private removal link: remember it, then open the ad with its Remove button
-  const m = r ? [null, r[1]] : location.hash.match(/^#ad-(.+)$/); if (!m) return;
+  if (/^#remove-[0-9a-f-]{36}\.[0-9a-f-]{36}$/i.test(location.hash)) {
+    history.replaceState(null, "", location.pathname + location.search);
+    return;
+  }
+  const m = location.hash.match(/^#ad-(.+)$/); if (!m) return;
   const ad = state.ads.find(a => String(a.id) === m[1]);
   if (!ad) { note(t("adGone")); return; }
   state.kind = ad.kind; state.open = ad.id; renderSide(); render();
@@ -249,10 +293,20 @@ function renderForm() {
   $("hDetails").textContent = t(h ? "fDetailsHhint" : "fDetailsShint");
   $("lName").textContent = t(h ? "fNameH" : "fNameS");
   $("doneText").textContent = t(h ? "doneHiring" : "doneSeeking");
+  $("submitBtn").textContent = t(state.editingAdId ? "saveChanges" : "publish");
   $("areaField").hidden = useBusiness;
   $("posterField").hidden = useBusiness;
   $("whatsappField").hidden = useBusiness;
-  $("workerPhoneControl").querySelector("[data-phone-number]").required = !useBusiness;
+  $("form").elements.area.required = !useBusiness;
+  $("form").elements.poster_name.required = !useBusiness;
+  $("workerInlineAuth").hidden = h || employerUi.authenticated || !state.workerAuthVisible;
+  $("workerCodeStep").hidden = !state.workerOtpSent;
+  $("workerAuthError").textContent = "";
+  const accountSummary = $("accountPhoneSummary");
+  accountSummary.hidden = h || !employerUi.authenticated;
+  if (!accountSummary.hidden) {
+    accountSummary.innerHTML = `${esc(t("accountContact"))}<br><span dir="ltr">${esc(formatInternationalPhone(employerUi.phone))}</span>`;
+  }
   const summary = $("hiringBusinessSummary");
   summary.hidden = !useBusiness;
   if (useBusiness) {
@@ -262,109 +316,249 @@ function renderForm() {
 }
 
 function show(view) {
-  $("browse").hidden = view !== "browse"; $("post").hidden = view !== "post"; $("hero").hidden = view !== "browse";
-  stopPolling();
-  if (view === "post") { renderForm(); $("form").hidden = false; $("done").hidden = true; $("verify").hidden = true; $("err").textContent = ""; }
+  $("browse").hidden = view !== "browse"; $("post").hidden = view !== "post"; $("myAds").hidden = view !== "myAds"; $("hero").hidden = view !== "browse";
+  if (view === "post") { renderForm(); $("form").hidden = false; $("done").hidden = true; $("err").textContent = ""; clearValidationErrors($("form")); }
   note("");
   window.scrollTo(0, 0);
 }
 
-async function submit(e) {
-  e.preventDefault();
-  const f = new FormData(e.target), err = $("err"), h = state.formKind === "hiring";
-  const salary = f.get(h ? "salary_h" : "salary_s");
-  const ad = {
-    kind: state.formKind, lang: state.lang,
-    category: f.get("category"), job_title: f.get("category") === "other" ? (f.get("job_other") || "").trim() : f.get("job_title"), area: h && employerUi.business ? employerUi.business.area : f.get("area"),
-    salary: salary ? Math.round(+salary) : null,
-    benefits: h ? BENEFITS.filter(b => f.get("b_" + b)) : [],
-    can_transfer: h ? null : f.get("can_transfer"),
-    residency_title: h ? null : ((f.get("residency_title") || "").trim() || null),
-    description: (f.get("description") || "").trim(), poster_name: h && employerUi.business ? employerUi.business.name : (f.get("poster_name") || "").trim(),
-    whatsapp: h && employerUi.business
-      ? employerUi.business.whatsapp
-      : composeInternationalPhone(f.get("phone_country"), f.get("whatsapp")),
-    age: h ? null : parseInt(f.get("age"), 10)
+function adValidationProblem(ad, form, hiring) {
+  if (!ad.category) return { field: "category", key: "eCategory" };
+  if (ad.category === "other") {
+    if (OUT_OF_SCOPE.test(ad.job_title)) return { field: "job_other", key: "eScope" };
+    if (/\d{4,}/.test(ad.job_title)) return { field: "job_other", key: "eId" };
+    if (ad.job_title.length < 2 || ad.job_title.length > 40) return { field: "job_other", key: "eJobOther" };
+  } else if (!titlesOf(ad.category).includes(ad.job_title)) {
+    return { field: "job_title", key: "eJobTitle" };
+  }
+
+  const rawSalary = form.elements.namedItem(hiring ? "salary_h" : "salary_s").value;
+  if (rawSalary !== "" && (!Number.isInteger(Number(rawSalary)) || Number(rawSalary) < 0 || Number(rawSalary) > 5000)) {
+    return { field: "salary", key: "eSalary" };
+  }
+
+  if (!hiring && !TRANSFER.includes(ad.can_transfer)) return { field: "can_transfer", key: "eTransfer" };
+  if (!hiring && ad.residency_title &&
+      (ad.residency_title.length < 2 || ad.residency_title.length > 60 || /\d{4,}/.test(ad.residency_title))) {
+    return { field: "residency_title", key: /\d{4,}/.test(ad.residency_title) ? "eId" : "eResidency" };
+  }
+  if (!hiring && !(ad.age >= 18 && ad.age <= 75)) return { field: "age", key: "eAge" };
+  if (!hiring && !ad.area) return { field: "area", key: "eArea" };
+  if (ad.description.length < 10 || ad.description.length > 800) return { field: "description", key: "eDetails" };
+  if (!hiring && ad.poster_name.length < 2) return { field: "poster_name", key: "eName" };
+  if (hiring && !form.elements.isBusiness.checked) return { field: "is_business", key: "eBusinessCheck" };
+  if (hiring && !form.elements.noFees.checked) return { field: "no_fees", key: "eNoFeesCheck" };
+  if (!hiring && !form.elements.inKuwait.checked) return { field: "in_kuwait", key: "eInKuwait" };
+
+  if (FEE_PATTERN.test(`${ad.job_title} ${ad.description}`)) {
+    return { field: FEE_PATTERN.test(ad.job_title) ? "job_title" : "description", key: "eFees" };
+  }
+  if (/\d{12}/.test(ad.description)) return { field: "description", key: "eId" };
+  return null;
+}
+
+function collectAd(form = $("form")) {
+  const f = new FormData(form), hiring = state.formKind === "hiring";
+  const salary = f.get(hiring ? "salary_h" : "salary_s");
+  return {
+    kind: state.formKind,
+    lang: state.lang,
+    category: f.get("category"),
+    job_title: f.get("category") === "other" ? (f.get("job_other") || "").trim() : f.get("job_title"),
+    area: hiring && employerUi.business ? employerUi.business.area : f.get("area"),
+    salary: salary ? Number(salary) : null,
+    benefits: hiring ? BENEFITS.filter(benefit => f.get(`b_${benefit}`)) : [],
+    can_transfer: hiring ? null : f.get("can_transfer"),
+    residency_title: hiring ? null : ((f.get("residency_title") || "").trim() || null),
+    description: (f.get("description") || "").trim(),
+    poster_name: hiring && employerUi.business ? employerUi.business.name : (f.get("poster_name") || "").trim(),
+    whatsapp: hiring && employerUi.business ? employerUi.business.whatsapp : employerUi.phone,
+    age: hiring ? null : parseInt(f.get("age"), 10),
+    is_business: hiring ? true : !!f.get("isBusiness"),
+    no_fees: !!f.get("noFees"),
+    in_kuwait: !!f.get("inKuwait")
   };
-  const jobOk = ad.category === "other" ? ad.job_title.length >= 2 : titlesOf(ad.category).includes(ad.job_title);
-  if (ad.category === "other" && OUT_OF_SCOPE.test(ad.job_title)) return (err.textContent = t("eScope"));
-  if (ad.category === "other" && /\d{4,}/.test(ad.job_title)) return (err.textContent = t("eId"));
-  if (!ad.category || !jobOk || !ad.area || ad.description.length < 10 || ad.poster_name.length < 2) return (err.textContent = t("eMissing"));
-  if (!h && !TRANSFER.includes(ad.can_transfer)) return (err.textContent = t("eTransfer"));
-  if (/\d{4,}/.test(ad.residency_title || "") || /\d{12}/.test(ad.description)) return (err.textContent = t("eId"));
-  if (!h && !(ad.age >= 18 && ad.age <= 75)) return (err.textContent = t("eAge"));
-  if (!(h && employerUi.business) && !isValidInternationalPhone(ad.whatsapp)) return (err.textContent = t("ePhone"));
-  if (h ? !(f.get("isBusiness") && f.get("noFees")) : !f.get("inKuwait")) return (err.textContent = t("eChecks"));
-  if (FEE_PATTERN.test(ad.description)) return (err.textContent = t("eFees"));
-  const btn = $("submitBtn"); btn.disabled = true;
-  let result;
+}
+
+function displayAdError(error) {
+  if (error.message === "login_required" || error.message === "business_profile_required") {
+    return openEmployer("worker");
+  }
+  const messages = {
+    rate_limit: "eLimit", duplicate: "eDuplicate", fee_mention: "eFees", id_number: "eId",
+    out_of_scope: "eScope", eCategory: "eCategory", eJobTitle: "eJobTitle", eJobOther: "eJobOther",
+    eArea: "eArea", eSalary: "eSalary", eDetails: "eDetails", eName: "eName",
+    eAge: "eAge", eTransfer: "eTransfer", eResidency: "eResidency",
+    eBenefits: "eBenefits", eId: "eId", eFees: "eFees", eBusinessCheck: "eBusinessCheck",
+    eNoFeesCheck: "eNoFeesCheck", eInKuwait: "eInKuwait"
+  };
+  const field = error.details?.field || null;
+  showFormError($("form"), field, messages[error.message] || "eGeneric");
+}
+
+async function publishAd(ad) {
+  const btn = $("submitBtn");
+  btn.disabled = true;
   try {
-    result = await api("/api/ads", "POST", {
-      ...ad,
-       is_business: h ? true : !!f.get("isBusiness"),
-      no_fees: !!f.get("noFees"),
-      in_kuwait: !!f.get("inKuwait")
-    });
+    const result = state.editingAdId
+      ? await api(`/api/ads/${encodeURIComponent(state.editingAdId)}`, "PUT", ad)
+      : await api("/api/ads", "POST", ad);
+    state.lastAd = { id: result.id || state.editingAdId, kind: ad.kind, title: jobLabel(ad.job_title), updated: Boolean(state.editingAdId) };
+    state.editingAdId = null;
+    state.workerAuthVisible = false;
+    state.workerOtpSent = false;
+    state.workerOtpPhone = "";
+    $("form").reset();
+    fillJobs("");
+    $("form").hidden = true;
+    await showDone();
   } catch (error) {
-    if (error.message === "employer_login_required" || error.message === "business_profile_required") {
-      await openEmployer("worker");
-      return;
-    }
-    const messages = {
-      rate_limit: "eLimit", fee_mention: "eFees", id_number: "eId",
-      out_of_scope: "eScope", verification_unavailable: "verifySetup",
-      eMissing: "eMissing", ePhone: "ePhone", eAge: "eAge",
-      eTransfer: "eTransfer", eId: "eId", eFees: "eFees",
-      eScope: "eScope", eChecks: "eChecks"
-    };
-    return (err.textContent = t(messages[error.message] || "eGeneric"));
+    displayAdError(error);
   } finally {
     btn.disabled = false;
   }
+}
+
+async function submit(e) {
+  e.preventDefault();
+  const form = e.target;
+  clearValidationErrors(form);
+  $("err").textContent = "";
+  const ad = collectAd(form);
+  const problem = adValidationProblem(ad, form, state.formKind === "hiring");
+  if (problem) return showFormError(form, problem.field, problem.key, problem.vars);
+  if (state.formKind === "hiring" && (!employerUi.authenticated || !employerUi.business)) {
+    return openEmployer("worker");
+  }
+  if (state.formKind === "seeking" && !employerUi.authenticated) {
+    state.workerAuthVisible = true;
+    renderForm();
+    $("workerLoginPhone").focus({ preventScroll: true });
+    $("workerInlineAuth").scrollIntoView({ block: "center", behavior: "smooth" });
+    return;
+  }
+  return publishAd(ad);
+}
+
+async function requestWorkerCode() {
+  const form = $("form");
+  const countryCode = form.elements.worker_phone_country.value;
+  const country = countryByDialCode(countryCode);
+  const phone = composeInternationalPhone(countryCode, form.elements.worker_phone.value);
+  const error = $("workerAuthError");
+  error.textContent = "";
+  if (!isValidInternationalPhone(phone)) {
+    error.textContent = employerUi.text("phoneInvalid", { digits: country.length, code: country.dialCode });
+    form.elements.worker_phone.focus();
+    return;
+  }
   try {
-    mine.set(result.id, result.deleteToken);
-    state.lastAd = { id: result.id, kind: ad.kind, whatsapp: ad.whatsapp, title: jobLabel(ad.job_title), token: result.deleteToken };
-    e.target.reset(); fillJobs(""); $("form").hidden = true;
-    if (result.status === "pending") showVerify(result.verificationCode); else await showDone();
-  } catch {
-    err.textContent = t("eGeneric");
+    await api("/api/account/otp/request", "POST", { phone });
+    state.workerOtpPhone = phone;
+    state.workerOtpSent = true;
+    $("workerCodeStep").hidden = false;
+    $("workerLoginCode").focus();
+  } catch (failure) {
+    if (failure.message === "login_coming_soon") error.textContent = employerUi.text("comingSoon");
+    else if (failure.message === "phone_invalid") error.textContent = employerUi.text("phoneInvalid", { digits: country.length, code: country.dialCode });
+    else if (failure.message === "rate_limited") error.textContent = employerUi.text("rateLimited", { wait: `${failure.details?.retryAfterSeconds || 1} ${employerUi.text("seconds")}` });
+    else if (failure.message === "otp_delivery_failed") error.textContent = employerUi.text("deliveryFailed");
+    else error.textContent = employerUi.text("genericError");
   }
 }
 
-// ---------- WhatsApp verification ----------
-let pollTimer = null;
-function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
-
-function showVerify(code) {
-  const a = state.lastAd, phone = formatInternationalPhone(a.whatsapp);
-  $("verify").hidden = false; $("done").hidden = true; window.scrollTo(0, 0);
-  $("verifyText").textContent = t("verifyText", { phone });
-  $("verifyExpire").textContent = t("verifyExpire", { phone });
-  const ready = state.verification.verificationReady;
-  $("verifyBtn").hidden = !ready; $("verifyWaiting").hidden = !ready;
-  if (!ready) $("verifyText").textContent = t("verifySetup");
-  $("verifyBtn").href = `https://wa.me/${whatsappDestination(state.verification.whatsappNumber)}?text=${encodeURIComponent(t("verifyMsg", { code }))}`;
-  $("demoVerify").hidden = true;
-  stopPolling();
-  const started = Date.now();
-  pollTimer = setInterval(async () => {
-    if (Date.now() - started > 30 * 60 * 1000) return stopPolling();
-    try {
-      const result = await api(`/api/ads/${a.id}/status`, "POST", { token: a.token });
-      if (result.status === "live") { stopPolling(); await showDone(); }
-      if (result.status === "gone") stopPolling();
-    } catch {}
-  }, 4000);
+async function verifyWorkerCode() {
+  const error = $("workerAuthError");
+  error.textContent = "";
+  const code = $("workerLoginCode").value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    error.textContent = employerUi.text("codeRequired");
+    $("workerLoginCode").focus();
+    return;
+  }
+  try {
+    await api("/api/account/otp/verify", "POST", { phone: state.workerOtpPhone, code });
+    await employerUi.refresh();
+    state.workerAuthVisible = false;
+    state.workerOtpSent = false;
+    $("workerAuthError").textContent = "";
+    renderForm();
+    $("form").requestSubmit();
+  } catch (failure) {
+    if (failure.message === "otp_invalid") error.textContent = employerUi.text("codeInvalid") + (Number.isFinite(failure.details?.attemptsRemaining) ? ` ${employerUi.text("attemptsLeft", { n: failure.details.attemptsRemaining })}` : "");
+    else if (failure.message === "otp_expired") error.textContent = employerUi.text("codeExpired");
+    else error.textContent = employerUi.text("genericError");
+  }
 }
 
 async function showDone() {
-  const a = state.lastAd;
+  const ad = state.lastAd;
   await load();
-  const link = `${baseUrl()}#remove-${a.id}.${a.token}`;
-  $("removeUrl").value = link;
-  $("sendToMe").href = `https://wa.me/${a.whatsapp}?text=${encodeURIComponent(t("selfMsg", { title: a.title, url: link }))}`;
-  $("copyLink").textContent = t("copyLink");
-  $("verify").hidden = true; $("done").hidden = false; window.scrollTo(0, 0);
+  $("done").hidden = false;
+  $("done").querySelector("h2").textContent = ad?.updated ? t("adUpdated") : t("doneTitle");
+  $("doneText").textContent = t(ad?.kind === "hiring" ? "doneHiring" : "doneSeeking");
+  $("manageAds").textContent = ad?.kind === "hiring" ? employerUi.text("myBusiness") : t("manageAds");
+  window.scrollTo(0, 0);
+}
+
+function updateAccountButton() {
+  const button = $("accountBtn");
+  if (!button) return;
+  button.textContent = t(employerUi?.authenticated ? "myAccount" : "signIn");
+}
+
+function renderMyAds() {
+  const rows = state.myAds;
+  $("myAdsList").innerHTML = rows.length ? rows.map(ad => {
+    const expired = new Date(ad.expires_at).getTime() <= Date.now();
+    const status = ad.hidden ? t("adHidden") : expired ? t("adExpired") : t("adLive");
+    return `<li class="employer-job">
+      <h3><a href="/a/${encodeURIComponent(ad.id)}">${esc(jobLabel(ad.job_title))}</a></h3>
+      <p>${esc(areaLabel(ad.area))} · ${esc(status)}</p>
+      <div class="employer-actions">
+        <button type="button" data-my-ad-action="edit" data-ad-id="${esc(ad.id)}">${esc(t("editAd"))}</button>
+        ${ad.hidden ? "" : `<button type="button" data-my-ad-action="renew" data-ad-id="${esc(ad.id)}">${esc(t("renew"))}</button>`}
+        <button type="button" class="remove" data-my-ad-action="remove" data-ad-id="${esc(ad.id)}">${esc(t("remove"))}</button>
+      </div>
+    </li>`;
+  }).join("") : `<li class="empty">${esc(t("noMyAds"))}</li>`;
+  $("postFromMyAds").textContent = t("postSeeking");
+}
+
+async function openMyAds() {
+  if (!employerUi.authenticated) return openEmployer("account");
+  show("myAds");
+  $("myAdsError").textContent = "";
+  try {
+    const data = await api("/api/account/ads");
+    state.myAds = Array.isArray(data.ads) ? data.ads : [];
+    renderMyAds();
+  } catch {
+    $("myAdsError").textContent = t("eGeneric");
+    $("myAdsList").innerHTML = "";
+  }
+}
+
+async function beginEditingAd(ad) {
+  if (!ad?.id) return;
+  state.editingAdId = ad.id;
+  state.formKind = ad.kind;
+  state.workerAuthVisible = false;
+  state.workerOtpSent = false;
+  show("post");
+  const form = $("form");
+  form.elements.category.value = ad.category;
+  fillJobs(ad.category);
+  if (ad.category === "other") form.elements.job_other.value = ad.job_title || "";
+  else form.elements.job_title.value = ad.job_title || "";
+  form.elements.area.value = ad.area || "";
+  form.elements.description.value = ad.description || "";
+  form.elements.poster_name.value = ad.poster_name || "";
+  form.elements.age.value = ad.age || "";
+  form.elements[ad.kind === "hiring" ? "salary_h" : "salary_s"].value = ad.salary || "";
+  for (const benefit of BENEFITS) form.elements[`b_${benefit}`].checked = (ad.benefits || []).includes(benefit);
+  for (const option of form.elements.can_transfer) option.checked = option.value === ad.can_transfer;
+  renderForm();
 }
 
 async function enterWorkerView(intent = "worker") {
@@ -422,20 +616,6 @@ async function report(id) {
   } catch { note(t("eGeneric")); }
 }
 
-async function removeAd(id) {
-  if (state.armed !== id) { state.armed = id; render(); return; }   // first tap arms, second tap removes
-  state.armed = null;
-  const token = mine.get(id);
-  try {
-    const result = await api(`/api/ads/${id}/remove`, "POST", { token });
-    if (!result.removed) { mine.drop(id); note(t("adGone")); await load(); return; }
-  } catch { note(t("eRemove")); render(); return; }
-  mine.drop(id);
-  state.ads = state.ads.filter(a => String(a.id) !== String(id)); state.open = null;
-  try { history.replaceState(null, "", location.pathname + location.search); } catch {}
-  note(t("removed")); render();
-}
-
 // ---------- events ----------
 $("lang").innerHTML = LANGS.map(l => `<option value="${l.code}">${esc(l.name)}</option>`).join("");
 $("lang").addEventListener("change", e => { state.lang = e.target.value; store.set("sk-lang", state.lang); applyLang(); });
@@ -470,18 +650,25 @@ $("list").addEventListener("click", e => {
     }
   }
   const r = e.target.closest("[data-report]"); if (r) return report(r.dataset.report);
-  const x = e.target.closest("[data-remove]"); if (x) return removeAd(state.ads.find(a => String(a.id) === x.dataset.remove)?.id);
   const h = e.target.closest("[data-id]"); if (!h) return;
-  const id = h.dataset.id; state.armed = null;
+  const id = h.dataset.id;
   state.open = String(state.open) === id ? null : state.ads.find(a => String(a.id) === id)?.id ?? null;
   try { history.replaceState(null, "", state.open ? "#ad-" + state.open : location.pathname + location.search); } catch {}
   render();
 });
 $("postBtn").addEventListener("click", () => {
   if (state.formKind === "hiring" && (!employerUi.authenticated || !employerUi.business)) return openEmployer("worker");
+  state.editingAdId = null;
+  state.workerAuthVisible = false;
+  state.workerOtpSent = false;
   show("post");
 });
 $("myBusinessBtn").addEventListener("click", () => openEmployer("manage"));
+$("accountBtn").addEventListener("click", () => {
+  if (!employerUi.authenticated) return openEmployer("account");
+  if (employerUi.business) return openEmployer("manage");
+  return openMyAds();
+});
 $("closeEmployerDialog").addEventListener("click", () => employerUi.close());
 $("cancel").addEventListener("click", () => show("browse"));
 $("back").addEventListener("click", () => { show("browse"); renderSide(); render(); });
@@ -490,15 +677,49 @@ $("viewAd").addEventListener("click", () => {
   state.kind = a.kind; state.cat = ""; state.q = ""; $("q").value = ""; state.open = a.id;
   renderSide(); render(); document.getElementById("ad-" + a.id)?.scrollIntoView({ block: "center" });
 });
-$("copyLink").addEventListener("click", async () => {
-  const i = $("removeUrl");
-  try { await navigator.clipboard.writeText(i.value); } catch { i.select(); try { document.execCommand("copy"); } catch {} }
-  $("copyLink").textContent = t("copied");
+$("manageAds").addEventListener("click", () => {
+  if (state.lastAd?.kind === "hiring") return openEmployer("manage");
+  return openMyAds();
 });
 $("home").addEventListener("click", e => { e.preventDefault(); enterFindJob(); });
 $("form").addEventListener("submit", submit);
 $("form").elements.category.addEventListener("change", e => fillJobs(e.target.value));
-$("demoVerify").addEventListener("click", () => showDone());
+$("workerSendCode").addEventListener("click", requestWorkerCode);
+$("workerVerifyPublish").addEventListener("click", verifyWorkerCode);
+$("workerChangeNumber").addEventListener("click", () => {
+  state.workerOtpSent = false;
+  $("workerLoginCode").value = "";
+  $("workerCodeStep").hidden = true;
+  $("workerAuthError").textContent = "";
+  $("workerLoginPhone").focus();
+});
+$("myAdsList").addEventListener("click", async e => {
+  const button = e.target.closest("[data-my-ad-action]");
+  if (!button) return;
+  const id = button.dataset.adId, action = button.dataset.myAdAction;
+  if (action === "edit") {
+    try { await beginEditingAd((await api(`/api/account/ads/${encodeURIComponent(id)}`)).ad); }
+    catch { $("myAdsError").textContent = t("eGeneric"); }
+    return;
+  }
+  if (action === "remove" && !window.confirm(t("removeConfirm"))) return;
+  button.disabled = true;
+  try {
+    await api(`/api/account/ads/${encodeURIComponent(id)}/${action}`, action === "remove" ? "DELETE" : "POST", {});
+    await openMyAds();
+  } catch {
+    $("myAdsError").textContent = t("eGeneric");
+    button.disabled = false;
+  }
+});
+$("postFromMyAds").addEventListener("click", () => {
+  state.formKind = "seeking";
+  state.editingAdId = null;
+  state.workerAuthVisible = false;
+  state.workerOtpSent = false;
+  show("post");
+});
+$("backFromMyAds").addEventListener("click", enterFindJob);
 window.addEventListener("hashchange", openFromHash);
 
 // ---------- start ----------
@@ -510,8 +731,12 @@ async function startApp() {
     state.open = contactId;
     state.pendingContactId = contactId;
   }
+  store.remove("sk-mine");
+  if (/^#remove-[0-9a-f-]{36}\.[0-9a-f-]{36}$/i.test(location.hash)) {
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   applyLang();
-  initializePhoneControl($("workerPhoneControl"));
+  initializePhoneControl($("workerLoginPhoneControl"));
   await employerUi.refresh().catch(() => {});
   await load();
   if (state.pendingContactId) await openEmployer("contact");

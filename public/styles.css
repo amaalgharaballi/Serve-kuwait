@@ -110,6 +110,9 @@ label{display:grid;gap:6px;font-weight:500;font-size:15px}
 label small{display:block;margin-top:2px;font-weight:400;font-size:13px;line-height:18px;color:var(--ink-muted)}
 .check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
 .check input{width:22px;min-height:22px;margin-top:2px;flex:none;accent-color:var(--gulf)}
+input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.check.field-invalid,.ticks label.field-invalid,.radios label.field-invalid{outline:2px solid var(--danger);outline-offset:2px}
+#hiringBusinessSummary.field-invalid{border:1px solid var(--danger)}
 fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}
 legend{font-weight:500;font-size:15px;padding:0;margin-bottom:6px}
 .ticks div{display:flex;flex-wrap:wrap;gap:8px}
@@ -122,6 +125,7 @@ legend{font-weight:500;font-size:15px;padding:0;margin-bottom:6px}
 @keyframes pulse{50%{opacity:.25}}
 @media(prefers-reduced-motion:reduce){.waiting::before{animation:none}}
 .small{font-size:14px;line-height:20px;color:var(--ink-muted);margin:0 0 8px}
+.test-hint{margin:0;color:var(--gulf);font-size:13px;line-height:18px;font-weight:600}
 .xfer{font-size:13px;line-height:16px;font-weight:500;border-radius:var(--radius-sm);padding:1px 6px;margin-inline-start:2px;display:inline-block;white-space:nowrap;background:var(--gulf-soft);color:var(--gulf)}
 .xfer-needs_release{background:var(--page);color:var(--ink)}
 .xfer-unknown{background:none;color:var(--ink-muted);border:1px dashed var(--line-strong)}
@@ -180,13 +184,16 @@ details ul{margin:8px 0 0;padding-inline-start:20px;color:var(--ink-muted);displ
   #lang{min-width:6.5em}
   .logo{gap:8px;flex-shrink:0}
   .wm{font-size:20px}
-  .context-actions{width:100%}
-  .context-actions button{flex:1 1 140px}
+  .context-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:8px}
+  .context-actions button{width:100%;min-width:0;min-height:52px;flex:none;padding:8px 12px;font-size:16px;line-height:1.2;border-radius:var(--radius-md)}
   .row2{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"category clear" "search search"}
   #catFilter{grid-area:category;width:100%}
   #q{grid-area:search;width:100%}
   #clear{grid-area:clear;min-width:72px}
   .employer-dialog{position:fixed;inset-inline:0;inset-block:auto 0;margin:0 auto;width:100%;max-height:90dvh;border-radius:16px 16px 0 0;border-bottom:0}
+}
+@media(max-width:340px){
+  .context-actions{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:360px){
   /* phones: less on screen at once */

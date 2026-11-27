@@ -20,12 +20,13 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="styles.css?v=worker-contact-samples-2">
+<link rel="stylesheet" href="styles.css?v=employer-field-errors-1">
 </head>
 <body>
 <header><div class="wrap">
   <a class="logo" href="#" id="home" aria-label="Serve Kuwait"><img src="assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b id="wmA">serve</b> <span id="wmB">kuwait</span></span></a>
   <div class="header-actions">
+    <button type="button" class="account-link" id="accountBtn"></button>
     <select id="lang" aria-label="Language"></select>
   </div>
 </div></header>
@@ -77,7 +78,7 @@
       <label><span><span id="lDetails"></span> <small id="hDetails"></small></span><textarea name="description" maxlength="800" required></textarea></label>
       <label id="posterField"><span id="lName"></span><input name="poster_name" maxlength="60" required></label>
       <label class="s-only"><span data-i18n="fAge"></span><input name="age" type="number" inputmode="numeric" min="18" max="75"></label>
-      <label id="whatsappField"><span><span data-i18n="fWhatsapp"></span> <small data-i18n="fWhatsappHint"></small></span><div id="workerPhoneControl" class="phone-control" dir="ltr"><select name="phone_country" data-phone-country></select><input name="whatsapp" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr" required></div></label>
+      <div id="accountPhoneSummary" class="account-phone-summary s-only" hidden></div>
       <div id="checksHiring" class="h-only">
         <label class="check"><input type="checkbox" name="isBusiness"><span data-i18n="cBusiness"></span></label>
         <label class="check" style="margin-top:10px"><input type="checkbox" name="noFees"><span data-i18n="cNoFees"></span></label>
@@ -85,28 +86,35 @@
       <div id="checksSeeking" class="s-only">
         <label class="check"><input type="checkbox" name="inKuwait"><span data-i18n="cInKuwait"></span></label>
       </div>
+      <div id="workerInlineAuth" class="worker-inline-auth" hidden>
+        <p data-i18n="workerSignInIntro"></p>
+        <label><span data-i18n="fWhatsapp"></span><div id="workerLoginPhoneControl" class="phone-control" dir="ltr">
+          <select name="worker_phone_country" data-phone-country></select>
+          <input name="worker_phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr">
+        </div></label>
+        <div class="acts"><button type="button" class="primary" id="workerSendCode" data-i18n="sendCode"></button></div>
+        <div id="workerCodeStep" hidden>
+          <label><span data-i18n="verificationCode"></span><input id="workerLoginCode" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6"></label>
+          <div class="acts"><button type="button" class="primary" id="workerVerifyPublish" data-i18n="verifyAndPublish"></button><button type="button" id="workerChangeNumber" data-i18n="changeNumber"></button></div>
+        </div>
+        <p id="workerAuthError" class="err" role="alert"></p>
+      </div>
       <p class="err" id="err" role="alert"></p>
       <div class="acts"><button class="primary" type="submit" id="submitBtn" data-i18n="publish"></button><button type="button" id="cancel" data-i18n="cancel"></button></div>
     </form>
-    <div class="ok" id="verify" hidden>
-      <h2 data-i18n="verifyTitle"></h2>
-      <p id="verifyText"></p>
-      <div class="acts"><a class="btn wa" id="verifyBtn" target="_blank" rel="noopener" data-i18n="verifyBtn"></a></div>
-      <p class="waiting" id="verifyWaiting" role="status" data-i18n="verifyWaiting"></p>
-      <p class="small" id="verifyExpire"></p>
-      <button class="link demo" id="demoVerify" hidden data-i18n="demoVerify"></button>
-    </div>
     <div class="ok" id="done" hidden>
       <h2 data-i18n="doneTitle"></h2>
       <p style="margin:0 0 14px" id="doneText"></p>
-      <div class="keep">
-        <h3 data-i18n="linkTitle"></h3>
-        <p data-i18n="linkText"></p>
-        <input id="removeUrl" readonly dir="ltr" aria-label="Private link">
-        <div class="acts"><a class="btn wa" id="sendToMe" target="_blank" rel="noopener" data-i18n="sendToMe"></a><button type="button" id="copyLink" data-i18n="copyLink"></button></div>
-      </div>
-      <div class="acts"><button class="primary" id="viewAd" data-i18n="viewAd"></button><button id="back" data-i18n="backToList"></button></div>
+      <div class="acts"><button class="primary" id="viewAd" data-i18n="viewAd"></button><button id="manageAds"></button><button id="back" data-i18n="backToList"></button></div>
     </div>
+  </section>
+
+  <section id="myAds" hidden>
+    <h1 data-i18n="myAdsTitle"></h1>
+    <p class="sub" data-i18n="myAdsIntro"></p>
+    <p class="err" id="myAdsError" role="status"></p>
+    <ul class="ads" id="myAdsList"></ul>
+    <div class="acts"><button type="button" class="primary" id="postFromMyAds" data-i18n="postSeeking"></button><button type="button" id="backFromMyAds" data-i18n="backToList"></button></div>
   </section>
 </main>
 
@@ -123,6 +131,6 @@
   <details><summary data-i18n="rulesTitle">Rules and privacy</summary><ul id="rules"></ul></details>
 </div></footer>
 
-<script type="module" src="app.js?v=worker-contact-samples-2"></script>
+<script type="module" src="app.js?v=employer-field-errors-1"></script>
 </body>
 </html>

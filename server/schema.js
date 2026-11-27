@@ -52,7 +52,7 @@ export const ads = pgTable("ads", {
   posterName: text("poster_name").notNull(),
   whatsapp: text("whatsapp").notNull(),
   age: integer("age"),
-  deleteToken: uuid("delete_token").notNull().defaultRandom(),
+  deleteToken: uuid("delete_token"),
   verifyCode: text("verify_code"),
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   featured: boolean("featured").notNull().default(false),

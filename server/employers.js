@@ -27,12 +27,22 @@ function isProduction() {
     process.env.REPLIT_DEPLOYMENT === "true";
 }
 
+function hasWhatsAppToken() {
+  return Boolean(String(process.env.WHATSAPP_TOKEN || "").trim());
+}
+
+function devFixedOtpEnabled() {
+  if (isProduction() || hasWhatsAppToken()) return false;
+  const setting = String(process.env.DEV_FIXED_OTP || "").trim().toLowerCase();
+  return setting === "" || setting === "1" || setting === "true" || setting === "on";
+}
+
 function whatsappReady() {
-  return Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
+  return hasWhatsAppToken() && Boolean(String(process.env.WHATSAPP_PHONE_NUMBER_ID || "").trim());
 }
 
 function loginAvailable() {
-  return Boolean(secret()) && (whatsappReady() || !isProduction());
+  return Boolean(secret()) && (whatsappReady() || (!isProduction() && !hasWhatsAppToken()));
 }
 
 function escapeHtml(value) {
@@ -209,9 +219,11 @@ export function createEmployerService(pool) {
 
   async function createOtp(req, res, body) {
     const phone = normalizePhone(body.phone);
-    if (!phone) return sendJson(res, 400, { error: "phone_invalid" });
+    if (!phone) return sendJson(res, 400, { error: "phone_invalid", field: "phone" });
     if (!secret()) return sendJson(res, 503, { error: "login_coming_soon" });
-    if (isProduction() && !whatsappReady()) return sendJson(res, 503, { error: "login_coming_soon" });
+    if ((isProduction() || hasWhatsAppToken()) && !whatsappReady()) {
+      return sendJson(res, 503, { error: "login_coming_soon" });
+    }
 
     const phoneHash = keyedHash(phone, "otp-phone");
     const phoneValues = phoneAliases(phone);
@@ -221,7 +233,12 @@ export function createEmployerService(pool) {
     ];
     const ipHash = keyedHash(getClientIp(req), "otp-ip");
     const challengeId = randomUUID();
-    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    let code = "000000";
+    if (!devFixedOtpEnabled()) {
+      do {
+        code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+      } while (code === "000000");
+    }
     const codeHash = keyedHash(`${phone}:${challengeId}:${code}`, "otp-code");
     const client = await pool.connect();
     let retryAfterSeconds = 0;
@@ -254,7 +271,7 @@ export function createEmployerService(pool) {
       retryAfterSeconds = Math.max(0, ...delays.map(ms => Math.ceil(ms / 1000)));
       if (retryAfterSeconds > 0) {
         await client.query("rollback");
-        return sendJson(res, 429, { error: "rate_limited", retryAfterSeconds });
+        return sendJson(res, 429, { error: "rate_limited", field: "phone", retryAfterSeconds });
       }
 
       await client.query(
@@ -284,9 +301,9 @@ export function createEmployerService(pool) {
           "update employer_otp_challenges set consumed_at = now() where id = $1 and consumed_at is null",
           [challengeId]
         );
-        return sendJson(res, 503, { error: "otp_delivery_failed" });
+        return sendJson(res, 503, { error: "otp_delivery_failed", field: "phone" });
       }
-    } else {
+    } else if (!devFixedOtpEnabled()) {
       console.log(`Development employer login OTP: ${code}`);
     }
 
@@ -296,8 +313,12 @@ export function createEmployerService(pool) {
   async function verifyOtp(req, res, body) {
     const phone = normalizePhone(body.phone);
     const code = String(body.code || "");
-    if (!phone || !OTP_DIGITS.test(code)) return sendJson(res, 400, { error: "otp_invalid" });
+    if (!phone) return sendJson(res, 400, { error: "phone_invalid", field: "phone" });
+    if (!OTP_DIGITS.test(code)) return sendJson(res, 400, { error: "otp_invalid", field: "code" });
     if (!secret()) return sendJson(res, 503, { error: "login_coming_soon" });
+    if (code === "000000" && !devFixedOtpEnabled()) {
+      return sendJson(res, 400, { error: "otp_invalid", field: "code" });
+    }
 
     const client = await pool.connect();
     const phoneHash = keyedHash(phone, "otp-phone");
@@ -355,8 +376,8 @@ export function createEmployerService(pool) {
       client.release();
     }
 
-    if (expired) return sendJson(res, 410, { error: "otp_expired" });
-    if (invalid) return sendJson(res, 400, { error: "otp_invalid", attemptsRemaining });
+    if (expired) return sendJson(res, 410, { error: "otp_expired", field: "code" });
+    if (invalid) return sendJson(res, 400, { error: "otp_invalid", field: "code", attemptsRemaining });
     const cookie = `${COOKIE}=${sessionToken}; Max-Age=${SESSION_DAYS * 24 * 60 * 60}; Path=/; HttpOnly; Secure; SameSite=Lax`;
     const session = await resolveSession({ ...req, headers: { ...req.headers, cookie } });
     return sendJson(res, 200, {
@@ -371,20 +392,25 @@ export function createEmployerService(pool) {
     const about = String(input.about || "").trim();
     let instagram = String(input.instagram || "").trim().replace(/^@/, "");
     if (!instagram) instagram = null;
-    if (name.length < 2 || name.length > 80 ||
-        !AREAS.includes(area) ||
-        about.length < 2 || about.length > 180 ||
-        (instagram && !/^[A-Za-z0-9._]{1,30}$/.test(instagram))) {
-      return null;
+    if (name.length < 2 || name.length > 80) {
+      return { error: "business_invalid", field: "name" };
     }
-    return { name, area, about, instagram };
+    if (!AREAS.includes(area)) return { error: "business_invalid", field: "area" };
+    if (about.length < 2 || about.length > 180) {
+      return { error: "business_invalid", field: "about" };
+    }
+    if (instagram && !/^[A-Za-z0-9._]{1,30}$/.test(instagram)) {
+      return { error: "business_invalid", field: "instagram" };
+    }
+    return { business: { name, area, about, instagram } };
   }
 
   async function saveBusiness(req, res, body) {
     const session = await resolveSession(req);
     if (!session) return sendJson(res, 401, { error: "employer_login_required" });
-    const business = validateBusiness(body);
-    if (!business) return sendJson(res, 400, { error: "business_invalid" });
+    const validated = validateBusiness(body);
+    if (validated.error) return sendJson(res, 400, validated);
+    const business = validated.business;
     const slug = makeSlug(business.name);
     const result = await pool.query(
       `insert into businesses (phone, slug, name, area, about, instagram)
@@ -403,8 +429,10 @@ export function createEmployerService(pool) {
     if (!session) return sendJson(res, 401, { error: "employer_login_required" });
     if (!session.business) return sendJson(res, 409, { error: "business_profile_required" });
     const result = await pool.query(
-      `select a.id, a.created_at, a.expires_at, a.job_title, a.title, a.area, a.salary,
-        a.hidden, coalesce(s.views, 0)::int as views, coalesce(s.contact_taps, 0)::int as contact_taps
+      `select a.id, a.kind, a.lang, a.category, a.created_at, a.expires_at, a.job_title,
+        a.title, a.area, a.salary, a.benefits, a.can_transfer, a.residency_title,
+        a.description, a.poster_name, a.age, a.hidden,
+        coalesce(s.views, 0)::int as views, coalesce(s.contact_taps, 0)::int as contact_taps
        from ads a left join ad_stats s on s.ad_id = a.id
        where a.business_id = $1 and a.kind = 'hiring'
        order by a.created_at desc`,
@@ -413,16 +441,50 @@ export function createEmployerService(pool) {
     return sendJson(res, 200, { ads: result.rows });
   }
 
-  async function modifyEmployerAd(req, res, adId, action) {
+  async function listAccountAds(req, res) {
     const session = await resolveSession(req);
-    if (!session) return sendJson(res, 401, { error: "employer_login_required" });
-    if (!session.business) return sendJson(res, 409, { error: "business_profile_required" });
+    if (!session) return sendJson(res, 401, { error: "login_required" });
+    if (session.business) return sendJson(res, 200, { ads: [] });
+    const result = await pool.query(
+      `select id, kind, lang, category, job_title, title, area, salary, benefits,
+        can_transfer, residency_title, description, poster_name, age, hidden,
+        created_at, expires_at
+       from ads where kind = 'seeking' and business_id is null and whatsapp = $1
+       order by created_at desc`,
+      [session.phone]
+    );
+    return sendJson(res, 200, { ads: result.rows });
+  }
+
+  async function getOwnedAd(req, res, adId) {
+    const session = await resolveSession(req);
+    if (!session) return sendJson(res, 401, { error: "login_required" });
+    const owner = session.business
+      ? { sql: "business_id = $2 and kind = 'hiring'", value: session.business.id }
+      : { sql: "whatsapp = $2 and kind = 'seeking' and business_id is null", value: session.phone };
+    const result = await pool.query(
+      `select id, kind, lang, category, job_title, title, area, salary, benefits,
+        can_transfer, residency_title, description, poster_name, age, hidden,
+        created_at, expires_at
+       from ads where id = $1 and ${owner.sql}`,
+      [adId, owner.value]
+    );
+    if (!result.rowCount) return sendJson(res, 404, { error: "not_found" });
+    return sendJson(res, 200, { ad: result.rows[0] });
+  }
+
+  async function modifyOwnedAd(req, res, adId, action) {
+    const session = await resolveSession(req);
+    if (!session) return sendJson(res, 401, { error: "login_required" });
+    const owner = session.business
+      ? { sql: "business_id = $2 and kind = 'hiring'", value: session.business.id }
+      : { sql: "whatsapp = $2 and kind = 'seeking' and business_id is null", value: session.phone };
     if (action === "renew") {
       const result = await pool.query(
         `update ads set expires_at = now() + interval '30 days'
-         where id = $1 and business_id = $2 and kind = 'hiring' and hidden = false
+         where id = $1 and ${owner.sql} and hidden = false
          returning id, expires_at`,
-        [adId, session.business.id]
+        [adId, owner.value]
       );
       return result.rowCount
         ? sendJson(res, 200, { renewed: true, expiresAt: result.rows[0].expires_at })
@@ -430,8 +492,8 @@ export function createEmployerService(pool) {
     }
     if (action === "remove") {
       const result = await pool.query(
-        "delete from ads where id = $1 and business_id = $2 and kind = 'hiring' returning id",
-        [adId, session.business.id]
+        `delete from ads where id = $1 and ${owner.sql} returning id`,
+        [adId, owner.value]
       );
       return sendJson(res, 200, { removed: result.rowCount > 0 });
     }
@@ -439,32 +501,35 @@ export function createEmployerService(pool) {
   }
 
   async function handleApi(req, res, url, readJson) {
-    if (!url.pathname.startsWith("/api/employer/")) return false;
+    const accountPath = url.pathname.startsWith("/api/account/");
+    const employerPath = url.pathname.startsWith("/api/employer/");
+    if (!accountPath && !employerPath) return false;
     if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && !sameOrigin(req)) {
       sendJson(res, 403, { error: "origin_not_allowed" });
       return true;
     }
 
     try {
-      if (req.method === "GET" && url.pathname === "/api/employer/me") {
+      if (req.method === "GET" && url.pathname === "/api/account/me") {
         const session = await resolveSession(req);
         sendJson(res, 200, {
           authenticated: Boolean(session),
           loginAvailable: loginAvailable(),
+          devFixedOtp: devFixedOtpEnabled(),
           phone: session?.phone || "",
           business: session?.business || null
         });
         return true;
       }
-      if (req.method === "POST" && url.pathname === "/api/employer/otp/request") {
+      if (req.method === "POST" && url.pathname === "/api/account/otp/request") {
         await createOtp(req, res, await readJson(req));
         return true;
       }
-      if (req.method === "POST" && url.pathname === "/api/employer/otp/verify") {
+      if (req.method === "POST" && url.pathname === "/api/account/otp/verify") {
         await verifyOtp(req, res, await readJson(req));
         return true;
       }
-      if (req.method === "POST" && url.pathname === "/api/employer/logout") {
+      if (req.method === "POST" && url.pathname === "/api/account/logout") {
         const token = readCookie(req);
         if (token && secret()) {
           await pool.query("delete from employer_sessions where token_hash = $1", [keyedHash(token, "session")]);
@@ -474,13 +539,13 @@ export function createEmployerService(pool) {
         });
         return true;
       }
-      if (req.method === "GET" && url.pathname === "/api/employer/business") {
+      if (req.method === "GET" && url.pathname === "/api/account/business") {
         const session = await resolveSession(req);
         if (!session) sendJson(res, 401, { error: "employer_login_required" });
         else sendJson(res, 200, { business: session.business });
         return true;
       }
-      if (req.method === "PUT" && url.pathname === "/api/employer/business") {
+      if (req.method === "PUT" && url.pathname === "/api/account/business") {
         await saveBusiness(req, res, await readJson(req));
         return true;
       }
@@ -488,9 +553,23 @@ export function createEmployerService(pool) {
         await listEmployerAds(req, res);
         return true;
       }
+      if (req.method === "GET" && url.pathname === "/api/account/ads") {
+        await listAccountAds(req, res);
+        return true;
+      }
+      const ownedAd = url.pathname.match(/^\/api\/account\/ads\/([0-9a-f-]{36})$/i);
+      if (ownedAd && req.method === "GET") {
+        await getOwnedAd(req, res, ownedAd[1]);
+        return true;
+      }
+      const accountAdAction = url.pathname.match(/^\/api\/account\/ads\/([0-9a-f-]{36})\/(renew|remove)$/i);
+      if (accountAdAction && ["POST", "DELETE"].includes(req.method)) {
+        await modifyOwnedAd(req, res, accountAdAction[1], accountAdAction[2].toLowerCase());
+        return true;
+      }
       const adAction = url.pathname.match(/^\/api\/employer\/ads\/([0-9a-f-]{36})\/(renew|remove)$/i);
       if (adAction && ["POST", "DELETE"].includes(req.method)) {
-        await modifyEmployerAd(req, res, adAction[1], adAction[2].toLowerCase());
+        await modifyOwnedAd(req, res, adAction[1], adAction[2].toLowerCase());
         return true;
       }
       sendJson(res, 404, { error: "not_found" });
@@ -522,7 +601,7 @@ export function createEmployerService(pool) {
     const jobs = await pool.query(
       `select id, job_title, title, area, salary, benefits, description, created_at
        from ads where business_id = $1 and kind = 'hiring' and hidden = false
-        and verified_at is not null and expires_at > now()
+         and expires_at > now()
        order by created_at desc`,
       [business.id]
     );
@@ -546,7 +625,7 @@ export function createEmployerService(pool) {
       .map(([code, label]) => `<a href="/b/${encodeURIComponent(business.slug)}?lang=${code}" lang="${code}">${label}</a>`)
       .join(" · ");
     const body = `<!doctype html><html lang="${lang}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(business.about)}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(business.about)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:type" content="profile"><link rel="stylesheet" href="/styles.css"></head><body><header><div class="wrap"><a class="logo" href="/"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> kuwait</span></a></div></header><main class="wrap business-page"><section class="business-card"><nav class="business-language" aria-label="Language">${languageLinks}</nav><h1>${escapeHtml(business.name)}</h1><p>${escapeHtml(STRINGS[lang]?.areas?.[business.area] || business.area)}</p><h2>${escapeHtml(text("businessAbout"))}</h2><p>${escapeHtml(business.about)}</p>${instagram}<h2>${escapeHtml(text("publicJobs"))}</h2><ul class="ads">${cards || `<li class="empty">${escapeHtml(text("noPublicJobs"))}</li>`}</ul></section></main><footer><div class="wrap"><p class="trust">${escapeHtml(STRINGS[lang]?.footer || STRINGS.en.footer)}</p></div></footer></body></html>`;
-    return sendHtml(res, 200, body.replace('href="/styles.css"', 'href="/styles.css?v=worker-contact-samples-2"'));
+    return sendHtml(res, 200, body.replace('href="/styles.css"', 'href="/styles.css?v=employer-dev-otp-1"'));
   }
 
   async function renderAdBusinessLink(businessId) {
@@ -568,7 +647,7 @@ export function createEmployerService(pool) {
     if (!/^[0-9a-f-]{36}$/i.test(adId)) return sendJson(res, 404, { error: "not_found" });
     const result = await pool.query(
       `select kind, whatsapp from ads where id = $1
-       and hidden = false and verified_at is not null and expires_at > now()
+       and hidden = false and expires_at > now()
        and ((kind = 'hiring' and business_id is not null) or (kind = 'seeking' and business_id is null))`,
       [adId]
     );
@@ -607,7 +686,7 @@ export function createEmployerService(pool) {
     const result = await pool.query(
       `select distinct b.slug, b.created_at from businesses b
        join ads a on a.business_id = b.id
-       where a.kind = 'hiring' and a.hidden = false and a.verified_at is not null and a.expires_at > now()
+       where a.kind = 'hiring' and a.hidden = false and a.expires_at > now()
        order by b.created_at desc limit 5000`
     );
     return result.rows;

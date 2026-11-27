@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
+import { STRINGS } from "../public/i18n.js";
 import { PHONE_COUNTRIES, isValidInternationalPhone, normalizePhoneInput } from "../public/phone.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -88,6 +89,11 @@ async function postAd(origin, kind, { cookie, expectedStatus = 201 } = {}) {
     no_fees: kind === "hiring",
     in_kuwait: kind === "seeking"
   };
+  if (kind === "hiring" && cookie) {
+    delete body.area;
+    delete body.poster_name;
+    delete body.whatsapp;
+  }
   const headers = { "content-type": "application/json" };
   if (cookie) headers.cookie = cookie;
   const response = await fetch(`${origin}/api/ads`, {
@@ -117,6 +123,10 @@ async function main() {
   for (const locale of ["ar", "ur", "tl"]) {
     assert.deepEqual(Object.keys(EMPLOYER_STRINGS[locale]).sort(), localeKeys, `${locale} employer copy must stay complete.`);
   }
+  const adLocaleKeys = Object.keys(STRINGS.en).sort();
+  for (const locale of ["ar", "ur", "tl"]) {
+    assert.deepEqual(Object.keys(STRINGS[locale]).sort(), adLocaleKeys, `${locale} ad-form copy must stay complete.`);
+  }
   for (const country of PHONE_COUNTRIES) {
     assert.equal(isValidInternationalPhone(`${country.dialCode}${"1".repeat(country.length)}`), true, `${country.iso} number should match its configured length.`);
     assert.equal(isValidInternationalPhone(`${country.dialCode}${"1".repeat(country.length - 1)}`), false, `${country.iso} number should reject the wrong length.`);
@@ -135,10 +145,46 @@ async function main() {
   const port = await unusedPort();
   const origin = `http://127.0.0.1:${port}`;
   let productionChild;
+  const configChildren = [];
+  let fixedOtpActive = false;
+  const startConfigServer = async overrides => {
+    const configPort = await unusedPort();
+    const configOrigin = `http://127.0.0.1:${configPort}`;
+    const configChild = spawn(process.execPath, ["server/index.js"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        PORT: String(configPort),
+        NODE_ENV: "development",
+        REPLIT_DEPLOYMENT: "",
+        SAMPLE_DATA: "off",
+        WHATSAPP_TOKEN: "",
+        WHATSAPP_PHONE_NUMBER_ID: "",
+        ...overrides
+      },
+      stdio: "ignore"
+    });
+    configChildren.push(configChild);
+    await waitFor(`${configOrigin}/health`, configChild);
+    return configOrigin;
+  };
+  const stopConfigChildren = async () => {
+    for (const configChild of configChildren) {
+      if (configChild.exitCode !== null) continue;
+      configChild.kill("SIGTERM");
+      await Promise.race([
+        new Promise(resolvePromise => configChild.once("exit", resolvePromise)),
+        delay(2_000)
+      ]);
+      if (configChild.exitCode === null) configChild.kill("SIGKILL");
+    }
+  };
+  const devEnv = { ...process.env };
+  delete devEnv.DEV_FIXED_OTP;
   const child = spawn(process.execPath, ["server/index.js"], {
     cwd: root,
     env: {
-      ...process.env,
+      ...devEnv,
       PORT: String(port),
       NODE_ENV: "development",
       REPLIT_DEPLOYMENT: "",
@@ -146,7 +192,8 @@ async function main() {
       WHATSAPP_TOKEN: "",
       WHATSAPP_PHONE_NUMBER_ID: "",
       WHATSAPP_OTP_TEMPLATE: "",
-      WHATSAPP_OTP_LANG: ""
+      WHATSAPP_OTP_LANG: "",
+      DEV_FIXED_OTP: ""
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -166,6 +213,7 @@ async function main() {
     assert.equal(response.status, expectedStatus, `OTP request should return ${expectedStatus}.`);
     assert.equal(Object.hasOwn(data, "code"), false, "The OTP must never be returned to the browser.");
     if (response.ok) {
+      if (fixedOtpActive) return { response, data, code: "000000" };
       const deadline = Date.now() + 5_000;
       while (codeLogs().length <= previousLogCount && Date.now() < deadline) await delay(20);
       assert.ok(codeLogs().length > previousLogCount, "Development OTP should be written to the server console.");
@@ -175,11 +223,16 @@ async function main() {
   };
   try {
     await waitFor(`${origin}/health`, child);
+    const devEmployerStatus = await fetch(`${origin}/api/employer/me`).then(response => response.json());
+    assert.equal(devEmployerStatus.devFixedOtp, true, "Fixed OTP should default on in development without WhatsApp.");
+    fixedOtpActive = devEmployerStatus.devFixedOtp;
     const phone = () => `965${["4", "5", "6", "9"][randomInt(0, 4)]}${String(randomInt(0, 10_000_000)).padStart(7, "0")}`;
     const firstIp = "198.51.100.10";
     const invalidCountryNumber = await postJson(origin, "/api/employer/otp/request", { phone: "9112345678" });
     assert.equal(invalidCountryNumber.status, 400, "The server should reject an India number with the wrong national length.");
-    assert.equal((await invalidCountryNumber.json()).error, "phone_invalid");
+    const invalidCountryData = await invalidCountryNumber.json();
+    assert.equal(invalidCountryData.error, "phone_invalid");
+    assert.equal(invalidCountryData.field, "phone");
 
     await postAd(origin, "hiring", { expectedStatus: 401 });
     const anonymousHiring = await fetch(`${origin}/api/ads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "hiring" }) });
@@ -187,6 +240,7 @@ async function main() {
 
     const ratePhone = phone();
     await requestOtp(ratePhone, firstIp);
+    assert.equal(codeLogs().length, 0, "The fixed development code should not be printed to server logs.");
     const oneMinuteLimit = await requestOtp(ratePhone, firstIp, 429);
     assert.ok(oneMinuteLimit.data.retryAfterSeconds > 0);
     for (let i = 1; i < 5; i++) {
@@ -222,6 +276,7 @@ async function main() {
       assert.equal(result.status, 400, "Wrong OTP attempts should be rejected.");
       const data = await result.json();
       assert.equal(data.error, "otp_invalid");
+      assert.equal(data.field, "code");
       assert.equal(data.attemptsRemaining, 5 - attempt);
     }
     const usedOtp = await postJson(origin, "/api/employer/otp/verify", { phone: badLoginPhone, code: badOtp.code });
@@ -280,7 +335,37 @@ async function main() {
     assert.match(profile.slug, /^api-flow-test-/);
     assert.equal(profile.instagram, "serve.test");
 
+    const invalidProfileResponse = await fetch(`${origin}/api/employer/business`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ name: "", area: "Salmiya", about: `${marker} still valid`, instagram: "" })
+    });
+    assert.equal(invalidProfileResponse.status, 400);
+    assert.deepEqual(await invalidProfileResponse.json(), { error: "business_invalid", field: "name" });
+
+    const validEmployerAd = {
+      kind: "hiring", lang: "en", category: "cafe", job_title: "Barista",
+      salary: 200, benefits: [], description: `${marker} hiring an experienced barista.`,
+      age: null, can_transfer: null, residency_title: null, is_business: true, no_fees: true
+    };
+    const missingCategory = await postJson(origin, "/api/ads", { ...validEmployerAd, category: "", job_title: "" }, { cookie });
+    assert.equal(missingCategory.status, 400);
+    assert.deepEqual(await missingCategory.json(), { error: "eCategory", field: "category" });
+    const missingJobTitle = await postJson(origin, "/api/ads", { ...validEmployerAd, job_title: "" }, { cookie });
+    assert.equal(missingJobTitle.status, 400);
+    assert.deepEqual(await missingJobTitle.json(), { error: "eJobTitle", field: "job_title" });
+    const missingDetails = await postJson(origin, "/api/ads", { ...validEmployerAd, description: "short" }, { cookie });
+    assert.equal(missingDetails.status, 400);
+    assert.deepEqual(await missingDetails.json(), { error: "eDetails", field: "description" });
+    const missingFeeCheck = await postJson(origin, "/api/ads", { ...validEmployerAd, no_fees: false }, { cookie });
+    assert.equal(missingFeeCheck.status, 400);
+    assert.deepEqual(await missingFeeCheck.json(), { error: "eNoFeesCheck", field: "no_fees" });
+    const invalidSalary = await postJson(origin, "/api/ads", { ...validEmployerAd, salary: 200.5 }, { cookie });
+    assert.equal(invalidSalary.status, 400);
+    assert.deepEqual(await invalidSalary.json(), { error: "eSalary", field: "salary" });
+
     const hiring = await postAd(origin, "hiring", { cookie });
+    assert.ok(hiring.id, "An employer with a profile should publish a job without resending the hidden business fields.");
     const seeking = await postAd(origin, "seeking");
 
     const listings = await fetch(`${origin}/api/ads`).then(response => response.json());
@@ -430,6 +515,22 @@ async function main() {
     const loggedOut = await fetch(`${origin}/api/employer/me`, { headers: { cookie } }).then(response => response.json());
     assert.equal(loggedOut.authenticated, false);
 
+    const fixedOffOrigin = await startConfigServer({ DEV_FIXED_OTP: "off" });
+    const fixedOffStatus = await fetch(`${fixedOffOrigin}/api/employer/me`).then(response => response.json());
+    assert.equal(fixedOffStatus.devFixedOtp, false, "DEV_FIXED_OTP=off should disable the shortcut.");
+    assert.equal(fixedOffStatus.loginAvailable, true, "Development console OTP remains available when the shortcut is disabled.");
+
+    const tokenOrigin = await startConfigServer({ DEV_FIXED_OTP: "on", WHATSAPP_TOKEN: "configured-token" });
+    const tokenStatus = await fetch(`${tokenOrigin}/api/employer/me`).then(response => response.json());
+    assert.equal(tokenStatus.devFixedOtp, false, "Setting WHATSAPP_TOKEN must disable the fixed code.");
+    assert.equal(tokenStatus.loginAvailable, false, "A partial WhatsApp setup must not fall back to the fixed code.");
+    const tokenRequest = await postJson(tokenOrigin, "/api/employer/otp/request", { phone: phone() });
+    assert.equal(tokenRequest.status, 503, "A token without a phone-number ID must fail closed.");
+    const disabledFixedVerify = await postJson(tokenOrigin, "/api/employer/otp/verify", {
+      phone: `96597762990`, code: "000000"
+    });
+    assert.equal(disabledFixedVerify.status, 400, "The fixed code must be rejected once WHATSAPP_TOKEN is set.");
+
     const productionPort = await unusedPort();
     const productionOrigin = `http://127.0.0.1:${productionPort}`;
     productionChild = spawn(process.execPath, ["server/index.js"], {
@@ -439,6 +540,7 @@ async function main() {
         PORT: String(productionPort),
         NODE_ENV: "production",
         REPLIT_DEPLOYMENT: "1",
+        DEV_FIXED_OTP: "on",
         SAMPLE_DATA: "on",
         SESSION_SECRET: "",
         WHATSAPP_TOKEN: "",
@@ -449,6 +551,7 @@ async function main() {
     await waitFor(`${productionOrigin}/health`, productionChild);
     const productionStatus = await fetch(`${productionOrigin}/api/employer/me`).then(response => response.json());
     assert.equal(productionStatus.loginAvailable, false);
+    assert.equal(productionStatus.devFixedOtp, false, "Production must refuse fixed OTP even when DEV_FIXED_OTP is on.");
     const productionListings = await fetch(`${productionOrigin}/api/ads`).then(response => response.json());
     assert.equal(productionListings.some(row => row.is_sample === true), false, "Production must suppress samples even if SAMPLE_DATA is on.");
     const productionOtp = await postJson(productionOrigin, "/api/employer/otp/request", { phone: phone() });
@@ -460,8 +563,9 @@ async function main() {
       delay(2_000)
     ]);
     productionChild = null;
-    console.log("PASS public worker listings with gated contact, employer OTP/rate limits, sample data, business pages, stats, ownership, and existing ad flows.");
+    console.log("PASS employer profile-backed job publishing and field validation, OTP/rate limits, public worker access, samples, business pages, stats, and existing ad flows.");
   } finally {
+    await stopConfigChildren();
     if (productionChild?.exitCode === null) {
       productionChild.kill("SIGTERM");
       await Promise.race([
