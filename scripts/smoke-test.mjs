@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +112,181 @@ async function waitFor(url, child) {
   throw new Error("The Replit application did not start in time.");
 }
 
+async function connectToBrowser(port, child) {
+  const deadline = Date.now() + 10_000;
+  let target;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error("Chromium exited before opening its debugging endpoint.");
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+      if (response.ok) {
+        target = (await response.json()).find(page => page.type === "page");
+        if (target?.webSocketDebuggerUrl) break;
+      }
+    } catch {}
+    await delay(100);
+  }
+  if (!target?.webSocketDebuggerUrl) throw new Error("Chromium did not open a browser page in time.");
+
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolvePromise, reject) => {
+    socket.addEventListener("open", resolvePromise, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  let nextId = 0;
+  const pending = new Map();
+  socket.addEventListener("message", event => {
+    const message = JSON.parse(event.data);
+    if (!message.id) return;
+    const callbacks = pending.get(message.id);
+    if (!callbacks) return;
+    pending.delete(message.id);
+    if (message.error) callbacks.reject(new Error(message.error.message));
+    else callbacks.resolve(message.result);
+  });
+  return {
+    send(method, params = {}) {
+      const id = ++nextId;
+      return new Promise((resolvePromise, reject) => {
+        pending.set(id, { resolve: resolvePromise, reject });
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+    },
+    async evaluate(expression) {
+      const response = await this.send("Runtime.evaluate", {
+        expression, returnByValue: true, awaitPromise: true
+      });
+      if (response.exceptionDetails) {
+        throw new Error(response.exceptionDetails.text || "Browser evaluation failed.");
+      }
+      return response.result.value;
+    },
+    close() { socket.close(); }
+  };
+}
+
+async function assertMobilePostingForms(origin) {
+  const debugPort = await unusedPort();
+  const profile = await mkdtemp(`${tmpdir()}/serve-kuwait-smoke-`);
+  const browser = spawn("chromium", [
+    "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
+    "--no-first-run", "--no-default-browser-check",
+    `--user-data-dir=${profile}`,
+    `--remote-debugging-port=${debugPort}`,
+    "--remote-allow-origins=*",
+    "about:blank"
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  let browserOutput = "";
+  browser.stderr.on("data", chunk => { browserOutput += chunk.toString(); });
+  let client;
+  const waitForExit = () => browser.exitCode !== null
+    ? Promise.resolve()
+    : new Promise(resolvePromise => browser.once("exit", resolvePromise));
+
+  try {
+    client = await connectToBrowser(debugPort, browser);
+    await client.send("Page.enable");
+    await client.send("Runtime.enable");
+    await client.send("Emulation.setDeviceMetricsOverride", {
+      width: 390, height: 844, deviceScaleFactor: 1, mobile: true
+    });
+    await client.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const nativeFetch = window.fetch.bind(window);
+        window.__smokeApiWrites = [];
+        window.fetch = (input, init = {}) => {
+          const url = new URL(typeof input === "string" ? input : input.url, location.href);
+          const method = (init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+          if (url.pathname === "/api/ads" && method === "GET") {
+            return Promise.resolve(new Response("[]", { headers: { "content-type": "application/json" } }));
+          }
+          if (url.pathname === "/api/config" && method === "GET") {
+            return Promise.resolve(new Response(JSON.stringify({
+              requireVerification: false, verificationReady: false, whatsappNumber: ""
+            }), { headers: { "content-type": "application/json" } }));
+          }
+          if (url.pathname.startsWith("/api/") && method !== "GET" && method !== "HEAD") {
+            window.__smokeApiWrites.push(method + " " + url.pathname);
+            return Promise.resolve(new Response('{"error":"blocked_by_smoke_test"}', {
+              status: 405, headers: { "content-type": "application/json" }
+            }));
+          }
+          return nativeFetch(input, init);
+        };
+      })();`
+    });
+
+    for (const code of ["ar", "ur"]) {
+      await client.send("Page.navigate", { url: `${origin}/?lang=${code}` });
+      const readyDeadline = Date.now() + 10_000;
+      let ready = false;
+      while (Date.now() < readyDeadline) {
+        ready = await client.evaluate(
+          "document.readyState === 'complete' && !!document.querySelector('#postBtn')"
+        );
+        if (ready) break;
+        await delay(50);
+      }
+      assert.equal(ready, true, `${LOCALE_NAMES[code]} page should load in Chromium.`);
+      await client.evaluate("document.querySelector('#postBtn').click()");
+      const metrics = await client.evaluate(`(() => {
+        const form = document.querySelector("#form");
+        const controls = [...form.querySelectorAll("input, select, textarea, button")]
+          .filter(element => element.getClientRects().length > 0);
+        return {
+          lang: document.documentElement.lang,
+          dir: document.documentElement.dir,
+          formHidden: form.hidden || getComputedStyle(form).display === "none",
+          formWidth: form.getBoundingClientRect().width,
+          viewportWidth: document.documentElement.clientWidth,
+          pageWidth: document.documentElement.scrollWidth,
+          controls: controls.map(element => {
+            const rect = element.getBoundingClientRect();
+            return { name: element.name || element.id || element.type, left: rect.left, right: rect.right };
+          }),
+          writeAttempts: window.__smokeApiWrites
+        };
+      })()`);
+
+      assert.equal(metrics.lang, code, `${LOCALE_NAMES[code]} document language should be set.`);
+      assert.equal(metrics.dir, "rtl", `${LOCALE_NAMES[code]} document should remain right-to-left.`);
+      assert.equal(metrics.formHidden, false, `${LOCALE_NAMES[code]} posting form should be visible.`);
+      assert.ok(metrics.formWidth > 0, `${LOCALE_NAMES[code]} posting form should have a visible layout.`);
+      assert.ok(metrics.controls.length >= 8, `${LOCALE_NAMES[code]} form controls should be rendered.`);
+      assert.ok(metrics.pageWidth <= metrics.viewportWidth,
+        `${LOCALE_NAMES[code]} page should not overflow the ${metrics.viewportWidth}px phone viewport.`);
+      for (const control of metrics.controls) {
+        assert.ok(control.left >= -1 && control.right <= metrics.viewportWidth + 1,
+          `${LOCALE_NAMES[code]} control ${control.name} should fit within the phone viewport.`);
+      }
+      assert.deepEqual(metrics.writeAttempts, [],
+        `${LOCALE_NAMES[code]} layout check must not submit or write to an API.`);
+      console.log(`PASS ${LOCALE_NAMES[code]} posting form fits a 390px RTL phone viewport without API writes.`);
+    }
+  } catch (error) {
+    if (browserOutput) error.message += `\nChromium output:\n${browserOutput}`;
+    throw error;
+  } finally {
+    if (client) {
+      try { await client.send("Browser.close"); } catch {}
+      client.close();
+    }
+    if (browser.exitCode === null) {
+      const exited = new Promise(resolvePromise => browser.once("exit", resolvePromise));
+      const graceful = await Promise.race([exited.then(() => true), delay(2_000).then(() => false)]);
+      if (!graceful && browser.exitCode === null) {
+        browser.kill("SIGTERM");
+        const terminated = await Promise.race([waitForExit().then(() => true), delay(2_000).then(() => false)]);
+        if (!terminated && browser.exitCode === null) {
+          browser.kill("SIGKILL");
+          await Promise.race([waitForExit(), delay(2_000)]);
+        }
+      }
+    }
+    await rm(profile, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   assertTranslationsComplete();
   assertPhoneHelpers();
@@ -139,6 +316,8 @@ async function main() {
       const response = await fetch(`${origin}${asset}`);
       assert.equal(response.status, 200, `${asset} should be served.`);
     }
+
+    await assertMobilePostingForms(origin);
 
     const [health, listings, config] = await Promise.all([
       fetch(`${origin}/health`).then(response => response.json()),
