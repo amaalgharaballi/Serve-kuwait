@@ -1,6 +1,8 @@
 // Copy for employer accounts and business pages. Keep every key in all locales.
 export const EMPLOYER_STRINGS = {
   en: {
+    actionsFor: "Actions for {title}", viewsShort: "{n} views", tapsShort: "{n} WhatsApp taps",
+    editShort: "Edit", backToListings: "Back to list", postOpening: "Post a job opening", noJobsTitle: "No jobs yet",
     employerLogin: "Employer",
     myBusiness: "My business",
     close: "Close",
@@ -40,7 +42,7 @@ export const EMPLOYER_STRINGS = {
     instagramInvalid: "Enter a valid Instagram handle or leave it blank.",
     dashboardTitle: "My business",
     jobs: "Your job openings",
-    noJobs: "You haven't posted any jobs yet.",
+    noJobs: "Post your first opening to find the right person.",
     postJob: "Post a job",
     businessPage: "Public business page",
     views: "Ad page views",
@@ -50,7 +52,7 @@ export const EMPLOYER_STRINGS = {
     renew: "Renew for 30 days",
     remove: "Remove job",
     removeConfirm: "Remove this job?",
-    jobLive: "Open",
+    jobLive: "Live",
     jobExpired: "Expired",
     jobHidden: "Hidden after reports",
     save: "Save changes",
@@ -62,6 +64,8 @@ export const EMPLOYER_STRINGS = {
     genericError: "Something went wrong. Please try again."
   },
   ar: {
+    actionsFor: "إجراءات إعلان {title}", viewsShort: "{n} مشاهدة", tapsShort: "{n} نقرة واتساب",
+    editShort: "تعديل", backToListings: "العودة للقائمة", postOpening: "انشر وظيفة شاغرة", noJobsTitle: "لا توجد وظائف بعد",
     employerLogin: "أصحاب العمل",
     myBusiness: "نشاطي التجاري",
     close: "إغلاق",
@@ -101,7 +105,7 @@ export const EMPLOYER_STRINGS = {
     instagramInvalid: "أدخل اسم حساب إنستغرام صالحاً أو اتركه فارغاً.",
     dashboardTitle: "نشاطي التجاري",
     jobs: "الوظائف التي نشرتها",
-    noJobs: "لم تنشر أي وظائف بعد.",
+    noJobs: "انشر وظيفتك الأولى للعثور على الشخص المناسب.",
     postJob: "انشر وظيفة",
     businessPage: "صفحة النشاط التجاري",
     views: "مشاهدات صفحة الإعلان",
@@ -123,6 +127,8 @@ export const EMPLOYER_STRINGS = {
     genericError: "حدث خطأ. يرجى المحاولة مرة أخرى."
   },
   ur: {
+    actionsFor: "{title} کے اختیارات", viewsShort: "{n} بار دیکھا گیا", tapsShort: "{n} واٹس ایپ کلکس",
+    editShort: "ترمیم", backToListings: "فہرست پر واپس", postOpening: "نوکری کا اشتہار دیں", noJobsTitle: "ابھی کوئی نوکری نہیں",
     employerLogin: "آجر",
     myBusiness: "میرا کاروبار",
     close: "بند کریں",
@@ -162,7 +168,7 @@ export const EMPLOYER_STRINGS = {
     instagramInvalid: "درست Instagram ہینڈل درج کریں یا خالی چھوڑیں۔",
     dashboardTitle: "میرا کاروبار",
     jobs: "آپ کی پوسٹ کردہ نوکریاں",
-    noJobs: "آپ نے ابھی کوئی نوکری پوسٹ نہیں کی۔",
+    noJobs: "مناسب شخص تلاش کرنے کے لیے اپنی پہلی نوکری پوسٹ کریں۔",
     postJob: "نوکری پوسٹ کریں",
     businessPage: "عوامی کاروباری صفحہ",
     views: "اشتہار کے صفحے کے مناظر",
@@ -184,6 +190,8 @@ export const EMPLOYER_STRINGS = {
     genericError: "کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔"
   },
   tl: {
+    actionsFor: "Mga opsyon para sa {title}", viewsShort: "{n} view", tapsShort: "{n} tap sa WhatsApp",
+    editShort: "I-edit", backToListings: "Bumalik sa listahan", postOpening: "Mag-post ng bakanteng trabaho", noJobsTitle: "Wala pang trabaho",
     employerLogin: "Employer",
     myBusiness: "Aking negosyo",
     close: "Isara",
@@ -223,7 +231,7 @@ export const EMPLOYER_STRINGS = {
     instagramInvalid: "Maglagay ng wastong Instagram handle o iwan itong blangko.",
     dashboardTitle: "Aking negosyo",
     jobs: "Mga job opening mo",
-    noJobs: "Wala ka pang naka-post na trabaho.",
+    noJobs: "I-post ang una mong trabaho para mahanap ang tamang tao.",
     postJob: "Mag-post ng trabaho",
     businessPage: "Pampublikong page ng negosyo",
     views: "Mga view ng ad page",

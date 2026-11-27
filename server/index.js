@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { createEmployerService } from "./employers.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
-import { formatInternationalPhone, isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
+import { adCard, detailPage, pageLanguage } from "./ad-presentation.js";
+import { STRINGS } from "../public/i18n.js";
+import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
 import { SAMPLE_ADS } from "../public/sample.js";
 import {
   AREAS,
@@ -27,12 +29,7 @@ const siteUrl = (process.env.PUBLIC_SITE_URL || "https://servekuwait.com").repla
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
 const allowedCategories = new Map(CATEGORIES.filter(category => category.titles).map(category => [category.key, new Set(category.titles)]));
 const extraFonts = { ar: "Noto+Sans+Arabic:wght@400;500;600", ur: "Noto+Sans+Arabic:wght@400;500;600" };
-const categoriesLabel = {
-  kitchen: "Kitchen", service_crew: "Service crew", cafe: "Café", shop_sales: "Shop & sales",
-  cleaning: "Cleaning", salon: "Salon", other: "Other"
-};
 const benefitLabel = { accommodation: "accommodation", transport: "transport", food: "food" };
-const transferLabel = { ready: "Can transfer now", needs_release: "Needs release from employer", unknown: "Transfer: not sure" };
 const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, title,
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
   age, featured, hidden`;
@@ -153,21 +150,6 @@ function esc(value) {
   }[char]));
 }
 
-const adStyle = `@font-face{font-family:"Readex Pro";font-weight:400;font-display:optional;src:url(/fonts/readex-pro-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+20AC,U+2122}@font-face{font-family:"Readex Pro";font-weight:400;font-display:optional;src:url(/fonts/readex-pro-arabic-400-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFC}@font-face{font-family:"Readex Pro";font-weight:600;font-display:optional;src:url(/fonts/readex-pro-latin-600-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+20AC,U+2122}@font-face{font-family:"Readex Pro";font-weight:600;font-display:optional;src:url(/fonts/readex-pro-arabic-600-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFC}
-*{box-sizing:border-box}body{margin:0;background:#F7F5F0;color:#14213D;font:400 16px/1.55 "Readex Pro","Noto Sans Arabic",system-ui,sans-serif}header{background:#fff;border-bottom:1px solid #E2DED5}header a{display:inline-flex;align-items:center;gap:10px;padding:14px 20px;text-decoration:none;font-size:22px;color:#14213D}header b{font-weight:600}header span{color:#0E4C92}main{max-width:640px;margin:24px auto 40px;padding:0 16px}.card{background:#fff;border:1px solid #E2DED5;border-radius:12px;padding:22px}.kind{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:2px 8px;border:1.5px solid #0E4C92;background:#0E4C92;color:#fff}.kind.s{background:#fff;border-color:#14213D;color:#14213D}h1{font-size:26px;line-height:1.2;margin:12px 0 4px}.meta{color:#5A6478}.pay{font-size:20px;font-weight:600;margin:12px 0 0}.tag{display:inline-block;font-size:13px;background:#E3EEFA;color:#0E4C92;border-radius:6px;padding:1px 8px;margin-top:8px}p.d{white-space:pre-line;margin:16px 0}.facts{color:#5A6478;font-size:14px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 20px;border-radius:12px;font-weight:600;text-decoration:none;margin:18px 10px 0 0}.wa{background:#1F7A4D;color:#fff}.all{border:1px solid #8A8F9C;color:#14213D;background:#fff}.trust{margin-top:22px;font-size:14px;color:#14213D}@media(max-width:600px){.btn{width:100%;margin-right:0}}`;
-const mark = `<svg width="37" height="28" viewBox="4 11 56 42" aria-hidden="true"><path d="M8 31a16 16 0 0 1 32 0z" fill="#0E4C92"/><path d="M24 33a16 16 0 0 0 32 0z" fill="#F2B33D"/></svg>`;
-
-function detailPage({ title, description, url, index, body, jsonld, status = 200, contactHref, businessLink }) {
-  if (contactHref) body = body.replace(/href="https:\/\/wa\.me\/[^"]*"/, `href="${esc(contactHref)}"`);
-  if (businessLink) {
-    const end = body.lastIndexOf("</div>");
-    if (end >= 0) body = body.slice(0, end) + businessLink + body.slice(end);
-  }
-  const image = `${siteUrl}/assets/og.png`;
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}">${index ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${esc(url)}"><meta property="og:type" content="website"><meta property="og:site_name" content="Serve Kuwait"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image"><link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg"><link rel="preload" href="/fonts/readex-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><style>${adStyle}</style>${jsonld ? `<script type="application/ld+json">${jsonld}</script>` : ""}</head><body><header><a href="/">${mark}<span><b style="color:#14213D">serve</b> kuwait</span></a></header><main>${body}<p class="trust">Serve Kuwait is free for workers. Never pay anyone to get a job.</p></main></body></html>`;
-  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store, must-revalidate", "x-content-type-options": "nosniff", vary: "Cookie" } });
-}
-
 function gonePage() {
   return detailPage({
     title: "Ad not available · Serve Kuwait",
@@ -187,16 +169,14 @@ async function handleSampleAdPage(req, res, id) {
   const employer = await employers.resolveSession(req);
   const canContact = Boolean(employer?.business);
   const isWorker = ad.kind === "seeking";
-  const phone = !isWorker || canContact ? `<p class="facts">Sample number: ${esc(ad.whatsapp)}</p>` : "";
-  const action = isWorker && !canContact
-    ? `<a class="btn all" href="/?contact=${encodeURIComponent(ad.id)}&lang=en">Log in to contact</a>`
-    : `<span class="btn all" aria-disabled="true">Sample only</span>`;
-  const body = `<div class="card"><span class="kind">Sample</span><span class="kind${isWorker ? " s" : ""}">${isWorker ? "Looking for work" : "Hiring"}</span><h1 dir="auto">${esc(ad.job_title)}</h1><div class="meta">${esc(ad.area)} · ${esc(categoriesLabel[ad.category] || ad.category)}</div>${ad.salary ? `<div class="pay">KD ${ad.salary} / month</div>` : ""}${!isWorker && ad.benefits.length ? `<span class="tag">${esc(ad.benefits.map(item => benefitLabel[item]).join(", "))}</span>` : ""}${isWorker && ad.can_transfer ? `<span class="tag">${esc(transferLabel[ad.can_transfer])}</span>` : ""}<p class="d" dir="auto">${esc(ad.description)}</p><div class="facts"><span dir="auto">${esc(ad.poster_name)}</span>${isWorker && ad.age ? ` · Age ${ad.age}` : ""} · ${esc(ad.area)}</div>${phone}<p>${action}</p><a class="btn all" href="/">See all listings</a></div>`;
+  const language = pageLanguage(req);
+  const body = adCard(ad, { language, canContact: !isWorker || canContact, sample: true });
   const page = detailPage({
     title: `${ad.job_title} · Sample listing · Serve Kuwait`,
     description: `Sample listing only. ${ad.description}`,
     url: `${siteUrl}/a/${encodeURIComponent(ad.id)}`,
     index: false,
+    language,
     body
   });
   res.writeHead(page.status, Object.fromEntries(page.headers));
@@ -229,7 +209,9 @@ async function handleAdPage(req, res, id) {
     await employers.recordView(ad.id, req.headers["user-agent"]);
     business = await employers.renderAdBusinessLink(ad.business_id);
   }
-  const pageText = EMPLOYER_STRINGS[ad.lang] || EMPLOYER_STRINGS.en;
+  const language = pageLanguage(req, ad.lang);
+  const pageText = EMPLOYER_STRINGS[language] || EMPLOYER_STRINGS.en;
+  const strings = STRINGS[language] || STRINGS.en;
   const url = `${siteUrl}/a/${ad.id}`;
   const benefits = (ad.benefits || []).map(item => benefitLabel[item] || item).join(", ");
   const benefitsText = benefits ? ` + ${benefits}` : "";
@@ -239,17 +221,11 @@ async function handleAdPage(req, res, id) {
     : `${ad.job_title} looking for work in ${ad.area} · Serve Kuwait`;
   const description = (hiring ? `${ad.poster_name} is hiring. ` : `${ad.poster_name}${ad.age ? `, ${ad.age}` : ""}. `) +
     (pay ? `${pay}. ` : "") + ad.description.slice(0, 140);
-  const message = hiring
-    ? `Hi, I saw your job ad on Serve Kuwait: "${ad.job_title}". I'm interested.`
-    : `Hi ${ad.poster_name}, I saw your ad on Serve Kuwait. We have a ${ad.job_title} job.`;
+  const jobLabel = strings.jobs[ad.job_title] || ad.job_title;
+  const message = (hiring ? strings.waMsgHiring : strings.waMsgSeeking)
+    .replace("{title}", jobLabel).replace("{name}", ad.poster_name).replace("{cat}", jobLabel);
   const canContact = hiring || canContactWorkers;
-  const contactFacts = canContact && ad.whatsapp
-    ? ` · <span dir="ltr">${esc(formatInternationalPhone(ad.whatsapp))}</span>`
-    : "";
-  const contactAction = canContact
-    ? `<a class="btn wa" href="https://wa.me/${esc(ad.whatsapp)}?text=${encodeURIComponent(message)}" rel="nofollow">${hiring ? "Message employer on WhatsApp" : "Message on WhatsApp"}</a>`
-    : `<a class="btn all" href="/?contact=${encodeURIComponent(ad.id)}&lang=${encodeURIComponent(ad.lang)}">Log in to contact</a>`;
-  const body = `<div class="card"><span class="kind${hiring ? "" : " s"}">${hiring ? "Hiring" : "Looking for work"}</span><h1 dir="auto">${esc(ad.job_title)}</h1><div class="meta">${esc(ad.area)} · ${esc(categoriesLabel[ad.category] || ad.category)}</div>${pay ? `<div class="pay">${esc(pay)}</div>` : ""}${!hiring && ad.can_transfer ? `<span class="tag">${esc(transferLabel[ad.can_transfer] || "")}</span>` : ""}<p class="d" dir="auto">${esc(ad.description)}</p><div class="facts"><span dir="auto">${esc(ad.poster_name)}</span>${ad.age ? ` · Age ${esc(ad.age)}` : ""}${ad.residency_title ? ` · Residency title: ${esc(ad.residency_title)}` : ""}${contactFacts}</div>${contactAction}<a class="btn all" href="/#ad-${esc(ad.id)}">See all on Serve Kuwait</a></div>`;
+  const body = adCard(ad, { language, canContact });
   let structuredData;
   if (hiring) {
     const job = {
@@ -267,7 +243,7 @@ async function handleAdPage(req, res, id) {
   }
   const canonical = canonicalHosts.has(new URL(req.url, `http://${req.headers.host}`).hostname.toLowerCase());
   const businessLink = business
-    ? `<a class="btn all" href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(ad.lang)}">${esc(pageText.openBusiness)}</a>`
+    ? `<a href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(language)}">${esc(pageText.openBusiness)}</a>`
     : undefined;
   const contactHref = hiring && business
     ? `/contact/${ad.id}?text=${encodeURIComponent(message)}`
@@ -276,7 +252,7 @@ async function handleAdPage(req, res, id) {
     : undefined;
   const page = detailPage({
     title, description, url, index: hiring && canonical, body, jsonld: structuredData,
-    contactHref, businessLink
+    contactHref, businessLink, language
   });
   res.writeHead(page.status, Object.fromEntries(page.headers)); res.end(await page.text());
 }

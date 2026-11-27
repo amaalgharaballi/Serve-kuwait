@@ -1,4 +1,5 @@
-import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=shared-accounts-2";
+import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=calm-design-1";
+import { adActions, showInlineError } from "./presentation.js?v=calm-design-1";
 import {
   DEFAULT_PHONE_COUNTRY,
   countryByDialCode,
@@ -9,7 +10,7 @@ import {
   splitInternationalPhone
 } from "./phone.js?v=worker-contact-samples-2";
 
-export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, areaOptions, areaLabel, jobLabel, onPostJob, onReady, onClose, onLogout, onEditAd, onAccountReady, onAccountChange, onWorkerAds }) {
+export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, getLanguage, areaOptions, areaLabel, jobLabel, onPostJob, onReady, onClose, onLogout, onEditAd, onAccountReady, onAccountChange, onWorkerAds, onShowBusiness, onBrowse }) {
   const model = {
     authenticated: false,
     business: null,
@@ -45,18 +46,22 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
     if (!target) return;
     target.setAttribute("aria-invalid", "true");
     (target.closest("label") || target).classList.add("field-invalid");
+    if (model.notice) {
+      showInlineError(target, model.notice);
+      const summary = form.querySelector(".err");
+      if (summary) summary.textContent = "";
+    }
     target.focus?.({ preventScroll: true });
     target.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }
 
   function renderLogin() {
     if (!model.loginAvailable) {
-      root.innerHTML = `<div class="ok employer-panel"><h1>${esc(text("loginTitle"))}</h1><p>${esc(text("comingSoon"))}</p></div>`;
+      root.innerHTML = `<div class="employer-panel"><p>${esc(text("comingSoon"))}</p></div>`;
       return;
     }
     const parsedPhone = splitInternationalPhone(model.phone);
     root.innerHTML = `<form data-employer-form="phone" class="employer-panel" novalidate>
-      <h1>${esc(text("loginTitle"))}</h1>
       <p class="sub">${esc(text("loginIntro"))}</p>
       ${model.devFixedOtp ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : ""}
       <label>${esc(text("phone"))}<div class="phone-control" data-phone-control dir="ltr">
@@ -74,7 +79,6 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
 
   function renderCode() {
     root.innerHTML = `<form data-employer-form="code" class="employer-panel" novalidate>
-      <h1>${esc(text("loginTitle"))}</h1>
       <p class="sub">${esc(text("codeSent"))}</p>
       ${model.devFixedOtp ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : ""}
       <label>${esc(text("code"))}<input name="code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6" required></label>
@@ -90,7 +94,6 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       `<option value="${esc(area)}"${business.area === area ? " selected" : ""}>${esc(areaLabel(area))}</option>`
     ).join("");
     root.innerHTML = `<form data-employer-form="profile" class="employer-panel" novalidate>
-      <h1>${esc(text("profileTitle"))}</h1>
       <p class="sub">${esc(text("profileIntro"))}</p>
       <label>${esc(text("businessName"))}<input name="name" maxlength="80" value="${esc(business.name || "")}" required></label>
       <label>${esc(text("area"))}<select name="area" required><option value="">${esc(text("area"))}</option>${options}</select></label>
@@ -101,7 +104,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
         <span class="phone-national" dir="ltr">${esc(phone?.nationalNumber || formatInternationalPhone(model.phone))}</span>
       </div></label>
       <p class="err" id="employerFormError" role="alert">${esc(model.notice)}</p>
-      <div class="acts"><button class="primary" type="submit">${esc(business.id ? text("save") : text("saveProfile"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
+      <div class="acts"><button class="primary" type="submit">${esc(business.id ? text("save") : text("saveProfile"))}</button><button type="button" class="text-button" data-employer-action="back">${esc(text("back"))}</button></div>
     </form>`;
   }
 
@@ -113,32 +116,49 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
 
   function renderDashboard() {
     const business = model.business;
-    const jobs = model.jobs.map(job => `<li class="employer-job">
-      <h3><a href="/a/${encodeURIComponent(job.id)}">${esc(jobLabel(job.job_title))}</a></h3>
-      <p>${esc(areaLabel(job.area))} · ${esc(jobState(job))}</p>
-      <div class="employer-stats"><span>${esc(text("views"))}: ${Number(job.views) || 0}</span><span>${esc(text("contactTaps"))}: ${Number(job.contact_taps) || 0}</span></div>
-      <div class="employer-actions">
-        <button type="button" data-employer-action="edit" data-ad-id="${esc(job.id)}">${esc(text("editAd"))}</button>
-        ${job.hidden ? "" : `<button type="button" data-employer-action="renew" data-ad-id="${esc(job.id)}">${esc(text("renew"))}</button>`}
-        <button type="button" class="remove" data-employer-action="remove" data-ad-id="${esc(job.id)}">${esc(text("remove"))}</button>
+    if (!business) { screenRoot.innerHTML = ""; return; }
+    const jobs = model.jobs.map(job => `<li class="management-row">
+      <div class="row-main">
+        <h3><a href="/a/${encodeURIComponent(job.id)}?lang=${encodeURIComponent(getLanguage())}">${esc(jobLabel(job.job_title))}</a></h3>
+        <p><span class="ad-status ${job.hidden || new Date(job.expires_at).getTime() <= Date.now() ? "inactive" : ""}">${esc(jobState(job))}</span><span aria-hidden="true"> · </span>${esc(areaLabel(job.area))}</p>
+        <p class="inline-stats">${esc(text("viewsShort", { n: Number(job.views) || 0 }))}<span aria-hidden="true"> · </span>${esc(text("tapsShort", { n: Number(job.contact_taps) || 0 }))}</p>
       </div>
+      <div class="row-tools">${adActions({
+        id: job.id, label: text("actionsFor", { title: jobLabel(job.job_title) }), attribute: "data-employer-action",
+        actions: [
+          { value: "edit", label: text("editAd") },
+          ...(!job.hidden ? [{ value: "renew", label: text("renew") }] : []),
+          { value: "remove", label: text("remove") }
+        ]
+      })}</div>
     </li>`).join("");
-    root.innerHTML = `<div class="ok employer-panel">
-      <h1>${esc(text("dashboardTitle"))}</h1>
-      <h2>${esc(business.name)}</h2>
-      <p>${esc(areaLabel(business.area))} · <span dir="ltr">${esc(formatInternationalPhone(business.whatsapp))}</span></p>
-      <p>${esc(business.about)}</p>
-      ${business.instagram ? `<p><a href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/" rel="nofollow">@${esc(business.instagram)}</a></p>` : ""}
-      <div class="employer-actions">
-        <button type="button" class="primary" data-employer-action="post">${esc(text("postJob"))}</button>
-        <a class="btn" href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(getLanguage())}">${esc(text("businessPage"))}</a>
-        <button type="button" data-employer-action="edit">${esc(text("editProfile"))}</button>
-        <button type="button" data-employer-action="worker-ads">${esc(text("workerAds"))}</button>
-        <button type="button" data-employer-action="logout">${esc(text("logout"))}</button>
+    screenRoot.innerHTML = `<div class="account-layout">
+      <button type="button" class="text-button back-link" data-employer-action="browse">${esc(text("backToListings"))}</button>
+      <div class="screen-heading">
+        <h1 tabindex="-1">${esc(text("dashboardTitle"))}</h1>
+        <button type="button" class="primary" data-employer-action="post">${esc(text("postOpening"))}</button>
       </div>
-      <h2>${esc(text("jobs"))}</h2>
-      ${jobs.length ? `<ul class="ads">${jobs}</ul>` : `<p>${esc(text("noJobs"))}</p>`}
+      <section class="account-card business-summary" aria-label="${esc(text("profileTitle"))}">
+        <div class="account-heading">
+          <div><h2 dir="auto">${esc(business.name)}</h2><p>${esc(areaLabel(business.area))}</p></div>
+          <button type="button" class="text-button" data-employer-action="edit">${esc(text("editShort"))}</button>
+        </div>
+        <p dir="auto">${esc(business.about)}</p>
+        <p class="account-contact" dir="ltr">${esc(formatInternationalPhone(business.whatsapp))}</p>
+        <div class="profile-links">
+          <a href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(getLanguage())}">${esc(text("businessPage"))}</a>
+          ${business.instagram ? `<a href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/" rel="nofollow">@${esc(business.instagram)}</a>` : ""}
+        </div>
+      </section>
+      <section class="account-jobs" aria-labelledby="businessJobsTitle">
+        <h2 id="businessJobsTitle">${esc(text("jobs"))}</h2>
+        <ul class="management-list">${jobs || `<li class="empty"><h3>${esc(text("noJobsTitle"))}</h3><p>${esc(text("noJobs"))}</p></li>`}</ul>
+      </section>
       <p class="err" role="status">${esc(model.notice)}</p>
+      <div class="account-footer">
+        <button type="button" class="text-button" data-employer-action="worker-ads">${esc(text("workerAds"))}</button>
+        <button type="button" class="text-button quiet" data-employer-action="logout">${esc(text("logout"))}</button>
+      </div>
     </div>`;
   }
 
@@ -192,10 +212,14 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
     const currentSequence = ++flowSequence;
     model.notice = "";
     model.invalidField = "";
-    if (!dialog.open) dialog.showModal();
     try {
       await refresh();
-      if (currentSequence !== flowSequence || !dialog.open) return;
+      if (currentSequence !== flowSequence) return;
+      if (intent === "manage" && model.business) {
+        if (dialog.open) dialog.close();
+        onShowBusiness?.();
+        return;
+      }
       if (intent === "account" && model.authenticated) {
         dialog.close();
         await onAccountReady?.(model.business);
@@ -204,7 +228,9 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       if (intent !== "manage" && model.business) {
         dialog.close();
         await onReady?.(intent);
+        return;
       }
+      if (!dialog.open) dialog.showModal();
     } catch {
       model.authenticated = false;
       model.business = null;
@@ -212,6 +238,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       model.view = "login";
       model.notice = text("genericError");
       render();
+      if (!dialog.open) dialog.showModal();
     }
   }
 
@@ -250,12 +277,15 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
     }
     model.view = "dashboard";
     render();
+    dialog.close();
+    onShowBusiness?.();
   }
 
   async function submit(event) {
     event.preventDefault();
     const form = event.target;
     const values = Object.fromEntries(new FormData(form));
+    const previousView = model.view;
     const submitButton = form.querySelector('[type="submit"]');
     if (submitButton) submitButton.disabled = true;
     model.notice = "";
@@ -336,6 +366,8 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
         } else {
           model.view = "dashboard";
           model.notice = text("profileSaved");
+          dialog.close();
+          onShowBusiness?.();
         }
       }
     } catch (error) {
@@ -367,6 +399,13 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       else model.notice = text("genericError");
     } finally {
       render();
+      if (model.view === previousView) {
+        const currentForm = root.querySelector("form");
+        for (const [name, value] of Object.entries(values)) {
+          const control = currentForm?.elements.namedItem(name);
+          if (control?.nodeType) control.value = value;
+        }
+      }
     }
   }
 
@@ -385,11 +424,17 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
         model.notice = "";
         model.invalidField = "";
         render();
+        dialog.close();
+        onShowBusiness?.();
       } else close();
       return;
     }
     if (action === "close") {
       close();
+      return;
+    }
+    if (action === "browse") {
+      onBrowse?.();
       return;
     }
     if (action === "worker-ads") {
@@ -402,6 +447,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
       model.notice = "";
       model.invalidField = "";
       render();
+      if (!dialog.open) dialog.showModal();
       return;
     }
     if (action === "post") {
@@ -452,6 +498,7 @@ export function createEmployerUi({ root, dialog, dialogTitle, api, getLanguage, 
 
   root.addEventListener("submit", submit);
   root.addEventListener("click", click);
+  screenRoot.addEventListener("click", click);
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
     close();

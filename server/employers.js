@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { AREAS } from "../public/config.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { STRINGS } from "../public/i18n.js";
+import { languageNavigation, siteHeader } from "./ad-presentation.js";
 import { normalizeInternationalPhone } from "../public/phone.js";
 
 const COOKIE = "sk_employer_session";
@@ -604,25 +605,23 @@ export function createEmployerService(pool) {
     );
     const canonical = `${siteUrl}/b/${encodeURIComponent(business.slug)}`;
     const cards = jobs.rows.map(job => {
-      const detailUrl = `${siteUrl}/a/${job.id}`;
+      const detailUrl = `/a/${job.id}?lang=${lang}`;
       const jobTitle = STRINGS[lang]?.jobs?.[job.job_title] || job.job_title;
       const jobArea = STRINGS[lang]?.areas?.[job.area] || job.area;
       const salary = job.salary ? STRINGS[lang]?.payMonth?.replace("{n}", job.salary) || `KD ${job.salary} / month` : "";
       const message = (STRINGS[lang]?.waMsgHiring || STRINGS.en.waMsgHiring)
         .replace("{title}", jobTitle);
       const contactUrl = `/contact/${job.id}?text=${encodeURIComponent(message)}`;
-      return `<li class="job"><h2><a href="/a/${escapeHtml(job.id)}">${escapeHtml(jobTitle)}</a></h2><p>${escapeHtml(jobArea)}${salary ? ` · ${escapeHtml(salary)}` : ""}</p><p>${escapeHtml(job.description)}</p><p><a class="btn wa" href="${escapeHtml(contactUrl)}">${escapeHtml(text("contactBusiness"))}</a> <a href="${escapeHtml(detailUrl)}">${escapeHtml(text("openBusiness"))}</a></p></li>`;
+      const chips = [salary ? `<span class="listing-chip salary">${escapeHtml(salary)}</span>` : "", ...(job.benefits || []).map(benefit => `<span class="listing-chip">${escapeHtml(STRINGS[lang]?.benefits?.[benefit] || benefit)}</span>`)].join("");
+      return `<li class="business-job"><h3><a href="${escapeHtml(detailUrl)}">${escapeHtml(jobTitle)}</a></h3><p class="muted">${escapeHtml(jobArea)}</p>${chips ? `<div class="listing-chips">${chips}</div>` : ""}<p class="job-excerpt" dir="auto">${escapeHtml(job.description)}</p><div class="acts"><a class="text-button" href="${escapeHtml(detailUrl)}">${escapeHtml(STRINGS[lang].viewAd)}</a><a class="text-button" href="${escapeHtml(contactUrl)}">${escapeHtml(text("contactBusiness"))}</a></div></li>`;
     }).join("");
     const instagram = business.instagram
       ? `<p><a rel="nofollow me" href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/">@${escapeHtml(business.instagram)}</a></p>`
       : "";
     const direction = lang === "ar" || lang === "ur" ? "rtl" : "ltr";
     const title = `${business.name} · Serve Kuwait`;
-    const languageLinks = [["en", "English"], ["ar", "العربية"], ["ur", "اردو"], ["tl", "Filipino"]]
-      .map(([code, label]) => `<a href="/b/${encodeURIComponent(business.slug)}?lang=${code}" lang="${code}">${label}</a>`)
-      .join(" · ");
-    const body = `<!doctype html><html lang="${lang}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(business.about)}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(business.about)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:type" content="profile"><link rel="stylesheet" href="/styles.css"></head><body><header><div class="wrap"><a class="logo" href="/"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> kuwait</span></a></div></header><main class="wrap business-page"><section class="business-card"><nav class="business-language" aria-label="Language">${languageLinks}</nav><h1>${escapeHtml(business.name)}</h1><p>${escapeHtml(STRINGS[lang]?.areas?.[business.area] || business.area)}</p><h2>${escapeHtml(text("businessAbout"))}</h2><p>${escapeHtml(business.about)}</p>${instagram}<h2>${escapeHtml(text("publicJobs"))}</h2><ul class="ads">${cards || `<li class="empty">${escapeHtml(text("noPublicJobs"))}</li>`}</ul></section></main><footer><div class="wrap"><p class="trust">${escapeHtml(STRINGS[lang]?.footer || STRINGS.en.footer)}</p></div></footer></body></html>`;
-    return sendHtml(res, 200, body.replace('href="/styles.css"', 'href="/styles.css?v=employer-dev-otp-1"'));
+    const body = `<!doctype html><html lang="${lang}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(business.about)}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(business.about)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:type" content="profile"><link rel="stylesheet" href="/styles.css?v=calm-design-1"></head><body>${siteHeader(lang)}<main class="wrap business-page">${languageNavigation(`/b/${encodeURIComponent(business.slug)}`, lang)}<section class="public-business-summary"><h1 dir="auto">${escapeHtml(business.name)}</h1><p class="muted">${escapeHtml(STRINGS[lang]?.areas?.[business.area] || business.area)}</p><p class="business-about" dir="auto">${escapeHtml(business.about)}</p>${instagram}</section><section class="public-business-jobs" aria-labelledby="publicJobsTitle"><h2 id="publicJobsTitle">${escapeHtml(text("publicJobs"))}</h2><ul class="public-jobs">${cards || `<li class="empty">${escapeHtml(text("noPublicJobs"))}</li>`}</ul></section></main><footer><div class="wrap"><p class="trust">${escapeHtml(STRINGS[lang]?.footer || STRINGS.en.footer)}</p></div></footer></body></html>`;
+    return sendHtml(res, 200, body);
   }
 
   async function renderAdBusinessLink(businessId) {

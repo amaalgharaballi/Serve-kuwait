@@ -20,7 +20,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="styles.css?v=shared-accounts-2">
+<link rel="stylesheet" href="styles.css?v=calm-design-1">
 </head>
 <body>
 <header><div class="wrap">
@@ -64,28 +64,39 @@
   <section id="post" hidden>
     <form id="form" novalidate>
       <h1 id="fTitle"></h1>
-      <p class="sub" data-i18n="formIntro"></p>
       <div id="hiringBusinessSummary" class="keep h-only" hidden></div>
+      <section class="form-section" aria-labelledby="workSectionTitle">
+      <h2 id="workSectionTitle" data-i18n="sectionWork"></h2>
       <label><span data-i18n="fCategory"></span><select name="category" required></select></label>
       <label id="jobSelRow"><span data-i18n="fJob"></span><select name="job_title" required disabled></select></label>
       <label id="jobOtherRow" hidden><span data-i18n="fJobOther"></span><input name="job_other" maxlength="40" autocomplete="off"></label>
+      <label id="areaField"><span id="lArea"></span><select name="area" required></select></label>
+      </section>
+      <section class="form-section" aria-labelledby="detailsSectionTitle">
+      <h2 id="detailsSectionTitle" data-i18n="sectionDetails"></h2>
       <label class="h-only"><span><span data-i18n="fSalaryH"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_h" type="number" inputmode="numeric" min="0" max="5000"></label>
       <fieldset class="h-only ticks"><legend data-i18n="fProvided"></legend><div id="benefitBoxes"></div></fieldset>
+      <label class="s-only"><span><span data-i18n="fSalaryS"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_s" type="number" inputmode="numeric" min="0" max="5000"></label>
+      <label><span><span id="lDetails"></span> <small id="hDetails"></small></span><textarea name="description" maxlength="800" required></textarea></label>
+      </section>
+      <section class="form-section s-only" aria-labelledby="youSectionTitle">
+      <h2 id="youSectionTitle" data-i18n="sectionYou"></h2>
       <fieldset class="s-only radios"><legend data-i18n="fTransfer"></legend><div id="transferRadios"></div></fieldset>
       <label class="s-only"><span><span data-i18n="fResidency"></span> <small data-i18n="fResidencyHint"></small></span><input name="residency_title" maxlength="60" autocomplete="off"></label>
-      <label class="s-only"><span><span data-i18n="fSalaryS"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_s" type="number" inputmode="numeric" min="0" max="5000"></label>
-      <label id="areaField"><span id="lArea"></span><select name="area" required></select></label>
-      <label><span><span id="lDetails"></span> <small id="hDetails"></small></span><textarea name="description" maxlength="800" required></textarea></label>
       <label id="posterField"><span id="lName"></span><input name="poster_name" maxlength="60" required></label>
       <label class="s-only"><span data-i18n="fAge"></span><input name="age" type="number" inputmode="numeric" min="18" max="75"></label>
       <div id="accountPhoneSummary" class="account-phone-summary s-only" hidden></div>
+      </section>
+      <section class="form-section" aria-labelledby="confirmSectionTitle">
+      <h2 id="confirmSectionTitle" data-i18n="sectionConfirm"></h2>
       <div id="checksHiring" class="h-only">
         <label class="check"><input type="checkbox" name="isBusiness"><span data-i18n="cBusiness"></span></label>
-        <label class="check" style="margin-top:10px"><input type="checkbox" name="noFees"><span data-i18n="cNoFees"></span></label>
+        <label class="check"><input type="checkbox" name="noFees"><span data-i18n="cNoFees"></span></label>
       </div>
       <div id="checksSeeking" class="s-only">
         <label class="check"><input type="checkbox" name="inKuwait"><span data-i18n="cInKuwait"></span></label>
       </div>
+      </section>
       <div id="workerInlineAuth" class="worker-inline-auth" hidden>
         <p data-i18n="workerSignInIntro"></p>
         <p id="workerTestHint" class="test-hint" hidden></p>
@@ -93,30 +104,42 @@
           <select name="worker_phone_country" data-phone-country></select>
           <input id="workerLoginPhone" name="worker_phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr">
         </div></label>
-        <div class="acts"><button type="button" class="primary" id="workerSendCode" data-i18n="sendCode"></button></div>
         <div id="workerCodeStep" hidden>
           <label><span data-i18n="verificationCode"></span><input id="workerLoginCode" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6"></label>
-          <div class="acts"><button type="button" class="primary" id="workerVerifyPublish" data-i18n="verifyAndPublish"></button><button type="button" id="workerChangeNumber" data-i18n="changeNumber"></button></div>
+          <div class="acts"><button type="button" class="text-button" id="workerChangeNumber" data-i18n="changeNumber"></button></div>
         </div>
         <p id="workerAuthError" class="err" role="alert"></p>
       </div>
       <p class="err" id="err" role="alert"></p>
-      <div class="acts"><button class="primary" type="submit" id="submitBtn" data-i18n="publish"></button><button type="button" id="cancel" data-i18n="cancel"></button></div>
+      <div class="acts form-actions">
+        <button class="primary" type="submit" id="submitBtn" data-i18n="publish"></button>
+        <button type="button" class="primary" id="workerSendCode" data-i18n="sendCode" hidden></button>
+        <button type="button" class="primary" id="workerVerifyPublish" data-i18n="verifyAndPublish" hidden></button>
+        <button type="button" class="text-button" id="cancel" data-i18n="cancel"></button>
+      </div>
     </form>
     <div class="ok" id="done" hidden>
-      <h2 data-i18n="doneTitle"></h2>
-      <p style="margin:0 0 14px" id="doneText"></p>
-      <div class="acts"><button class="primary" id="viewAd" data-i18n="viewAd"></button><button id="manageAds"></button><button id="back" data-i18n="backToList"></button></div>
+      <div class="confirmation-mark" aria-hidden="true">✓</div>
+      <h1 data-i18n="doneTitle"></h1>
+      <p id="doneText"></p>
+      <div class="acts"><button class="primary" id="viewAd" data-i18n="viewAd"></button><button id="manageAds"></button></div>
+      <button class="text-button" id="back" data-i18n="backToList"></button>
     </div>
   </section>
 
-  <section id="myAds" hidden>
-    <h1 data-i18n="myAdsTitle"></h1>
-    <p class="sub" data-i18n="myAdsIntro"></p>
+  <section id="myAds" class="account-screen" hidden>
+    <div class="account-layout">
+    <button type="button" class="text-button back-link" id="backFromMyAds" data-i18n="backToList"></button>
+    <div class="screen-heading">
+      <div><h1 tabindex="-1" data-i18n="myAdsTitle"></h1><p id="myAdsPhone" class="account-contact" dir="ltr"></p></div>
+      <button type="button" class="primary" id="postFromMyAds" data-i18n="postSeeking"></button>
+    </div>
     <p class="err" id="myAdsError" role="status"></p>
-    <ul class="ads" id="myAdsList"></ul>
-    <div class="acts"><button type="button" class="primary" id="postFromMyAds" data-i18n="postSeeking"></button><button type="button" id="backFromMyAds" data-i18n="backToList"></button><button type="button" id="workerLogout"></button></div>
+    <ul class="management-list" id="myAdsList"></ul>
+    <div class="account-footer"><button type="button" class="text-button quiet" id="workerLogout"></button></div>
+    </div>
   </section>
+  <section id="myBusiness" class="account-screen" aria-label="My business" hidden><div id="businessContent"></div></section>
 </main>
 
 <dialog id="employerDialog" class="employer-dialog" aria-labelledby="employerDialogTitle">
@@ -132,6 +155,6 @@
   <details><summary data-i18n="rulesTitle">Rules and privacy</summary><ul id="rules"></ul></details>
 </div></footer>
 
-<script type="module" src="app.js?v=shared-accounts-2"></script>
+<script type="module" src="app.js?v=calm-design-1"></script>
 </body>
 </html>

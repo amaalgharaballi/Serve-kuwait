@@ -2,6 +2,8 @@
 // Translations should be checked by a native speaker before launch.
 
 const en = {
+  sectionWork: "The work", sectionDetails: "Details & pay", sectionYou: "About you", sectionConfirm: "Before you post",
+  noMyAdsTitle: "No ads yet", noMyAds: "Post your first ad to let businesses know you're looking for work.",
   loading: "Loading…",
   fJobOther: "Which job?", fJobOtherPh: "e.g. Pet groomer",
   eScope: "Drivers, delivery, household and construction jobs can't be posted on Serve Kuwait.",
@@ -39,7 +41,6 @@ const en = {
   myAccount: "My account",
   myAdsTitle: "My ads",
   myAdsIntro: "Edit, renew or remove your job-seeking ads.",
-  noMyAds: "You haven't posted any ads yet.",
   editAd: "Edit",
   saveChanges: "Save changes",
   adUpdated: "Your ad has been updated",
@@ -151,6 +152,8 @@ const en = {
 };
 
 const ar = {
+  sectionWork: "العمل", sectionDetails: "التفاصيل والراتب", sectionYou: "نبذة عنك", sectionConfirm: "قبل النشر",
+  noMyAdsTitle: "لا توجد إعلانات بعد",
   loading: "جارٍ التحميل…",
   fJobOther: "ما الوظيفة؟", fJobOtherPh: "مثال: تجميل الحيوانات الأليفة",
   eScope: "لا يمكن نشر وظائف السائقين والتوصيل والعمالة المنزلية والبناء في سيرف الكويت.",
@@ -183,7 +186,7 @@ const ar = {
   verifyAndPublish: "تحقق وانشر", changeNumber: "تغيير الرقم",
   accountContact: "رقم واتساب الموثّق:", signIn: "تسجيل الدخول", myAccount: "حسابي",
   myAdsTitle: "إعلاناتي", myAdsIntro: "عدّل أو جدّد أو احذف إعلانات البحث عن عمل.",
-  noMyAds: "لم تنشر أي إعلانات بعد.", editAd: "تعديل", saveChanges: "حفظ التغييرات",
+  noMyAds: "انشر إعلانك الأول ليعرف أصحاب العمل أنك تبحث عن عمل.", editAd: "تعديل", saveChanges: "حفظ التغييرات",
   adUpdated: "تم تحديث إعلانك", manageAds: "إدارة إعلاناتي",
   eDuplicate: "سبق نشر إعلان مشابه بهذا الرقم اليوم.",
   remove: "حذف", removeConfirm: "هل تريد حذف هذا الإعلان؟",
@@ -289,6 +292,8 @@ const ar = {
 };
 
 const ur = {
+  sectionWork: "کام", sectionDetails: "تفصیلات اور تنخواہ", sectionYou: "آپ کے بارے میں", sectionConfirm: "پوسٹ کرنے سے پہلے",
+  noMyAdsTitle: "ابھی کوئی اشتہار نہیں",
   loading: "لوڈ ہو رہا ہے…",
   fJobOther: "کون سا کام؟", fJobOtherPh: "مثلاً: پیٹ گرومر",
   eScope: "ڈرائیور، ڈیلیوری، گھریلو کام اور تعمیرات کی نوکریاں Serve Kuwait پر پوسٹ نہیں کی جا سکتیں۔",
@@ -321,7 +326,7 @@ const ur = {
   verifyAndPublish: "تصدیق اور شائع کریں", changeNumber: "نمبر بدلیں",
   accountContact: "آپ کا تصدیق شدہ واٹس ایپ نمبر:", signIn: "سائن اِن", myAccount: "میرا اکاؤنٹ",
   myAdsTitle: "میرے اشتہارات", myAdsIntro: "کام کی تلاش کے اشتہارات میں ترمیم، تجدید یا حذف کریں۔",
-  noMyAds: "آپ نے ابھی کوئی اشتہار پوسٹ نہیں کیا۔", editAd: "ترمیم", saveChanges: "تبدیلیاں محفوظ کریں",
+  noMyAds: "اپنا پہلا اشتہار پوسٹ کریں تاکہ کاروبار جان سکیں کہ آپ کام تلاش کر رہے ہیں۔", editAd: "ترمیم", saveChanges: "تبدیلیاں محفوظ کریں",
   adUpdated: "آپ کا اشتہار اپ ڈیٹ ہو گیا", manageAds: "میرے اشتہارات سنبھالیں",
   eDuplicate: "آج اس نمبر سے ملتا جلتا اشتہار پہلے ہی پوسٹ کیا گیا ہے۔",
   remove: "حذف کریں", removeConfirm: "کیا یہ اشتہار حذف کرنا ہے؟",
@@ -430,6 +435,8 @@ const ur = {
 };
 
 const tl = {
+  sectionWork: "Ang trabaho", sectionDetails: "Detalye at sahod", sectionYou: "Tungkol sa iyo", sectionConfirm: "Bago mag-post",
+  noMyAdsTitle: "Wala pang ad",
   loading: "Naglo-load…",
   fJobOther: "Anong trabaho?", fJobOtherPh: "hal. Pet groomer",
   eScope: "Hindi puwedeng i-post sa Serve Kuwait ang trabahong driver, delivery, sa bahay o construction.",
@@ -462,7 +469,7 @@ const tl = {
   verifyAndPublish: "I-verify at i-publish", changeNumber: "Palitan ang numero",
   accountContact: "Na-verify mong WhatsApp number:", signIn: "Mag-sign in", myAccount: "Account ko",
   myAdsTitle: "Mga ad ko", myAdsIntro: "I-edit, i-renew o alisin ang mga ad mo sa paghahanap ng trabaho.",
-  noMyAds: "Wala ka pang naka-post na ad.", editAd: "I-edit", saveChanges: "I-save ang pagbabago",
+  noMyAds: "I-post ang una mong ad para malaman ng mga negosyo na naghahanap ka ng trabaho.", editAd: "I-edit", saveChanges: "I-save ang pagbabago",
   adUpdated: "Na-update na ang ad mo", manageAds: "Pamahalaan ang mga ad ko",
   eDuplicate: "May katulad na ad na mula sa numerong ito ngayong araw.",
   remove: "Alisin", removeConfirm: "Alisin ang ad na ito?",
