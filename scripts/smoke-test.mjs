@@ -11,7 +11,7 @@ import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { PHONE_COUNTRIES, isValidInternationalPhone, normalizeInternationalPhone, normalizePhoneInput } from "../public/phone.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const LOCALE_NAMES = { ar: "Arabic", ur: "Urdu", tl: "Filipino" };
+const LOCALE_NAMES = { en: "English", ar: "Arabic", ur: "Urdu", tl: "Filipino" };
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -187,8 +187,12 @@ async function assertMobilePostingForms(origin) {
     client = await connectToBrowser(debugPort, browser);
     await client.send("Page.enable");
     await client.send("Runtime.enable");
+    await client.send("Network.enable");
+    await client.send("Network.setCacheDisabled", { cacheDisabled: true });
+    await client.send("DOM.enable");
+    await client.send("CSS.enable");
     await client.send("Emulation.setDeviceMetricsOverride", {
-      width: 390, height: 844, deviceScaleFactor: 1, mobile: true
+      width: 375, height: 812, deviceScaleFactor: 1, mobile: true
     });
     await client.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `(() => {
@@ -216,7 +220,7 @@ async function assertMobilePostingForms(origin) {
       })();`
     });
 
-    for (const code of ["ar", "ur"]) {
+    for (const code of ["en", "ar", "ur", "tl"]) {
       await client.send("Page.navigate", { url: `${origin}/?lang=${code}` });
       const readyDeadline = Date.now() + 10_000;
       let ready = false;
@@ -229,6 +233,22 @@ async function assertMobilePostingForms(origin) {
       }
       assert.equal(ready, true, `${LOCALE_NAMES[code]} page should load in Chromium.`);
       await client.evaluate("document.querySelector('#postBtn').click()");
+      await client.evaluate(`Promise.all([400,500,600].flatMap(weight => [
+        document.fonts.load(weight+' 16px "Readex Pro"', 'Serve Kuwait'),
+        ...(${["ar", "ur"].includes(code)} ? [document.fonts.load(weight+' 16px "Readex Pro"', 'سيرف الكويت اردو')] : [])
+      ])).then(() => document.fonts.ready).then(() => true)`);
+      const fontIssues = await client.evaluate(`(() => [...document.body.querySelectorAll("*")]
+        .map(el => ({tag:el.tagName,id:el.id,family:getComputedStyle(el).fontFamily,
+          weight:getComputedStyle(el).fontWeight,synthesis:getComputedStyle(el).fontSynthesis}))
+        .filter(el => !el.family.startsWith('"Readex Pro"') || !["400","500","600"].includes(el.weight) || el.synthesis !== "none"))()`);
+      assert.deepEqual(fontIssues, [], `${code}: every element must inherit the brand stack, shipped weights, and no synthesized fonts.`);
+      const documentNode = await client.send("DOM.getDocument");
+      const wordmark = await client.send("DOM.querySelector", { nodeId: documentNode.root.nodeId, selector: "#wmA" });
+      const actualFonts = await client.send("CSS.getPlatformFontsForNode", { nodeId: wordmark.nodeId });
+      assert.ok(
+        actualFonts.fonts.some(font => font.isCustomFont && /^Readex Pro(?: |$)/.test(font.familyName)),
+        `${code}: Readex Pro must actually render, not just appear in CSS. Rendered fonts: ${JSON.stringify(actualFonts.fonts)}`
+      );
       const metrics = await client.evaluate(`(() => {
         const form = document.querySelector("#form");
         const controls = [...form.querySelectorAll("input, select, textarea, button")]
@@ -249,7 +269,7 @@ async function assertMobilePostingForms(origin) {
       })()`);
 
       assert.equal(metrics.lang, code, `${LOCALE_NAMES[code]} document language should be set.`);
-      assert.equal(metrics.dir, "rtl", `${LOCALE_NAMES[code]} document should remain right-to-left.`);
+      assert.equal(metrics.dir, ["ar", "ur"].includes(code) ? "rtl" : "ltr", `${LOCALE_NAMES[code]} document should use the correct text direction.`);
       assert.equal(metrics.formHidden, false, `${LOCALE_NAMES[code]} posting form should be visible.`);
       assert.ok(metrics.formWidth > 0, `${LOCALE_NAMES[code]} posting form should have a visible layout.`);
       assert.ok(metrics.controls.length >= 8, `${LOCALE_NAMES[code]} form controls should be rendered.`);
@@ -261,7 +281,7 @@ async function assertMobilePostingForms(origin) {
       }
       assert.deepEqual(metrics.writeAttempts, [],
         `${LOCALE_NAMES[code]} layout check must not submit or write to an API.`);
-      console.log(`PASS ${LOCALE_NAMES[code]} posting form fits a 390px RTL phone viewport without API writes.`);
+      console.log(`PASS ${LOCALE_NAMES[code] || code} loads real Readex Pro and fits a 375px phone viewport without API writes.`);
     }
   } catch (error) {
     if (browserOutput) error.message += `\nChromium output:\n${browserOutput}`;

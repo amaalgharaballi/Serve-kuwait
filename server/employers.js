@@ -4,6 +4,7 @@ import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { STRINGS } from "../public/i18n.js";
 import { languageNavigation, siteHeader } from "./ad-presentation.js";
 import { normalizeInternationalPhone } from "../public/phone.js";
+import { brandFontHead } from "../public/font-assets.js";
 
 const COOKIE = "sk_employer_session";
 const SESSION_DAYS = 30;
@@ -103,7 +104,10 @@ function sendJson(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-function sendHtml(res, status, body) {
+function sendHtml(res, status, body, language = "en") {
+  if (!/<html\b/i.test(body)) {
+    body = `<!doctype html><html lang="${language}" dir="${["ar", "ur"].includes(language) ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${brandFontHead(language)}</head><body><main class="wrap"><p>${body}</p></main></body></html>`;
+  }
   res.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "public, max-age=0, must-revalidate",
@@ -588,12 +592,12 @@ export function createEmployerService(pool) {
   }
 
   async function renderBusinessPage(res, slug, url, siteUrl) {
-    let decodedSlug;
-    try { decodedSlug = decodeURIComponent(slug); } catch { return sendHtml(res, 404, "Not found"); }
-    if (!/^[\p{L}\p{N}-]{1,64}$/u.test(decodedSlug)) return sendHtml(res, 404, "Not found");
-    const business = await getPublicBusiness(decodedSlug);
-    if (!business) return sendHtml(res, 404, "Not found");
     const lang = localeFor(url.searchParams.get("lang"));
+    let decodedSlug;
+    try { decodedSlug = decodeURIComponent(slug); } catch { return sendHtml(res, 404, "Not found", lang); }
+    if (!/^[\p{L}\p{N}-]{1,64}$/u.test(decodedSlug)) return sendHtml(res, 404, "Not found", lang);
+    const business = await getPublicBusiness(decodedSlug);
+    if (!business) return sendHtml(res, 404, "Not found", lang);
     const text = (key, vars = {}) => localizedPageText(lang, key)
       .replace(/\{(\w+)\}/g, (match, name) => vars[name] ?? match);
     const jobs = await pool.query(
@@ -620,7 +624,7 @@ export function createEmployerService(pool) {
       : "";
     const direction = lang === "ar" || lang === "ur" ? "rtl" : "ltr";
     const title = `${business.name} · Serve Kuwait`;
-    const body = `<!doctype html><html lang="${lang}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(business.about)}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(business.about)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:type" content="profile"><link rel="stylesheet" href="/styles.css?v=calm-design-1"></head><body>${siteHeader(lang)}<main class="wrap business-page">${languageNavigation(`/b/${encodeURIComponent(business.slug)}`, lang)}<section class="public-business-summary"><h1 dir="auto">${escapeHtml(business.name)}</h1><p class="muted">${escapeHtml(STRINGS[lang]?.areas?.[business.area] || business.area)}</p><p class="business-about" dir="auto">${escapeHtml(business.about)}</p>${instagram}</section><section class="public-business-jobs" aria-labelledby="publicJobsTitle"><h2 id="publicJobsTitle">${escapeHtml(text("publicJobs"))}</h2><ul class="public-jobs">${cards || `<li class="empty">${escapeHtml(text("noPublicJobs"))}</li>`}</ul></section></main><footer><div class="wrap"><p class="trust">${escapeHtml(STRINGS[lang]?.footer || STRINGS.en.footer)}</p></div></footer></body></html>`;
+    const body = `<!doctype html><html lang="${lang}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(business.about)}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(business.about)}"><meta property="og:url" content="${escapeHtml(canonical)}"><meta property="og:type" content="profile">${brandFontHead(lang)}</head><body>${siteHeader(lang)}<main class="wrap business-page">${languageNavigation(`/b/${encodeURIComponent(business.slug)}`, lang)}<section class="public-business-summary"><h1 dir="auto">${escapeHtml(business.name)}</h1><p class="muted">${escapeHtml(STRINGS[lang]?.areas?.[business.area] || business.area)}</p><p class="business-about" dir="auto">${escapeHtml(business.about)}</p>${instagram}</section><section class="public-business-jobs" aria-labelledby="publicJobsTitle"><h2 id="publicJobsTitle">${escapeHtml(text("publicJobs"))}</h2><ul class="public-jobs">${cards || `<li class="empty">${escapeHtml(text("noPublicJobs"))}</li>`}</ul></section></main><footer><div class="wrap"><p class="trust">${escapeHtml(STRINGS[lang]?.footer || STRINGS.en.footer)}</p></div></footer></body></html>`;
     return sendHtml(res, 200, body);
   }
 

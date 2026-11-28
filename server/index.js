@@ -7,6 +7,7 @@ import pg from "pg";
 import { createEmployerService } from "./employers.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { adCard, detailPage, pageLanguage } from "./ad-presentation.js";
+import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
 import { SAMPLE_ADS } from "../public/sample.js";
@@ -28,7 +29,6 @@ const port = Number(process.env.PORT || 5000);
 const siteUrl = (process.env.PUBLIC_SITE_URL || "https://servekuwait.com").replace(/\/+$/, "");
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
 const allowedCategories = new Map(CATEGORIES.filter(category => category.titles).map(category => [category.key, new Set(category.titles)]));
-const extraFonts = { ar: "Noto+Sans+Arabic:wght@400;500;600", ur: "Noto+Sans+Arabic:wght@400;500;600" };
 const benefitLabel = { accommodation: "accommodation", transport: "transport", food: "food" };
 const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, title,
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
@@ -432,20 +432,27 @@ const mimeTypes = {
   ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8"
 };
 
-async function serveStatic(res, pathname) {
+async function serveStatic(res, pathname, language = "en") {
   const relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
   const path = resolve(root, relative);
   if (!path.startsWith(root + sep) && path !== resolve(root, "index.html")) return sendText(res, 400, "bad path");
   try {
-    const stat = await import("node:fs/promises").then(fs => fs.stat(path));
+    const fs = await import("node:fs/promises");
+    const stat = await fs.stat(path);
     if (!stat.isFile()) return sendText(res, 404, "not found");
+    const home = path === resolve(root, "index.html")
+      ? (await fs.readFile(path, "utf8"))
+        .replace("<!-- script-font-preloads -->", fontPreloads(language, { includeLatin: false }))
+        .replace('<html lang="en" dir="ltr">', `<html lang="${language}" dir="${["ar", "ur"].includes(language) ? "rtl" : "ltr"}">`)
+      : null;
     res.writeHead(200, {
       "content-type": mimeTypes[extname(path)] || "application/octet-stream",
-      "content-length": stat.size,
-      "cache-control": extname(path) === ".woff2" ? "public, max-age=31536000, immutable" : "public, max-age=300",
+      "content-length": home === null ? stat.size : Buffer.byteLength(home),
+      "cache-control": home !== null ? "no-cache" : extname(path) === ".woff2" ? "public, max-age=31536000, immutable" : "public, max-age=300",
       "x-content-type-options": "nosniff",
       "referrer-policy": "strict-origin-when-cross-origin"
     });
+    if (home !== null) return res.end(home);
     createReadStream(path).pipe(res);
   } catch { sendText(res, 404, "not found"); }
 }
@@ -478,7 +485,7 @@ const server = createServer(async (req, res) => {
     const adPage = url.pathname.match(/^\/a\/([^/]+)$/);
     if (adPage && req.method === "GET") return await handleAdPage(req, res, adPage[1]);
     if (req.method !== "GET" && req.method !== "HEAD") return sendText(res, 405, "method not allowed");
-    return await serveStatic(res, url.pathname);
+    return await serveStatic(res, url.pathname, pageLanguage(req));
   } catch (error) {
     if (res.headersSent) return res.destroy();
     if (error.status) return sendJson(res, error.status, { error: error.message });

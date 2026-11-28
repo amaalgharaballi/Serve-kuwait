@@ -3,6 +3,7 @@ import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE
 import { STRINGS } from "./i18n.js?v=calm-design-1";
 import { createEmployerUi } from "./employer.js?v=calm-design-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
+import { ensureBrandFontPreloads } from "./font-assets.js?v=readex-swap-1";
 import {
   composeInternationalPhone,
   countryByDialCode,
@@ -136,9 +137,10 @@ function ago(d) {
   } catch { return new Date(d).toISOString().slice(5, 10); }
 }
 
-// Hindi and Urdu need extra script fonts; fetch them only when those languages are used.
+// Readex is primary; retain Noto only as a fallback for Urdu glyph coverage.
 const EXTRA_FONTS = { ur: "Noto+Sans+Arabic:wght@400;500;600" };
 function ensureFont(code) {
+  ensureBrandFontPreloads(code);
   const fam = EXTRA_FONTS[code]; if (!fam || document.getElementById("font-" + code)) return;
   const l = document.createElement("link"); l.id = "font-" + code; l.rel = "stylesheet";
   l.href = `https://fonts.googleapis.com/css2?family=${fam}&display=swap`; document.head.appendChild(l);

@@ -21,8 +21,7 @@ type Ad = {
   description: string; poster_name: string; whatsapp: string; age: number | null;
 };
 
-const STYLE = `@font-face{font-family:"Readex Pro";font-weight:400;font-display:optional;src:url(/fonts/readex-pro-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+20AC,U+2122}@font-face{font-family:"Readex Pro";font-weight:400;font-display:optional;src:url(/fonts/readex-pro-arabic-400-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFC}@font-face{font-family:"Readex Pro";font-weight:600;font-display:optional;src:url(/fonts/readex-pro-latin-600-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+20AC,U+2122}@font-face{font-family:"Readex Pro";font-weight:600;font-display:optional;src:url(/fonts/readex-pro-arabic-600-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFC}
-*{box-sizing:border-box}body{margin:0;background:#F7F5F0;color:#14213D;font:400 16px/1.55 "Readex Pro","Noto Sans Arabic",system-ui,sans-serif}
+const STYLE = `*{box-sizing:border-box}body{margin:0;background:#F7F5F0;color:#14213D;font:400 16px/1.55 var(--sans)}
 header{background:#fff;border-bottom:1px solid #E2DED5}header a{display:inline-flex;align-items:center;gap:10px;padding:14px 20px;text-decoration:none;font-size:22px;color:#14213D}
 header b{font-weight:600}header span{color:#0E4C92}main{max-width:640px;margin:24px auto 40px;padding:0 16px}
 .card{background:#fff;border:1px solid #E2DED5;border-radius:12px;padding:22px}.kind{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:2px 8px;border:1.5px solid #0E4C92;background:#0E4C92;color:#fff}
@@ -43,6 +42,9 @@ ${opts.index ? "" : '<meta name="robots" content="noindex">'}<link rel="canonica
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg">
 <link rel="preload" href="/fonts/readex-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/readex-pro-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/readex-pro-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css?v=readex-swap-1">
 <style>${STYLE}</style>${opts.jsonld ? `<script type="application/ld+json">${opts.jsonld}</script>` : ""}</head>
 <body><header><a href="/">${MARK}<span><b style="color:#14213D">serve</b> kuwait</span></a></header><main>${opts.body}
 <p class="trust">Serve Kuwait is free for workers. Never pay anyone to get a job.</p></main></body></html>`;

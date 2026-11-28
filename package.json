@@ -10,7 +10,8 @@
     "cleanup": "node scripts/cleanup.mjs",
     "test": "node scripts/smoke-test.mjs",
     "test:api": "node scripts/test-api-flows.mjs",
-    "test:ui": "node scripts/test-account-ui.mjs"
+    "test:ui": "node scripts/test-account-ui.mjs",
+    "test:fonts": "node scripts/test-brand-fonts.mjs"
   },
   "repository": {
     "type": "git",
