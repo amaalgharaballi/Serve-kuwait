@@ -170,6 +170,7 @@ async function main() {
         SAMPLE_DATA: "off",
         WHATSAPP_TOKEN: "",
         WHATSAPP_PHONE_NUMBER_ID: "",
+        RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: "",
         ...overrides
       },
       stdio: "ignore"
@@ -203,6 +204,7 @@ async function main() {
       WHATSAPP_PHONE_NUMBER_ID: "",
       WHATSAPP_OTP_TEMPLATE: "",
       WHATSAPP_OTP_LANG: "",
+      RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: "",
       DEV_FIXED_OTP: ""
     },
     stdio: ["ignore", "pipe", "pipe"]
@@ -615,7 +617,8 @@ async function main() {
         DEV_FIXED_OTP: "on",
         SAMPLE_DATA: "on",
         WHATSAPP_TOKEN: "",
-        WHATSAPP_PHONE_NUMBER_ID: ""
+        WHATSAPP_PHONE_NUMBER_ID: "",
+        RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: ""
       },
       stdio: "ignore"
     });

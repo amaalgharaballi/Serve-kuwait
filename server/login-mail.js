@@ -1,3 +1,8 @@
+// Uppercase is canonical; also accept the app Secret already saved in lowercase.
+const resendApiKey = () => String(process.env.RESEND_API_KEY || "").trim() ||
+  String(process.env.resend_api_key || "").trim();
+export const hasResendApiKey = () => Boolean(resendApiKey());
+
 const COPY = {
   en: { subject: "Your Serve Kuwait code", body: "Your Serve Kuwait code is {code}.\nIt expires in 5 minutes.\nIf you did not request this code, ignore this email." },
   ar: { subject: "رمزك في سيرف الكويت", body: "رمزك في سيرف الكويت هو {code}.\nتنتهي صلاحيته خلال 5 دقائق.\nإذا لم تطلب هذا الرمز، تجاهل هذه الرسالة." },
@@ -11,7 +16,7 @@ export async function sendLoginEmail(email, code, language) {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       signal: AbortSignal.timeout(10_000),
-      headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${resendApiKey()}`, "content-type": "application/json" },
       body: JSON.stringify({
         from: process.env.EMAIL_FROM,
         to: [email],
@@ -19,7 +24,8 @@ export async function sendLoginEmail(email, code, language) {
         text: text.body.replace("{code}", code)
       })
     });
-    if (!response.ok) console.error("Email code delivery failed", response.status);
+    if (response.ok) console.info(`[${new Date().toISOString()}] Email code accepted by Resend`, response.status);
+    else console.error("Email code delivery failed", response.status);
     return response.ok;
   } catch {
     console.error("Email code delivery unavailable");

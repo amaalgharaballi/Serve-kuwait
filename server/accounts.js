@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { normalizeInternationalPhone } from "../public/phone.js";
-import { sendLoginEmail } from "./login-mail.js";
+import { hasResendApiKey, sendLoginEmail } from "./login-mail.js";
 import { appendCookie, getClientIp, isProduction, issueCsrfToken, keyedHash, readCookie, safeEqual } from "./security.js";
 
 const COOKIE = "sk_employer_session";
@@ -12,10 +12,10 @@ export const normalizeEmail = value => {
 };
 const has = name => Boolean(String(process.env[name] || "").trim());
 const phoneReady = () => has("WHATSAPP_TOKEN") && has("WHATSAPP_PHONE_NUMBER_ID");
-const emailReady = () => has("RESEND_API_KEY") && has("EMAIL_FROM");
+const emailReady = () => hasResendApiKey() && has("EMAIL_FROM");
 export function devOtpEnabled(method = PHONE) {
   const setting = String(process.env.DEV_FIXED_OTP || "").trim().toLowerCase();
-  return !isProduction() && !has(method === "email" ? "RESEND_API_KEY" : "WHATSAPP_TOKEN") &&
+  return !isProduction() && !(method === "email" ? hasResendApiKey() : has("WHATSAPP_TOKEN")) &&
     ["", "1", "true", "on"].includes(setting);
 }
 export const methodAvailable = method => Boolean(process.env.SESSION_SECRET) &&

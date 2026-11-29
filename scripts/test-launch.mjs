@@ -30,7 +30,7 @@ async function start(overrides = {}, mock = false) {
   const port = await unusedPort(), origin = `http://127.0.0.1:${port}`, deliveries = [];
   const child = spawn(process.execPath, [...(mock ? ["--import","./scripts/mock-delivery.mjs"] : []), "server/index.js"], {
     env: {...process.env,PORT:String(port),NODE_ENV:"development",REPLIT_DEPLOYMENT:"",DEV_FIXED_OTP:"on",SAMPLE_DATA:"off",
-      WHATSAPP_TOKEN:"",WHATSAPP_PHONE_NUMBER_ID:"",RESEND_API_KEY:"",EMAIL_FROM:"",ADMIN_IDS:`${adminEmail},${adminPhone}`,...overrides},
+      WHATSAPP_TOKEN:"",WHATSAPP_PHONE_NUMBER_ID:"",RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:"",ADMIN_IDS:`${adminEmail},${adminPhone}`,...overrides},
     stdio: ["ignore","pipe","pipe",...(mock ? ["ipc"] : [])]
   });
   const server = { child, origin, deliveries, output: "" }; children.push(server);
@@ -258,7 +258,22 @@ try {
   assert.equal((await pool.query("select count(*)::int as n from accounts where id=$1",[employerMe.id])).rows[0].n,0);
 
   // Real-code delivery through mocks, never the actual providers.
-  const delivered=await start({NODE_ENV:"production",RESEND_API_KEY:"mock-api-key",EMAIL_FROM:"login@example.invalid",WHATSAPP_TOKEN:"mock-token",WHATSAPP_PHONE_NUMBER_ID:"mock-number"},true);
+  const lowercase=await start({resend_api_key:"mock-lowercase-key",EMAIL_FROM:"login@example.invalid"},true);
+  const lowercaseVisitor=client(lowercase),lowercaseEmail=email("lowercase-key");
+  const lowercaseStatus=(await api(lowercaseVisitor,"/api/account/me")).result;
+  assert.equal(lowercaseStatus.emailLoginAvailable,true);
+  assert.equal(lowercaseStatus.devFixedEmailOtp,false,"A lowercase provider Secret must also disable the email test shortcut.");
+  assert.equal(lowercaseStatus.devFixedOtp,true,"WhatsApp test mode stays independent while its token is missing.");
+  const lowercaseRequest=await api(lowercaseVisitor,"/api/account/otp/request","POST",{method:"email",email:lowercaseEmail,lang:"en"});
+  const lowercaseDelivery=await deliveryFor(lowercase,lowercaseEmail);
+  assert.equal(lowercaseDelivery.authorizationKind,"lowercase");
+  assert.equal(JSON.stringify(lowercaseRequest.result).includes(lowercaseDelivery.code),false);
+  await api(lowercaseVisitor,"/api/account/otp/verify","POST",{method:"email",email:lowercaseEmail,code:"000000"},400);
+  await api(lowercaseVisitor,"/api/account/otp/verify","POST",{method:"email",email:lowercaseEmail,code:lowercaseDelivery.code});
+  accountIds.add((await api(lowercaseVisitor,"/api/account/me")).result.id);
+  assert.ok(lowercase.output.includes("Email code accepted by Resend"));
+  assert.ok(!lowercase.output.includes(lowercaseDelivery.code)&&!lowercase.output.includes(lowercaseEmail));
+  const delivered=await start({NODE_ENV:"production",RESEND_API_KEY:"mock-api-key",resend_api_key:"ignored-lowercase-key",EMAIL_FROM:"login@example.invalid",WHATSAPP_TOKEN:"mock-token",WHATSAPP_PHONE_NUMBER_ID:"mock-number"},true);
   const actual=client(delivered), actualEmail=email("delivery");
   const prodMe=(await api(actual,"/api/account/me")).result;
   assert.equal(prodMe.devFixedOtp,false); assert.equal(prodMe.devFixedEmailOtp,false); assert.equal(prodMe.defaultMethod,"phone");
@@ -266,6 +281,7 @@ try {
     const recipient=email(`mail-${language}`);
     await api(actual,"/api/account/otp/request","POST",{method:"email",email:recipient,lang:language});
     const message=await deliveryFor(delivered,recipient);
+    assert.equal(message.authorizationKind,"uppercase");
     assert.ok(message?.code&&message.code!=="000000"); assert.ok(message.subject&&message.text.includes("5"));
     const record=(await pool.query("select code_hash,id from employer_otp_challenges where email=$1 order by created_at desc limit 1",[recipient])).rows[0];
     assert.equal(record.code_hash,keyedHash(`${recipient}:${record.id}:${message.code}`,"otp-code"));

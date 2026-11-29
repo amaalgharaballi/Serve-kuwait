@@ -26,6 +26,8 @@ Use Replit Secrets for credentials. Never put secret values in files, client Jav
 
 The sender domain must already be approved by the email provider before real email can be delivered. This project does not change DNS or configure the provider. There is no dependency on an interactive Resend integration connection.
 
+The existing lowercase `resend_api_key` Secret is also supported; `RESEND_API_KEY` takes precedence if both are present. Either name disables the email development shortcut. Successful provider acceptance is logged with a timestamp and HTTP status only, never the recipient, key or code.
+
 When WhatsApp is not configured, email is the default sign-in method. When configured, WhatsApp becomes the default and email remains available. Missing email credentials make email sign-in unavailable in production; the server remains up. Codes are six digits, hashed, valid for five minutes, single-use and invalidated after five wrong attempts. Each identity can request one per minute and five per hour; all methods share a 20-per-IP hourly limit.
 
 ### Development-only settings

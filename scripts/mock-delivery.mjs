@@ -6,7 +6,10 @@ globalThis.fetch = async (url, options = {}) => {
   const body = JSON.parse(options.body || "{}");
   let delivery;
   if (url === "https://api.resend.com/emails") {
-    delivery = { method: "email", recipient: body.to?.[0], code: body.text?.match(/\d{6}/)?.[0], subject: body.subject, text: body.text };
+    const authorizationKind = options.headers?.authorization === "Bearer mock-lowercase-key" ? "lowercase" :
+      options.headers?.authorization === "Bearer mock-api-key" ? "uppercase" : "";
+    if (!authorizationKind) throw new Error("Unexpected delivery authorization in mock test");
+    delivery = { method: "email", authorizationKind, recipient: body.to?.[0], code: body.text?.match(/\d{6}/)?.[0], subject: body.subject, text: body.text };
   } else if (/^https:\/\/graph\.facebook\.com\/v\d+\.\d+\/[^/]+\/messages$/.test(url)) {
     delivery = { method: "phone", recipient: body.to, code: body.template?.components?.[0]?.parameters?.[0]?.text,
       template: body.template, messageType: body.type };
