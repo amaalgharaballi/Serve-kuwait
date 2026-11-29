@@ -1,4 +1,5 @@
 import pg from "pg";
+import { cleanupExpiredAuth } from "../server/cleanup.js";
 
 if (!process.env.DATABASE_URL) {
   console.error("DATABASE_URL is required.");
@@ -7,12 +8,9 @@ if (!process.env.DATABASE_URL) {
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
 try {
-  const [challenges, events, sessions] = await Promise.all([
-    pool.query("delete from employer_otp_challenges where expires_at < now() - interval '1 day' or consumed_at < now() - interval '1 day'"),
-    pool.query("delete from employer_otp_send_events where created_at < now() - interval '2 hours'"),
-    pool.query("delete from employer_sessions where expires_at < now()")
-  ]);
-  console.log(`Removed ${challenges.rowCount} old sign-in codes, ${events.rowCount} rate-limit records, and ${sessions.rowCount} expired sessions.`);
+  const result = await cleanupExpiredAuth(pool);
+  console.log(result.skipped ? "Another instance is already cleaning up." :
+    `Removed ${result.challenges} expired/used codes, ${result.events} old rate-limit records, and ${result.sessions} expired sessions. Expired ads remain renewable.`);
 } catch (error) {
   console.error("Ad cleanup failed.", error.code || error.name);
   process.exitCode = 1;

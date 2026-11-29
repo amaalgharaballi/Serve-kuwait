@@ -117,7 +117,9 @@ export function initializePhoneControl(container, { dialCode = DEFAULT_PHONE_COU
   };
 
   const initial = normalizePhoneInput(number || numberInput.value, dialCode);
+  for (const option of countrySelect.options) option.defaultSelected = option.value === initial.dialCode;
   countrySelect.value = initial.dialCode;
+  numberInput.defaultValue = initial.nationalNumber;
   numberInput.value = initial.nationalNumber;
   applyCountry();
 
@@ -129,10 +131,11 @@ export function initializePhoneControl(container, { dialCode = DEFAULT_PHONE_COU
   });
   countrySelect.addEventListener("change", () => applyCountry(true));
   container.closest("form")?.addEventListener("reset", () => {
-    setTimeout(() => {
-      countrySelect.value = DEFAULT_PHONE_COUNTRY.dialCode;
-      numberInput.value = "";
-      applyCountry();
-    }, 0);
+    // Native reset restores default values synchronously. A deferred clear would
+    // overwrite contact details populated immediately afterward by the edit form.
+    const defaultCode = [...countrySelect.options].find(option => option.defaultSelected)?.value;
+    const country = countryByDialCode(defaultCode);
+    numberInput.maxLength = country.length;
+    numberInput.pattern = `[0-9]{${country.length}}`;
   });
 }

@@ -237,6 +237,38 @@ details ul{margin:8px 0 0;padding-inline-start:20px;color:var(--ink-muted);displ
   #employerContent{padding-inline:10px}
 }
 
+/* Launch readiness: quiet account, moderation and legal screens use the same
+   Dome S tokens as the public board. */
+.launch-footer-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
+.launch-footer-links a{color:var(--gulf);text-decoration:underline;text-underline-offset:3px}
+.launch-screen{width:min(100% - 32px,940px);margin:clamp(24px,6vw,64px) auto;min-height:60dvh}
+.launch-panel{background:var(--surface);border-radius:16px;padding:clamp(20px,4vw,36px);box-shadow:0 10px 34px rgba(26,45,68,.045)}
+.launch-panel h1{margin:0 0 8px}
+.launch-panel>p{color:var(--ink-muted)}
+.launch-section{padding:18px 0;border-top:1px solid var(--line)}
+.launch-section h2{font-size:18px;margin:0 0 6px}
+.launch-section p{margin:0;white-space:pre-line;color:var(--ink-muted)}
+.admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.admin-card{padding:18px 0;border-top:1px solid var(--line)}
+.admin-list{list-style:none;padding:0;margin:12px 0}
+.admin-list li{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.admin-list p{white-space:pre-line;margin:8px 0;color:var(--ink-muted)}
+.admin-row-actions{display:flex;flex-wrap:wrap;gap:8px}
+.danger-button{border-color:var(--danger);color:var(--danger)}
+.account-identities{display:grid;gap:5px;color:var(--ink-muted);font-size:13px}
+@media(max-width:700px){.admin-grid{grid-template-columns:1fr}}
+.legal-page,.error-page{width:min(100% - 32px,900px);margin:clamp(24px,6vw,64px) auto;min-height:55dvh}
+.legal-page{padding:clamp(20px,4vw,38px);background:var(--surface);border-radius:16px;box-shadow:0 10px 34px rgba(26,45,68,.045)}
+.legal-page>h1{margin:0 0 8px}
+.legal-page>.legal-description{max-width:68ch;color:var(--ink-muted);margin:0 0 14px}
+.legal-section{padding:18px 0;border-top:1px solid var(--line)}
+.legal-section h2{font-size:18px;line-height:1.4;margin:0 0 6px}
+.legal-section p{max-width:72ch;margin:0;color:var(--ink-muted);white-space:pre-line}
+.error-page{display:grid;align-content:center;justify-items:center;text-align:center;padding:36px 20px}
+.error-page h1{margin:8px 0}
+.error-page p{max-width:58ch;color:var(--ink-muted)}
+.error-number{font-size:clamp(54px,11vw,96px);line-height:1;font-weight:600;letter-spacing:-.06em;color:var(--gulf)}
+
 /* Serve Kuwait refinement — quiet, clear utility UI.
    Keep this layer presentation-only so existing behavior selectors remain intact. */
 :root{

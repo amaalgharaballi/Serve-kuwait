@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="Serve Kuwait moderation">
+  <title>Serve Kuwait · Moderation</title>
+  <link rel="preload" href="/fonts/readex-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/readex-pro-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/readex-pro-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=launch-2">
+  <link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg">
+  <link rel="apple-touch-icon" href="/assets/serve-app-icon.svg">
+  <meta name="theme-color" content="#0E4C92">
+</head>
+<body>
+  <header><div class="wrap">
+    <a class="logo" href="/" aria-label="Serve Kuwait"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> <span>kuwait</span></span></a>
+    <div class="header-actions"><button type="button" id="accountBtn" class="account-link">Sign in</button><select id="lang" aria-label="Language"></select></div>
+  </div></header>
+  <main class="launch-screen"><section id="adminRoot" class="launch-panel" aria-live="polite"></section><div class="account-footer"><button type="button" id="adminLogout" class="text-button quiet" hidden>Log out</button></div></main>
+  <dialog id="employerDialog" class="employer-dialog" aria-labelledby="employerDialogTitle">
+    <div class="employer-dialog-head"><h2 id="employerDialogTitle">Sign in</h2><button type="button" id="closeEmployerDialog" class="dialog-close" aria-label="Close">×</button></div>
+    <div id="employerContent" aria-live="polite"></div>
+    <div id="businessContent" hidden></div>
+  </dialog>
+  <script type="module" src="/admin.js?v=launch-3"></script>
+</body>
+</html>

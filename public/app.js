@@ -1,9 +1,11 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
 import { STRINGS } from "./i18n.js?v=calm-design-1";
-import { createEmployerUi } from "./employer.js?v=calm-design-1";
+import { createEmployerUi } from "./employer.js?v=launch-2";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
-import { ensureBrandFontPreloads } from "./font-assets.js?v=readex-swap-1";
+import { ensureBrandFontPreloads } from "./font-assets.js?v=launch-2";
+import { requestApi } from "./api.js?v=launch-2";
+import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import {
   composeInternationalPhone,
   countryByDialCode,
@@ -11,7 +13,7 @@ import {
   initializePhoneControl,
   isValidInternationalPhone,
   splitInternationalPhone
-} from "./phone.js?v=worker-contact-samples-2";
+} from "./phone.js?v=launch-2";
 const $ = id => document.getElementById(id);
 initializeActionMenus();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -19,18 +21,8 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
                 remove: k => { try { localStorage.removeItem(k); } catch {} } };
 
-const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), lastAd: null, editingAdId: null, myAds: [], workerAuthVisible: false, workerOtpSent: false, workerOtpPhone: "" };
-async function api(path, method = "GET", body) {
-  const response = await fetch(path, {
-    method,
-    headers: body ? { "content-type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined
-  });
-  let data = null;
-  try { data = await response.json(); } catch {}
-  if (!response.ok) throw Object.assign(new Error(data?.error || String(response.status)), { status: response.status, details: data });
-  return data;
-}
+const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), lastAd: null, editingAdId: null, myAds: [], workerAuthVisible: false, workerOtpSent: false, workerOtpPhone: "", workerOtpEmail: "", workerMethod: "phone" };
+const api = requestApi;
 
 const baseUrl = () => location.href.split("#")[0];
 function note(msg) { $("notice").textContent = msg || ""; $("notice").hidden = !msg; }
@@ -45,7 +37,7 @@ function markInvalidField(form, fieldName, message = "") {
   if (!form || !fieldName) return;
   const aliases = {
     salary: state.formKind === "hiring" ? "salary_h" : "salary_s",
-    whatsapp: "whatsapp",
+    whatsapp: "contact_number",
     phone_country: "phone_country",
     poster_name: "poster_name",
     can_transfer: "can_transfer",
@@ -82,7 +74,7 @@ function showFormError(form, field, key, vars = {}) {
 
 // ---------- language ----------
 const langInfo = () => LANGS.find(l => l.code === state.lang) || LANGS[0];
-const t = (key, vars) => String(STRINGS[state.lang]?.[key] ?? STRINGS.en[key] ?? key)
+const t = (key, vars) => String(STRINGS[state.lang]?.[key] ?? STRINGS.en[key] ?? LAUNCH_STRINGS[state.lang]?.[key] ?? LAUNCH_STRINGS.en[key] ?? key)
   .replace(/\{(\w+)\}/g, (m, k) => vars?.[k] ?? m);
 const catLabel = k => STRINGS[state.lang]?.cats?.[k] ?? STRINGS.en.cats[k] ?? k;
 const areaLabel = k => STRINGS[state.lang]?.areas?.[k] ?? k;
@@ -137,13 +129,8 @@ function ago(d) {
   } catch { return new Date(d).toISOString().slice(5, 10); }
 }
 
-// Readex is primary; retain Noto only as a fallback for Urdu glyph coverage.
-const EXTRA_FONTS = { ur: "Noto+Sans+Arabic:wght@400;500;600" };
 function ensureFont(code) {
   ensureBrandFontPreloads(code);
-  const fam = EXTRA_FONTS[code]; if (!fam || document.getElementById("font-" + code)) return;
-  const l = document.createElement("link"); l.id = "font-" + code; l.rel = "stylesheet";
-  l.href = `https://fonts.googleapis.com/css2?family=${fam}&display=swap`; document.head.appendChild(l);
 }
 
 function applyLang() {
@@ -164,6 +151,8 @@ function applyLang() {
   $("workerLogout").textContent = employerUi.text("logout");
   updateAccountButton();
   $("rules").innerHTML = t("rules").split("\n").map(r => `<li>${esc(r)}</li>`).join("");
+  const privacy = $("privacyLink");
+  if (privacy) { privacy.textContent = LAUNCH_STRINGS[state.lang]?.privacyLink || LAUNCH_STRINGS.en.privacyLink; privacy.href = `/privacy?lang=${encodeURIComponent(state.lang)}`; }
   const f = $("form").elements;
   const keep = { cat: f.category.value, job: f.job_title.value, area: f.area.value,
     ben: BENEFITS.filter(b => f["b_" + b]?.checked), tr: f.can_transfer?.value || "" };
@@ -327,13 +316,39 @@ function renderForm() {
   $("submitBtn").hidden = !$("workerInlineAuth").hidden;
   $("form").elements.worker_phone.disabled = state.workerOtpSent;
   $("form").elements.worker_phone_country.disabled = state.workerOtpSent;
-  $("workerTestHint").hidden = !employerUi.devFixedOtp;
+  $("workerTestHint").hidden = !(state.workerMethod === "email" ? employerUi.devFixedEmailOtp : employerUi.devFixedOtp);
   $("workerTestHint").textContent = employerUi.text("devFixedOtpHint");
   const accountSummary = $("accountPhoneSummary");
   accountSummary.hidden = h || !employerUi.authenticated;
   if (!accountSummary.hidden) {
-    accountSummary.innerHTML = `${esc(t("accountContact"))}<br><span dir="ltr">${esc(formatInternationalPhone(employerUi.phone))}</span>`;
+    accountSummary.innerHTML = employerUi.phone
+      ? `${esc(t("accountContact"))}<br><span dir="ltr">${esc(formatInternationalPhone(employerUi.phone))} · ${esc(LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified)}</span>`
+      : `${esc(employerUi.email)} · ${esc(LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified)}<br>${esc(t("contactRequired"))}`;
   }
+  const contactField = $("workerContactField");
+  const needsSeparateContact = !h && employerUi.authenticated && !employerUi.phone;
+  contactField.hidden = !needsSeparateContact;
+  if (needsSeparateContact && !$("workerContactControl").dataset.initialized) {
+    initializePhoneControl($("workerContactControl"));
+    $("workerContactControl").dataset.initialized = "true";
+  }
+  if (!state.workerOtpSent && !state.workerAuthVisible) state.workerMethod = employerUi.defaultMethod || "phone";
+  $("workerLoginMethod").value = state.workerMethod;
+  $("workerLoginEmailLabel").hidden = state.workerMethod !== "email" || state.workerOtpSent;
+  $("workerLoginPhoneControl").closest("label").hidden = state.workerMethod === "email" || state.workerOtpSent;
+  $("workerLoginMethod").closest("label").hidden = state.workerOtpSent;
+  $("workerSwitchMethod").hidden = state.workerOtpSent;
+  $("workerSwitchMethod").textContent = LAUNCH_STRINGS[state.lang]?.[state.workerMethod === "email" ? "usePhone" : "useEmail"] || LAUNCH_STRINGS.en[state.workerMethod === "email" ? "usePhone" : "useEmail"];
+  $("workerLoginMethod").querySelector('[value="email"]').textContent = t("methodEmail");
+  $("workerLoginMethod").querySelector('[value="phone"]').textContent = t("methodPhone");
+  $("workerAuthIntro").textContent = t(state.workerMethod === "email" ? "signInIntroEmail" : "signInIntroPhone");
+  $("workerCodeIntro").textContent = t(state.workerMethod === "email" ? "codeSentEmail" : "codeSentPhone");
+  $("workerSendCode").textContent = t(state.workerMethod === "email" ? "getCodeEmail" : "sendCode");
+  const methodAvailable = state.workerMethod === "email" ? employerUi.emailLoginAvailable : employerUi.phoneLoginAvailable;
+  $("workerMethodAvailability").hidden = methodAvailable;
+  $("workerMethodAvailability").textContent = t(state.workerMethod === "email" ? "emailUnavailable" : "phoneUnavailable");
+  $("workerLoginMethod").querySelector('[value="email"]').disabled = employerUi.emailLoginAvailable === false;
+  $("workerLoginMethod").querySelector('[value="phone"]').disabled = employerUi.phoneLoginAvailable === false;
   const summary = $("hiringBusinessSummary");
   summary.hidden = !useBusiness;
   if (useBusiness) {
@@ -400,7 +415,7 @@ function collectAd(form = $("form")) {
     residency_title: hiring ? null : ((f.get("residency_title") || "").trim() || null),
     description: (f.get("description") || "").trim(),
     poster_name: hiring && employerUi.business ? employerUi.business.name : (f.get("poster_name") || "").trim(),
-    whatsapp: hiring && employerUi.business ? employerUi.business.whatsapp : employerUi.phone,
+    whatsapp: hiring && employerUi.business ? employerUi.business.whatsapp : employerUi.phone || composeInternationalPhone(f.get("contact_country"), f.get("contact_number")),
     age: hiring ? null : parseInt(f.get("age"), 10),
     is_business: hiring ? true : !!f.get("isBusiness"),
     no_fees: !!f.get("noFees"),
@@ -409,12 +424,17 @@ function collectAd(form = $("form")) {
 }
 
 async function displayAdError(error) {
+  if (error.message === "posting_blocked") {
+    $("err").textContent = t("postingBlocked");
+    return;
+  }
   if (error.message === "login_required" && state.formKind === "seeking") {
     await employerUi.refresh().catch(() => {});
     state.workerAuthVisible = true;
+    state.workerMethod = employerUi.defaultMethod || "phone";
     state.workerOtpSent = false;
     renderForm();
-    $("workerLoginPhone").focus();
+    (state.workerMethod === "email" ? $("workerLoginEmail") : $("workerLoginPhone")).focus();
     return;
   }
   if (error.message === "login_required" || error.message === "business_profile_required") {
@@ -468,39 +488,56 @@ async function submit(e) {
   }
   if (state.formKind === "seeking" && !employerUi.authenticated) {
     state.workerAuthVisible = true;
+    state.workerMethod = employerUi.defaultMethod || "phone";
     renderForm();
     $("workerLoginPhone").focus({ preventScroll: true });
     $("workerInlineAuth").scrollIntoView({ block: "center", behavior: "smooth" });
     return;
+  }
+  if (state.formKind === "seeking" && !isValidInternationalPhone(ad.whatsapp)) {
+    const split = splitInternationalPhone(ad.whatsapp);
+    return showFormError(form, "contact_number", "ePhone", {digits:split?.country?.length || 8,code:split?.dialCode || "965"});
   }
   return publishAd(ad);
 }
 
 async function requestWorkerCode() {
   const form = $("form");
+  const method = $("workerLoginMethod").value;
+  state.workerMethod = method;
   const countryCode = form.elements.worker_phone_country.value;
   const country = countryByDialCode(countryCode);
-  const phone = composeInternationalPhone(countryCode, form.elements.worker_phone.value);
+  const phone = method === "phone" ? composeInternationalPhone(countryCode, form.elements.worker_phone.value) : "";
+  const email = $("workerLoginEmail").value.trim();
   const error = $("workerAuthError");
   error.textContent = "";
   clearInlineErrors($("workerInlineAuth"));
   form.elements.worker_phone.removeAttribute("aria-invalid");
-  if (!isValidInternationalPhone(phone)) {
+  if (method === "phone" && !isValidInternationalPhone(phone)) {
     showInlineError(form.elements.worker_phone, employerUi.text("phoneInvalid", { digits: country.length, code: country.dialCode }));
     form.elements.worker_phone.focus();
     return;
   }
+  if (method === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showInlineError($("workerLoginEmail"), t("emailInvalid")); $("workerLoginEmail").focus(); return;
+  }
+  if ((method === "phone" && !employerUi.phoneLoginAvailable) || (method === "email" && !employerUi.emailLoginAvailable)) {
+    return;
+  }
   $("workerSendCode").disabled = true;
   try {
-    await api("/api/account/otp/request", "POST", { phone });
-    state.workerOtpPhone = phone;
+    await api("/api/account/otp/request", "POST", method === "email"
+      ? { method, email, lang: state.lang }
+      : { method, phone, lang: state.lang });
+    state.workerOtpPhone = phone; state.workerOtpEmail = email;
     state.workerOtpSent = true;
     form.elements.worker_phone.disabled = true;
     form.elements.worker_phone_country.disabled = true;
     renderForm();
     $("workerLoginCode").focus();
   } catch (failure) {
-    if (failure.message === "login_coming_soon") error.textContent = employerUi.text("comingSoon");
+    if (failure.message === "login_coming_soon" || failure.message === "email_unavailable") error.textContent = t(method === "email" ? "emailUnavailable" : "phoneUnavailable");
+    else if (failure.message === "email_invalid") error.textContent = t("emailInvalid");
     else if (failure.message === "phone_invalid") error.textContent = employerUi.text("phoneInvalid", { digits: country.length, code: country.dialCode });
     else if (failure.message === "rate_limited") error.textContent = employerUi.text("rateLimited", { wait: `${failure.details?.retryAfterSeconds || 1} ${employerUi.text("seconds")}` });
     else if (failure.message === "otp_delivery_failed") error.textContent = employerUi.text("deliveryFailed");
@@ -509,6 +546,11 @@ async function requestWorkerCode() {
       showInlineError(form.elements.worker_phone, error.textContent);
       error.textContent = "";
       form.elements.worker_phone.focus();
+    }
+    if (failure.details?.field === "email") {
+      showInlineError($("workerLoginEmail"), error.textContent);
+      error.textContent = "";
+      $("workerLoginEmail").focus();
     }
   } finally {
     $("workerSendCode").disabled = false;
@@ -528,7 +570,9 @@ async function verifyWorkerCode() {
   }
   $("workerVerifyPublish").disabled = true;
   try {
-    await api("/api/account/otp/verify", "POST", { phone: state.workerOtpPhone, code });
+    await api("/api/account/otp/verify", "POST", state.workerMethod === "email"
+      ? { method: "email", email: state.workerOtpEmail, code, lang: state.lang }
+      : { method: "phone", phone: state.workerOtpPhone, code, lang: state.lang });
     await employerUi.refresh();
     state.workerAuthVisible = false;
     state.workerOtpSent = false;
@@ -536,7 +580,7 @@ async function verifyWorkerCode() {
     renderForm();
     $("form").requestSubmit();
   } catch (failure) {
-    if (failure.message === "otp_invalid") error.textContent = employerUi.text("codeInvalid") + (Number.isFinite(failure.details?.attemptsRemaining) ? ` ${employerUi.text("attemptsLeft", { n: failure.details.attemptsRemaining })}` : "");
+    if (failure.message === "otp_invalid") error.textContent = t("codeInvalid") + (Number.isFinite(failure.details?.attemptsRemaining) ? ` ${employerUi.text("attemptsLeft", { n: failure.details.attemptsRemaining })}` : "");
     else if (failure.message === "otp_expired") error.textContent = employerUi.text("codeExpired");
     else error.textContent = employerUi.text("genericError");
     showInlineError($("workerLoginCode"), error.textContent);
@@ -585,7 +629,10 @@ function renderMyAds() {
     </li>`;
   }).join("") : `<li class="empty"><h2>${esc(t("noMyAdsTitle"))}</h2><p>${esc(t("noMyAds"))}</p></li>`;
   $("postFromMyAds").textContent = t("postSeeking");
-  $("myAdsPhone").textContent = employerUi.authenticated ? formatInternationalPhone(employerUi.phone) : "";
+  $("myAdsPhone").textContent = employerUi.authenticated
+    ? (employerUi.phone ? `${formatInternationalPhone(employerUi.phone)} · ${LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified}` : `${employerUi.email} · ${LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified}`)
+    : "";
+  $("workerLinkPhone").hidden = !employerUi.authenticated || Boolean(employerUi.phone);
 }
 
 async function openMyAds() {
@@ -627,6 +674,13 @@ async function beginEditingAd(ad) {
   for (const benefit of BENEFITS) form.elements[`b_${benefit}`].checked = (ad.benefits || []).includes(benefit);
   for (const option of form.elements.can_transfer) option.checked = option.value === ad.can_transfer;
   renderForm();
+  if (ad.kind === "seeking" && !employerUi.phone && ad.whatsapp) {
+    const contact = splitInternationalPhone(ad.whatsapp);
+    if (contact) {
+      form.elements.contact_country.value = contact.dialCode;
+      form.elements.contact_number.value = contact.nationalNumber;
+    }
+  }
 }
 
 async function enterWorkerView(intent = "worker") {
@@ -775,6 +829,24 @@ $("workerChangeNumber").addEventListener("click", () => {
   renderForm();
   $("workerLoginPhone").focus();
 });
+$("workerLoginMethod").addEventListener("change", event => {
+  state.workerMethod = event.target.value;
+  $("workerLoginEmailLabel").hidden = state.workerMethod !== "email";
+  $("workerLoginPhoneControl").closest("label").hidden = state.workerMethod === "email";
+  $("workerTestHint").hidden = !(state.workerMethod === "email" ? employerUi.devFixedEmailOtp : employerUi.devFixedOtp);
+  $("workerAuthIntro").textContent=t(state.workerMethod === "email" ? "signInIntroEmail" : "signInIntroPhone");
+  $("workerSendCode").textContent=t(state.workerMethod === "email" ? "getCodeEmail" : "sendCode");
+  $("workerSwitchMethod").textContent=LAUNCH_STRINGS[state.lang]?.[state.workerMethod === "email" ? "usePhone" : "useEmail"] || LAUNCH_STRINGS.en[state.workerMethod === "email" ? "usePhone" : "useEmail"];
+  const available=state.workerMethod === "email" ? employerUi.emailLoginAvailable : employerUi.phoneLoginAvailable;
+  $("workerMethodAvailability").hidden=available;
+  $("workerMethodAvailability").textContent=t(state.workerMethod === "email" ? "emailUnavailable" : "phoneUnavailable");
+  $("workerAuthError").textContent = "";
+});
+$("workerSwitchMethod").addEventListener("click", () => {
+  state.workerMethod = state.workerMethod === "email" ? "phone" : "email";
+  $("workerLoginMethod").value = state.workerMethod;
+  $("workerLoginMethod").dispatchEvent(new Event("change", {bubbles:true}));
+});
 $("myAdsList").addEventListener("click", async e => {
   const button = e.target.closest("[data-my-ad-action]");
   if (!button) return;
@@ -789,8 +861,8 @@ $("myAdsList").addEventListener("click", async e => {
   try {
     await api(`/api/account/ads/${encodeURIComponent(id)}/${action}`, action === "remove" ? "DELETE" : "POST", {});
     await openMyAds();
-  } catch {
-    $("myAdsError").textContent = t("eGeneric");
+  } catch (error) {
+    $("myAdsError").textContent = error.message === "posting_blocked" ? t("postingBlocked") : t("eGeneric");
     button.disabled = false;
   }
 });
@@ -810,6 +882,14 @@ $("workerLogout").addEventListener("click", async () => {
     await enterFindJob();
   } catch { $("myAdsError").textContent = t("eGeneric"); }
 });
+$("workerDeleteAccount").addEventListener("click", async () => {
+  if (!confirm(LAUNCH_STRINGS[state.lang]?.deleteAccountConfirm || LAUNCH_STRINGS.en.deleteAccountConfirm)) return;
+  try {
+    await api("/api/account", "DELETE", {confirm:true});
+    await employerUi.refresh(); state.myAds=[]; location.assign("/");
+  } catch { $("myAdsError").textContent=t("eGeneric"); }
+});
+$("workerLinkPhone").addEventListener("click", () => employerUi.linkPhone());
 window.addEventListener("hashchange", openFromHash);
 
 // ---------- start ----------
@@ -830,6 +910,7 @@ async function startApp() {
   await employerUi.refresh().catch(() => {});
   await load();
   if (state.pendingContactId) await openEmployer("contact");
+  else if (new URLSearchParams(location.search).get("account") === "1") await openEmployer("account");
 }
 
 startApp();

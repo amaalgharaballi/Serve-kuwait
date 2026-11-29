@@ -176,8 +176,8 @@ async function checkPublicLayout(path, label) {
 async function menuAction(attribute, action) {
   if (action === "remove") await evaluate("window.confirm = () => true");
   const selector = `[${attribute}="${action}"][data-ad-id]`;
-  await evaluate(`document.querySelector(${JSON.stringify(selector)}).closest("details").open = true`);
-  await click(selector);
+  await until(`(() => {const el=document.querySelector(${JSON.stringify(selector)});return el && !el.closest("#myAds,#myBusiness").hidden;})()`, "account menu visible");
+  await evaluate(`(() => {const el=document.querySelector(${JSON.stringify(selector)});el.closest("details").open=true;el.click();})()`);
 }
 
 try {
@@ -186,12 +186,13 @@ try {
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: `${origin}/?lang=en` });
-  await until('document.querySelector("#postBtn")?.textContent.includes("looking")', "home loaded");
+  await until('document.readyState==="complete" && document.querySelector("#lang")?.options.length===4 && document.querySelector("#postBtn")?.textContent.includes("looking")', "home loaded");
   await checkLayout("home and header");
   await click("#roleWorker");
   await checkLayout("public worker listings");
   await click("#roleJob");
   await click("#postBtn");
+  await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "worker form ready");
   for (const [name, value] of Object.entries({
     category: "cafe", job_title: "Barista", area: "Salmiya",
     description: `${marker} worker with cafe experience in Kuwait.`,
@@ -203,6 +204,7 @@ try {
   await until('!document.querySelector("#workerInlineAuth").hidden', "inline sign-in");
   await checkLayout("worker form and inline sign-in");
   await fill("#workerLoginPhone", phones[0].slice(3));
+  await fill("#workerLoginMethod", "phone");
   await click("#workerSendCode");
   await until('!document.querySelector("#workerCodeStep").hidden', "inline code");
   await checkLayout("worker verification form");
@@ -224,7 +226,7 @@ try {
   await click("#accountBtn");
   await until('!document.querySelector("#myAds").hidden && document.querySelector("[data-my-ad-action=edit]")', "worker manager after public page");
   await menuAction("data-my-ad-action", "edit");
-  await until('!document.querySelector("#form").hidden', "worker edit");
+  await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "worker edit");
   assert.equal(await evaluate('document.querySelector("[name=salary_s]").value'), "220");
   await fill("[name=salary_s]", "230");
   await fill("textarea[name=description]", `${marker} edited worker with more cafe experience.`);
@@ -244,10 +246,11 @@ try {
 
   await click("#roleWorker");
   await click("#postBtn");
-  await until('document.querySelector("[data-employer-form=phone]")', "login modal");
+  await until('document.querySelector("#employerDialog").open && document.querySelector("[data-employer-form=identity]")?.getClientRects().length', "login modal");
+  await fill("[data-employer-form=identity] [name=method]", "phone");
   await checkLayout("sign-in modal");
-  await fill("[data-employer-form=phone] [name=phone]", phones[1].slice(3));
-  await click("[data-employer-form=phone] [type=submit]");
+  await fill("[data-employer-form=identity] [name=phone]", phones[1].slice(3));
+  await click("[data-employer-form=identity] [type=submit]");
   await until('document.querySelector("[data-employer-form=code]")', "code modal");
   await checkLayout("code modal");
   await fill("[name=code]", "000000");
@@ -299,13 +302,13 @@ try {
   await click("[data-employer-action=back]");
   assert.equal(await evaluate('document.querySelector("#employerDialog").open'), false, "Profile back returns to full-screen account.");
   await menuAction("data-employer-action", "edit");
-  await until('!document.querySelector("#employerDialog").open && !document.querySelector("#form").hidden', "job edit");
+  await until('!document.querySelector("#employerDialog").open && !document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "job edit");
   await fill("[name=salary_h]", "260");
   await fill("textarea[name=description]", `${marker} edited job for experienced cafe staff.`);
   await click("#submitBtn");
   await until('!document.querySelector("#done").hidden', "job updated");
   await click("#manageAds");
-  await until('document.querySelector("[data-employer-action=remove][data-ad-id]")', "job manager");
+  await until('!document.querySelector("#myBusiness").hidden && document.querySelector("[data-employer-action=remove][data-ad-id]")', "job manager");
   await menuAction("data-employer-action", "renew");
   await wait(300);
   await menuAction("data-employer-action", "remove");
@@ -313,9 +316,10 @@ try {
   await click("[data-employer-action=logout]");
   await until('document.querySelector("#accountBtn").textContent === "Sign in"', "employer logout");
   await click("#accountBtn");
-  await until('document.querySelector("[data-employer-form=phone]")', "header sign-in");
-  await fill("[data-employer-form=phone] [name=phone]", phones[2].slice(3));
-  await click("[data-employer-form=phone] [type=submit]");
+  await until('document.querySelector("#employerDialog").open && document.querySelector("[data-employer-form=identity]")?.getClientRects().length', "header sign-in");
+  await fill("[data-employer-form=identity] [name=method]", "phone");
+  await fill("[data-employer-form=identity] [name=phone]", phones[2].slice(3));
+  await click("[data-employer-form=identity] [type=submit]");
   await until('document.querySelector("[data-employer-form=code]")', "header sign-in code");
   await fill("[name=code]", "000000");
   await click("[data-employer-form=code] [type=submit]");
@@ -330,6 +334,7 @@ try {
   await wait(300);
   await rm(profile, { recursive: true, force: true }).catch(() => {});
   await pool.query("delete from ads where whatsapp = any($1::text[]) and description like $2", [phones, `${marker}%`]);
+  await pool.query("delete from accounts where phone = any($1::text[])", [phones]);
   await pool.query("delete from businesses where phone = any($1::text[])", [phones]);
   await pool.query("delete from employer_sessions where phone = any($1::text[])", [phones]);
   await pool.query("delete from employer_otp_challenges where phone = any($1::text[])", [phones]);

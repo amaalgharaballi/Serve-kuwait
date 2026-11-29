@@ -1,6 +1,5 @@
 - [International phone validation](employer-phone-validation.md) — employer and worker contacts use only the explicitly supported country codes and their configured national lengths.
 - [Worker contact access](worker-contact-access.md) — listings are public, but worker phone details and contact redirects require an employer with a business profile.
-- [Development OTP shortcut](development-otp-shortcut.md) — accept the fixed test code only in development without a WhatsApp token; production and token-configured environments must reject it.
 - [Drizzle check constraints](drizzle-check-constraints.md) — verify installed expressions after schema push; expression-only changes under an unchanged check name may be ignored.
 - [Account presentation](account-presentation.md) — account management belongs on full screens; reserve pop-ups for short tasks.
 - [Browser navigation checks](browser-navigation-checks.md) — document navigation resets test dialog handling; visible old account content does not prove a refresh finished.

@@ -11,6 +11,10 @@ import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
 import { SAMPLE_ADS } from "../public/sample.js";
+import { createAdminService } from "./admin.js";
+import { applySecurityHeaders, csrfFailure, getClientIp, isProduction, keyedHash } from "./security.js";
+import { errorPage, privacyPage } from "./public-pages.js";
+import { startCleanup } from "./cleanup.js";
 import {
   AREAS,
   BENEFITS,
@@ -25,8 +29,9 @@ const { Pool } = pg;
 const root = resolve(fileURLToPath(new URL("../public", import.meta.url)));
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
 const employers = createEmployerService(pool);
+const adminApi = createAdminService(pool, employers.resolveSession);
 const port = Number(process.env.PORT || 5000);
-const siteUrl = (process.env.PUBLIC_SITE_URL || "https://servekuwait.com").replace(/\/+$/, "");
+const siteUrl = "https://servekuwait.com";
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
 const allowedCategories = new Map(CATEGORIES.filter(category => category.titles).map(category => [category.key, new Set(category.titles)]));
 const benefitLabel = { accommodation: "accommodation", transport: "transport", food: "food" };
@@ -57,12 +62,18 @@ function sendText(res, status, text) {
 }
 
 async function readJson(req) {
-  let data = "";
+  const chunks = [];
+  let bytes = 0;
   for await (const chunk of req) {
-    data += chunk;
-    if (Buffer.byteLength(data) > maxBodyBytes) throw Object.assign(new Error("Request too large"), { status: 413 });
+    bytes += chunk.length;
+    if (bytes > maxBodyBytes) throw Object.assign(new Error("Request too large"), { status: 413 });
+    chunks.push(chunk);
   }
-  try { return data ? JSON.parse(data) : {}; }
+  try {
+    const value = bytes ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid JSON");
+    return value;
+  }
   catch { throw Object.assign(new Error("Invalid JSON"), { status: 400 }); }
 }
 
@@ -150,19 +161,19 @@ function esc(value) {
   }[char]));
 }
 
-function gonePage() {
-  return detailPage({
-    title: "Ad not available · Serve Kuwait",
-    description: "This ad has been removed or has expired.",
-    url: `${siteUrl}/`, index: false, status: 404,
-    body: `<div class="card"><h1>This ad is no longer available</h1><p class="meta">It was removed or has expired.</p><a class="btn all" href="/">See all jobs and workers</a></div>`
-  });
+async function sendPage(res, page) {
+  res.writeHead(page.status, Object.fromEntries(page.headers));
+  return res.end(await page.text());
+}
+
+function gonePage(req) {
+  return errorPage(404, pageLanguage(req));
 }
 
 async function handleSampleAdPage(req, res, id) {
   const ad = sampleDataEnabled() ? SAMPLE_ADS.find(item => item.id === id) : null;
   if (!ad) {
-    const page = gonePage();
+    const page = gonePage(req);
     res.writeHead(page.status, Object.fromEntries(page.headers));
     return res.end(await page.text());
   }
@@ -185,8 +196,8 @@ async function handleSampleAdPage(req, res, id) {
 
 async function handleAdPage(req, res, id) {
   if (/^sample-(?:job|worker)-\d{2}$/.test(id)) return handleSampleAdPage(req, res, id);
-  if (!/^[0-9a-f-]{36}$/i.test(id)) {
-    const page = gonePage();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    const page = gonePage(req);
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
   }
   const employer = await employers.resolveSession(req);
@@ -200,13 +211,13 @@ async function handleAdPage(req, res, id) {
   );
   const ad = result.rows[0];
   if (!adIsLive(ad)) {
-    const page = gonePage();
+    const page = gonePage(req);
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
   }
   const hiring = ad.kind === "hiring";
   let business = null;
   if (hiring && ad.business_id) {
-    await employers.recordView(ad.id, req.headers["user-agent"]);
+    if (req.method === "GET") await employers.recordView(ad.id, req.headers["user-agent"]);
     business = await employers.renderAdBusinessLink(ad.business_id);
   }
   const language = pageLanguage(req, ad.lang);
@@ -252,7 +263,7 @@ async function handleAdPage(req, res, id) {
     : undefined;
   const page = detailPage({
     title, description, url, index: hiring && canonical, body, jsonld: structuredData,
-    contactHref, businessLink, language
+    contactHref, businessLink, language, nonce: req.cspNonce
   });
   res.writeHead(page.status, Object.fromEntries(page.headers)); res.end(await page.text());
 }
@@ -272,13 +283,13 @@ async function handleApi(req, res, url) {
           poster_name: account.business.name,
           whatsapp: account.business.whatsapp,
           is_business: true,
-          employer_verified_phone: true
+          employer_verified_phone: account.business.whatsapp === account.phone
         }
       };
     }
     return {
       businessId: null,
-      input: { ...input, kind, whatsapp: account.phone, is_business: false }
+      input: { ...input, kind, whatsapp: input.whatsapp || account.phone, is_business: false }
     };
   }
 
@@ -313,6 +324,7 @@ async function handleApi(req, res, url) {
     const { businessId, input: validationInput } = prepared;
     const validated = validateAd(validationInput);
     if (validated.error) return sendJson(res, 400, { error: validated.error, field: validated.field });
+    if (await employers.blocked(account, validated.ad.whatsapp)) return sendJson(res, 403, { error: "posting_blocked" });
 
     const client = await pool.connect();
     try {
@@ -332,12 +344,12 @@ async function handleApi(req, res, url) {
         validated.ad.job_title, validated.ad.title, validated.ad.area, validated.ad.salary,
         validated.ad.benefits, validated.ad.can_transfer, validated.ad.residency_title,
         validated.ad.description, validated.ad.poster_name, validated.ad.whatsapp,
-        validated.ad.age
+        validated.ad.age, account.id, validated.ad.whatsapp === account.phone
       ];
       await client.query(`insert into ads
         (id, business_id, kind, lang, category, job_title, title, area, salary, benefits, can_transfer,
-         residency_title, description, poster_name, whatsapp, age)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, values);
+         residency_title, description, poster_name, whatsapp, age, account_id, whatsapp_verified)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, values);
       if (businessId) await client.query("insert into ad_stats (ad_id) values ($1) on conflict (ad_id) do nothing", [id]);
       await client.query("commit");
       return sendJson(res, 201, { id, status: "live" });
@@ -353,11 +365,10 @@ async function handleApi(req, res, url) {
     const account = await employers.resolveSession(req);
     if (!account) return sendJson(res, 401, { error: "login_required" });
     const id = editRoute[1];
-    const ownerSql = `((kind = 'seeking' and business_id is null and whatsapp = $2)
-      or (kind = 'hiring' and business_id = $3))`;
+    const ownerSql = `account_id = $2`;
     const existing = await pool.query(
       `select kind from ads where id = $1 and ${ownerSql}`,
-      [id, account.phone, account.business?.id || null]
+      [id, account.id]
     );
     if (!existing.rowCount) return sendJson(res, 404, { error: "not_found" });
     const input = await readJson(req);
@@ -366,16 +377,16 @@ async function handleApi(req, res, url) {
     const validated = validateAd(prepared.input);
     if (validated.error) return sendJson(res, 400, { error: validated.error, field: validated.field });
     const a = validated.ad;
+    if (await employers.blocked(account, a.whatsapp)) return sendJson(res, 403, { error: "posting_blocked" });
     const result = await pool.query(
       `update ads set business_id = $2, lang = $3, category = $4, job_title = $5, title = $6,
         area = $7, salary = $8, benefits = $9, can_transfer = $10, residency_title = $11,
-        description = $12, poster_name = $13, whatsapp = $14, age = $15
-       where id = $1 and ((kind = 'seeking' and business_id is null and whatsapp = $16)
-         or (kind = 'hiring' and business_id = $17)) and hidden = false
+        description = $12, poster_name = $13, whatsapp = $14, age = $15, whatsapp_verified = $17
+       where id = $1 and account_id = $16 and hidden = false
        returning id`,
       [id, prepared.businessId, a.lang, a.category, a.job_title, a.title, a.area, a.salary,
         a.benefits, a.can_transfer, a.residency_title, a.description, a.poster_name, a.whatsapp, a.age,
-        account.phone, account.business?.id || null]
+        account.id, a.whatsapp === account.phone]
     );
     if (!result.rowCount) return sendJson(res, 404, { error: "not_found" });
     return sendJson(res, 200, { id, updated: true });
@@ -388,6 +399,8 @@ async function handleApi(req, res, url) {
       const client = await pool.connect();
       try {
         await client.query("begin");
+        const reporterHash = keyedHash(getClientIp(req), "reporter");
+        await client.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [`reporter:${reporterHash}`]);
         const ad = await client.query(
           "select id from ads where id = $1 and hidden = false and expires_at > now() for update",
           [id]
@@ -396,7 +409,12 @@ async function handleApi(req, res, url) {
           await client.query("rollback");
           return sendJson(res, 404, { error: "not_found" });
         }
-        await client.query("insert into reports (ad_id) values ($1)", [id]);
+        const recent = await client.query("select count(*)::int as count from reports where reporter_hash=$1 and created_at>now()-interval '24 hours'", [reporterHash]);
+        if (recent.rows[0].count >= 25) {
+          await client.query("rollback");
+          return sendJson(res, 429, { error: "report_rate_limit" });
+        }
+        await client.query("insert into reports (ad_id,reporter_hash) values ($1,$2) on conflict(ad_id,reporter_hash) do nothing", [id, reporterHash]);
         const reports = await client.query("select count(*)::int as count from reports where ad_id = $1", [id]);
         if (reports.rows[0].count >= 3) await client.query("update ads set hidden = true where id = $1", [id]);
         await client.query("commit");
@@ -415,7 +433,7 @@ async function handleSitemap(res) {
   const rows = await pool.query(`select id, created_at from ads
     where kind = 'hiring' and hidden = false and expires_at > now()
     order by created_at desc limit 5000`);
-  const canonical = `<url><loc>${rootUrl}</loc><changefreq>hourly</changefreq></url>`;
+  const canonical = `<url><loc>${rootUrl}</loc><changefreq>hourly</changefreq></url><url><loc>${rootUrl}privacy</loc></url>`;
   const adUrls = rows.rows.map(row => `<url><loc>${rootUrl}a/${row.id}</loc><lastmod>${new Date(row.created_at).toISOString().slice(0, 10)}</lastmod></url>`).join("");
   const businessUrls = (await employers.listBusinessSlugs()).map(row =>
     `<url><loc>${rootUrl}b/${encodeURIComponent(row.slug)}</loc><lastmod>${new Date(row.created_at).toISOString().slice(0, 10)}</lastmod></url>`
@@ -432,73 +450,101 @@ const mimeTypes = {
   ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8"
 };
 
-async function serveStatic(res, pathname, language = "en") {
+async function serveStatic(res, pathname, language = "en", { status = 200, versioned = false } = {}) {
   const relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
   const path = resolve(root, relative);
-  if (!path.startsWith(root + sep) && path !== resolve(root, "index.html")) return sendText(res, 400, "bad path");
+  if (!path.startsWith(root + sep) && path !== resolve(root, "index.html")) return sendPage(res, errorPage(400, language));
   try {
     const fs = await import("node:fs/promises");
     const stat = await fs.stat(path);
-    if (!stat.isFile()) return sendText(res, 404, "not found");
-    const home = path === resolve(root, "index.html")
-      ? (await fs.readFile(path, "utf8"))
+    if (!stat.isFile()) return sendPage(res, errorPage(404, language));
+    const isHtml = extname(path) === ".html";
+    let home = isHtml ? (await fs.readFile(path, "utf8"))
         .replace("<!-- script-font-preloads -->", fontPreloads(language, { includeLatin: false }))
         .replace('<html lang="en" dir="ltr">', `<html lang="${language}" dir="${["ar", "ur"].includes(language) ? "rtl" : "ltr"}">`)
       : null;
-    res.writeHead(200, {
+    if (home && ["ar", "ur"].includes(language) && !home.includes('href="/fonts/readex-pro-arabic-400-normal.woff2"')) {
+      home = home.replace("</head>", `${fontPreloads(language, { includeLatin: false })}</head>`);
+    }
+    if (path === resolve(root, "index.html")) {
+      const strings = STRINGS[language] || STRINGS.en;
+      const title = `Serve Kuwait · ${strings.tagline}`;
+      const description = strings.tagline + " " + strings.footer;
+      home = home.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`)
+        .replace(/href="\/privacy(?:\?lang=(?:en|ar|ur|tl))?"/g, `href="/privacy?lang=${language}"`)
+        .replace(/(<meta (?:name="description"|property="og:description") content=")[^"]*"/g, `$1${esc(description)}"`)
+        .replace(/(<meta property="og:title" content=")[^"]*"/, `$1${esc(title)}"`)
+        .replace("</head>", `<meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(description)}"><meta name="twitter:image" content="${siteUrl}/assets/og.png"></head>`);
+    }
+    res.writeHead(status, {
       "content-type": mimeTypes[extname(path)] || "application/octet-stream",
       "content-length": home === null ? stat.size : Buffer.byteLength(home),
-      "cache-control": home !== null ? "no-cache" : extname(path) === ".woff2" ? "public, max-age=31536000, immutable" : "public, max-age=300",
+      "cache-control": isHtml ? "private, no-store, must-revalidate" : extname(path) === ".woff2" || versioned ? "public, max-age=31536000, immutable" : "public, max-age=300",
       "x-content-type-options": "nosniff",
       "referrer-policy": "strict-origin-when-cross-origin"
     });
     if (home !== null) return res.end(home);
     createReadStream(path).pipe(res);
-  } catch { sendText(res, 404, "not found"); }
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return sendPage(res, errorPage(404, language));
+    throw error;
+  }
 }
 
 const server = createServer(async (req, res) => {
+  applySecurityHeaders(req, res);
   try {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.headers.origin) {
-      let sameOrigin = false;
-      try { sameOrigin = new URL(req.headers.origin).host.toLowerCase() === String(req.headers.host || "").toLowerCase(); }
-      catch {}
-      if (!sameOrigin) return sendJson(res, 403, { error: "origin_not_allowed" });
-    }
-    if (url.pathname === "/health") {
+    const isRead = req.method === "GET" || req.method === "HEAD";
+    if (!isProduction()) res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    const forbidden = csrfFailure(req);
+    if (forbidden) return sendJson(res, 403, { error: forbidden });
+    if (url.pathname === "/health" && isRead) {
       await pool.query("select 1");
       return sendJson(res, 200, { ok: true });
     }
-    if ((url.pathname.startsWith("/api/account/") || url.pathname.startsWith("/api/employer/")) &&
+    if ((url.pathname === "/api/account" || url.pathname.startsWith("/api/account/") || url.pathname.startsWith("/api/employer/")) &&
         await employers.handleApi(req, res, url, readJson)) return;
+    if (await adminApi(req, res, url, readJson)) return;
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
-    if (url.pathname === "/sitemap.xml" && req.method === "GET") return await handleSitemap(res);
+    if (url.pathname === "/sitemap.xml" && isRead) return await handleSitemap(res);
+    if (url.pathname === "/robots.txt" && isRead) {
+      return sendText(res, 200, `User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /contact/\nDisallow: /delete/\nDisallow: /status/\nSitemap: ${siteUrl}/sitemap.xml\n`);
+    }
+    if (url.pathname === "/privacy" && isRead) return sendPage(res, privacyPage(pageLanguage(req)));
+    if ((url.pathname === "/admin" || url.pathname === "/admin.html") && isRead) {
+      const account = await employers.resolveSession(req);
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      return serveStatic(res, "/admin.html", pageLanguage(req), { status: !account ? 401 : employers.isAdmin(account) ? 200 : 403 });
+    }
     const contact = url.pathname.match(/^\/contact\/([0-9a-f-]{36})$/i);
     if (contact && req.method === "GET") {
       return await employers.contactRedirect(req, res, contact[1], url.searchParams.get("text"), req.headers["user-agent"]);
     }
     const businessPage = url.pathname.match(/^\/b\/([^/]+)$/);
-    if (businessPage && req.method === "GET") {
-      return await employers.renderBusinessPage(res, businessPage[1], url, siteUrl);
+    if (businessPage && isRead) {
+      return await employers.renderBusinessPage(res, businessPage[1], url, siteUrl, req.cspNonce);
     }
     const adPage = url.pathname.match(/^\/a\/([^/]+)$/);
-    if (adPage && req.method === "GET") return await handleAdPage(req, res, adPage[1]);
-    if (req.method !== "GET" && req.method !== "HEAD") return sendText(res, 405, "method not allowed");
-    return await serveStatic(res, url.pathname, pageLanguage(req));
+    if (adPage && isRead) return await handleAdPage(req, res, adPage[1]);
+    if (req.method !== "GET" && req.method !== "HEAD") return sendPage(res, errorPage(405, pageLanguage(req)));
+    return await serveStatic(res, url.pathname, pageLanguage(req), { versioned: /^[\w.-]+$/.test(url.searchParams.get("v") || "") });
   } catch (error) {
     if (res.headersSent) return res.destroy();
-    if (error.status) return sendJson(res, error.status, { error: error.message });
-    console.error("Request failed", req.method, req.url, error.code || error.name);
-    return sendJson(res, 500, { error: "server_error" });
+    if (!error.status || error.status >= 500) console.error("Request failed", req.method, error.code || error.name);
+    if (req.url.startsWith("/api/")) return sendJson(res, error.status || 500, { error: error.status ? error.message : "server_error" });
+    return sendPage(res, errorPage(error.status || 500, pageLanguage(req)));
   }
 });
 
+let stopCleanup;
 async function start() {
+  if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET is required");
   await pool.query(
     "insert into app_settings (id, require_verification) values (1, false) on conflict (id) do nothing"
   );
   server.listen(port, "0.0.0.0", () => console.log(`Serve Kuwait listening on port ${port}`));
+  stopCleanup = startCleanup(pool);
 }
 
 start().catch(async error => {
@@ -508,6 +554,7 @@ start().catch(async error => {
 });
 
 async function shutdown() {
+  stopCleanup?.();
   server.close();
   await pool.end();
 }

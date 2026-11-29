@@ -12,8 +12,22 @@ import {
   uuid
 } from "drizzle-orm/pg-core";
 
+export const accounts = pgTable("accounts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  phone: text("phone"),
+  email: text("email"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  uniqueIndex("accounts_phone_uidx").on(table.phone),
+  uniqueIndex("accounts_email_uidx").on(table.email),
+  check("accounts_verified_identity_check", sql`${table.phone} is not null or ${table.email} is not null`),
+  check("accounts_email_normalized_check", sql`${table.email} is null or (${table.email} = lower(${table.email}) and char_length(${table.email}) <= 254)`)
+]);
+
 export const businesses = pgTable("businesses", {
   id: uuid("id").defaultRandom().primaryKey(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
   phone: text("phone").notNull(),
   slug: text("slug").notNull(),
   name: text("name").notNull(),
@@ -24,7 +38,8 @@ export const businesses = pgTable("businesses", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, table => [
-  uniqueIndex("businesses_phone_uidx").on(table.phone),
+  uniqueIndex("businesses_account_uidx").on(table.accountId),
+  index("businesses_contact_phone_idx").on(table.phone),
   uniqueIndex("businesses_slug_uidx").on(table.slug),
   check("businesses_phone_check", sql`${table.phone} ~ '^(965[0-9]{8}|91[0-9]{10}|63[0-9]{10}|92[0-9]{10}|20[0-9]{10}|880[0-9]{10}|94[0-9]{9}|977[0-9]{10}|966[0-9]{9}|971[0-9]{9}|973[0-9]{8}|974[0-9]{8}|968[0-9]{8}|962[0-9]{9}|961[0-9]{8}|963[0-9]{9})$'`),
   check("businesses_name_check", sql`char_length(trim(${table.name})) between 2 and 80`),
@@ -35,6 +50,7 @@ export const businesses = pgTable("businesses", {
 
 export const ads = pgTable("ads", {
   id: uuid("id").defaultRandom().primaryKey(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
   businessId: uuid("business_id").references(() => businesses.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull().default(sql`now() + interval '30 days'`),
@@ -51,6 +67,7 @@ export const ads = pgTable("ads", {
   description: text("description").notNull(),
   posterName: text("poster_name").notNull(),
   whatsapp: text("whatsapp").notNull(),
+  whatsappVerified: boolean("whatsapp_verified").notNull().default(false),
   age: integer("age"),
   featured: boolean("featured").notNull().default(false),
   hidden: boolean("hidden").notNull().default(false)
@@ -58,6 +75,7 @@ export const ads = pgTable("ads", {
   index("ads_live_idx").on(table.createdAt).where(sql`${table.hidden} = false`),
   index("ads_kind_idx").on(table.kind, table.createdAt).where(sql`${table.hidden} = false`),
   index("ads_whatsapp_recent_idx").on(table.whatsapp, table.createdAt),
+  index("ads_account_idx").on(table.accountId, table.createdAt),
   check("ads_kind_check", sql`${table.kind} in ('hiring','seeking')`),
   check("ads_lang_check", sql`${table.lang} in ('en','ar','hi','ur','tl')`),
   check("ads_title_length_check", sql`char_length(${table.title}) between 2 and 70`),
@@ -77,9 +95,11 @@ export const ads = pgTable("ads", {
 export const reports = pgTable("reports", {
   id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  adId: uuid("ad_id").notNull().references(() => ads.id, { onDelete: "cascade" })
+  adId: uuid("ad_id").notNull().references(() => ads.id, { onDelete: "cascade" }),
+  reporterHash: text("reporter_hash")
 }, table => [
-  index("reports_ad_idx").on(table.adId)
+  index("reports_ad_idx").on(table.adId),
+  uniqueIndex("reports_unique_reporter_idx").on(table.adId, table.reporterHash)
 ]);
 
 export const appSettings = pgTable("app_settings", {
@@ -89,17 +109,12 @@ export const appSettings = pgTable("app_settings", {
   check("app_settings_singleton_check", sql`${table.id} = 1`)
 ]);
 
-export const waInbox = pgTable("wa_inbox", {
-  wamid: text("wamid").primaryKey(),
-  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-  fromPhone: text("from_phone").notNull(),
-  body: text("body"),
-  handled: text("handled")
-});
-
 export const employerOtpChallenges = pgTable("employer_otp_challenges", {
   id: uuid("id").defaultRandom().primaryKey(),
-  phone: text("phone").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  method: text("method").notNull().default("phone"),
+  accountId: uuid("account_id").references(() => accounts.id, { onDelete: "cascade" }),
   codeHash: text("code_hash").notNull(),
   attempts: integer("attempts").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -107,7 +122,9 @@ export const employerOtpChallenges = pgTable("employer_otp_challenges", {
   consumedAt: timestamp("consumed_at", { withTimezone: true })
 }, table => [
   index("employer_otp_phone_created_idx").on(table.phone, table.createdAt),
-  check("employer_otp_attempts_check", sql`${table.attempts} between 0 and 5`)
+  index("login_otp_email_created_idx").on(table.email, table.createdAt),
+  check("employer_otp_attempts_check", sql`${table.attempts} between 0 and 5`),
+  check("login_otp_method_identifier_check", sql`(${table.method} = 'phone' and ${table.phone} is not null and ${table.email} is null) or (${table.method} = 'email' and ${table.email} is not null and ${table.phone} is null)`)
 ]);
 
 export const employerOtpSendEvents = pgTable("employer_otp_send_events", {
@@ -122,12 +139,26 @@ export const employerOtpSendEvents = pgTable("employer_otp_send_events", {
 
 export const employerSessions = pgTable("employer_sessions", {
   tokenHash: text("token_hash").primaryKey(),
-  phone: text("phone").notNull(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  phone: text("phone"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
 }, table => [
   index("employer_sessions_phone_idx").on(table.phone),
+  index("sessions_account_idx").on(table.accountId),
   index("employer_sessions_expires_idx").on(table.expiresAt)
+]);
+
+export const blockedIdentities = pgTable("blocked_identities", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  kind: text("kind").notNull(),
+  identityHash: text("identity_hash").notNull(),
+  label: text("label").notNull(),
+  createdBy: uuid("created_by").references(() => accounts.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  uniqueIndex("blocked_identity_hash_uidx").on(table.identityHash),
+  check("blocked_identity_kind_check", sql`${table.kind} in ('phone','email')`)
 ]);
 
 export const adStats = pgTable("ad_stats", {

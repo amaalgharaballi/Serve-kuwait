@@ -1,6 +1,7 @@
 import { STRINGS } from "../public/i18n.js";
 import { formatInternationalPhone } from "../public/phone.js";
 import { brandFontHead } from "../public/font-assets.js";
+import { LAUNCH_STRINGS } from "../public/launch-i18n.js";
 
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -53,7 +54,7 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
   <a class="text-button back-link" href="/?lang=${language}#ad-${esc(ad.id)}">${esc(t("backToList"))}</a>`;
 }
 
-export function detailPage({ title, description, url, index, body, jsonld, status = 200, contactHref, businessLink, language = "en" }) {
+export function detailPage({ title, description, url, index, body, jsonld, status = 200, contactHref, businessLink, language = "en", nonce = "", pageClass = "public-ad-page", ogType = "website" }) {
   if (contactHref) body = body.replace(/href="https:\/\/wa\.me\/[^"]*"/, `href="${esc(contactHref)}"`);
   if (businessLink) {
     const end = body.indexOf('<div class="acts ad-contact">');
@@ -61,6 +62,7 @@ export function detailPage({ title, description, url, index, body, jsonld, statu
   }
   const path = new URL(url).pathname;
   const image = `${new URL(url).origin}/assets/og.png`;
-  const html = `<!doctype html><html lang="${language}" dir="${["ar", "ur"].includes(language) ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}">${index ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${esc(url)}"><meta property="og:type" content="website"><meta property="og:site_name" content="Serve Kuwait"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${esc(image)}"><meta name="twitter:card" content="summary_large_image"><link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg">${brandFontHead(language)}${jsonld ? `<script type="application/ld+json">${jsonld}</script>` : ""}</head><body>${siteHeader(language)}<main class="wrap public-ad-page">${languageNavigation(path, language)}${body}</main><footer><div class="wrap"><p class="trust">${esc(translate(language, "footer"))}</p></div></footer></body></html>`;
+  const legal = LAUNCH_STRINGS[language] || LAUNCH_STRINGS.en;
+  const html = `<!doctype html><html lang="${language}" dir="${["ar", "ur"].includes(language) ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}">${index ? "" : '<meta name="robots" content="noindex">'}<link rel="canonical" href="${esc(url)}"><meta property="og:type" content="${esc(ogType)}"><meta property="og:site_name" content="Serve Kuwait"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${esc(image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(description)}"><meta name="twitter:image" content="${esc(image)}"><link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg"><link rel="apple-touch-icon" href="/assets/serve-app-icon.svg"><meta name="theme-color" content="#0E4C92">${brandFontHead(language)}${jsonld ? `<script type="application/ld+json" nonce="${esc(nonce)}">${jsonld}</script>` : ""}</head><body>${siteHeader(language)}<main class="wrap ${esc(pageClass)}">${languageNavigation(path, language)}${body}</main><footer><div class="wrap"><p class="trust">${esc(translate(language, "footer"))}</p><a class="footer-privacy" href="/privacy?lang=${language}">${esc(legal.privacyLink)}</a></div></footer></body></html>`;
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store, must-revalidate", "x-content-type-options": "nosniff", vary: "Cookie" } });
 }

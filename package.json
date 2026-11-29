@@ -11,7 +11,9 @@
     "test": "node scripts/smoke-test.mjs",
     "test:api": "node scripts/test-api-flows.mjs",
     "test:ui": "node scripts/test-account-ui.mjs",
-    "test:fonts": "node scripts/test-brand-fonts.mjs"
+    "test:fonts": "node scripts/test-brand-fonts.mjs",
+    "test:launch": "node scripts/test-launch.mjs",
+    "test:launch-ui": "node scripts/test-launch-ui.mjs"
   },
   "repository": {
     "type": "git",
@@ -24,9 +26,10 @@
   },
   "homepage": "https://github.com/amaalgharaballi/Serve-kuwait#readme",
   "dependencies": {
-    "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
-    "pg": "^8.23.1",
-    "wrangler": "^4.168.0"
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.11"
   }
 }

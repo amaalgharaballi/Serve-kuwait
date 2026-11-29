@@ -1,5 +1,5 @@
 // Keep the server-rendered heads and in-app language changes on the same font files.
-export const BRAND_STYLESHEET = "/styles.css?v=readex-swap-1";
+export const BRAND_STYLESHEET = "/styles.css?v=launch-2";
 export const BRAND_FONT_WEIGHTS = [400, 500, 600];
 
 export function brandFontUrls(language = "en", { includeLatin = true } = {}) {

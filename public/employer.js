@@ -1,4 +1,5 @@
 import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=calm-design-1";
+import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { adActions, showInlineError } from "./presentation.js?v=calm-design-1";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -8,7 +9,7 @@ import {
   initializePhoneControl,
   isValidInternationalPhone,
   splitInternationalPhone
-} from "./phone.js?v=worker-contact-samples-2";
+} from "./phone.js?v=launch-2";
 
 export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, getLanguage, areaOptions, areaLabel, jobLabel, onPostJob, onReady, onClose, onLogout, onEditAd, onAccountReady, onAccountChange, onWorkerAds, onShowBusiness, onBrowse }) {
   const model = {
@@ -17,7 +18,13 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     jobs: [],
     loginAvailable: true,
     devFixedOtp: false,
+    devFixedEmailOtp: false,
     phone: "",
+    email: "",
+    defaultMethod: "phone",
+    phoneLoginAvailable: true,
+    emailLoginAvailable: false,
+    method: "phone",
     view: "login",
     notice: "",
     invalidField: ""
@@ -26,7 +33,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
   let flowSequence = 0;
 
   const language = () => EMPLOYER_STRINGS[getLanguage()] || EMPLOYER_STRINGS.en;
-  const text = (key, vars = {}) => String(language()[key] ?? EMPLOYER_STRINGS.en[key] ?? key)
+  const text = (key, vars = {}) => String(language()[key] ?? EMPLOYER_STRINGS.en[key] ?? LAUNCH_STRINGS[getLanguage()]?.[key] ?? LAUNCH_STRINGS.en[key] ?? key)
     .replace(/\{(\w+)\}/g, (match, name) => vars[name] ?? match);
   const formatWait = seconds => {
     const wait = Math.max(1, Number(seconds) || 1);
@@ -56,40 +63,79 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
   }
 
   function renderLogin() {
-    if (!model.loginAvailable) {
-      root.innerHTML = `<div class="employer-panel"><p>${esc(text("comingSoon"))}</p></div>`;
-      return;
-    }
     const parsedPhone = splitInternationalPhone(model.phone);
-    root.innerHTML = `<form data-employer-form="phone" class="employer-panel" novalidate>
-      <p class="sub">${esc(text("loginIntro"))}</p>
-      ${model.devFixedOtp ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : ""}
-      <label>${esc(text("phone"))}<div class="phone-control" data-phone-control dir="ltr">
+    if (!model.method) model.method = model.defaultMethod;
+    root.innerHTML = `<form data-employer-form="identity" class="employer-panel" novalidate>
+      ${(model.method === "email" ? model.devFixedEmailOtp : model.devFixedOtp) ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : ""}
+      <p class="sub" data-login-intro>${esc(text(model.method === "email" ? "signInIntroEmail" : "signInIntroPhone"))}</p>
+      <label>${esc(text("signInMethod"))}<select name="method" data-login-method><option value="email"${model.method === "email" ? " selected" : ""}${!model.emailLoginAvailable ? " disabled" : ""}>${esc(text("methodEmail"))}</option><option value="phone"${model.method === "phone" ? " selected" : ""}${!model.phoneLoginAvailable ? " disabled" : ""}>${esc(text("methodPhone"))}</option></select></label>
+      <button type="button" class="text-button" data-method-toggle>${esc(text(model.method === "email" ? "usePhone" : "useEmail"))}</button>
+      <p class="small" data-login-availability${(model.method === "email" ? model.emailLoginAvailable : model.phoneLoginAvailable) ? " hidden" : ""}>${esc(text(model.method === "email" ? "emailUnavailable" : "phoneUnavailable"))}</p>
+      <label data-login-email${model.method !== "email" ? " hidden" : ""}>${esc(text("email"))}<input name="email" type="email" autocomplete="email" value="${esc(model.email)}" dir="ltr"></label>
+      <label data-login-phone${model.method !== "phone" ? " hidden" : ""}>${esc(text("phone"))}<div class="phone-control" data-phone-control dir="ltr">
         <select name="phone_country" data-phone-country></select>
         <input name="phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr" required>
       </div></label>
       <p class="err" id="employerFormError" role="alert">${esc(model.notice)}</p>
-      <div class="acts"><button class="primary" type="submit">${esc(text("sendCode"))}</button></div>
+      <div class="acts"><button class="primary" type="submit">${esc(text(model.method === "email" ? "getCodeEmail" : "sendCode"))}</button></div>
     </form>`;
     initializePhoneControl(root.querySelector("[data-phone-control]"), {
       dialCode: parsedPhone?.dialCode || DEFAULT_PHONE_COUNTRY.dialCode,
       number: parsedPhone?.nationalNumber || ""
     });
+    root.querySelector("[data-login-method]").addEventListener("change", event => {
+      model.method = event.target.value;
+      root.querySelector("[data-login-email]").hidden = model.method !== "email";
+      root.querySelector("[data-login-phone]").hidden = model.method !== "phone";
+      root.querySelector(".err").textContent = "";
+      root.querySelector("[data-login-intro]").textContent=text(model.method === "email" ? "signInIntroEmail" : "signInIntroPhone");
+      root.querySelector("[data-login-availability]").textContent=text(model.method === "email" ? "emailUnavailable" : "phoneUnavailable");
+      root.querySelector("[data-login-availability]").hidden=model.method === "email" ? model.emailLoginAvailable : model.phoneLoginAvailable;
+      root.querySelector('[type="submit"]').textContent=text(model.method === "email" ? "getCodeEmail" : "sendCode");
+      const hint=root.querySelector(".test-hint");
+      if (hint) hint.hidden=!(model.method === "email" ? model.devFixedEmailOtp : model.devFixedOtp);
+      root.querySelector("[data-method-toggle]").textContent=text(model.method === "email" ? "usePhone" : "useEmail");
+    });
+    root.querySelector("[data-method-toggle]").addEventListener("click", () => {
+      const select=root.querySelector("[data-login-method]");
+      select.value=model.method==="email"?"phone":"email";
+      select.dispatchEvent(new Event("change",{bubbles:true}));
+    });
   }
 
   function renderCode() {
     root.innerHTML = `<form data-employer-form="code" class="employer-panel" novalidate>
-      <p class="sub">${esc(text("codeSent"))}</p>
-      ${model.devFixedOtp ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : ""}
+      <p class="sub">${esc(text(model.method === "email" ? "codeSentEmail" : "codeSentPhone"))}</p>
+      ${model.method === "email" ? (model.devFixedEmailOtp ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : "") : (model.devFixedOtp ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : "")}
       <label>${esc(text("code"))}<input name="code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6" required></label>
       <p class="err" id="employerFormError" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(text("verifyCode"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
     </form>`;
   }
 
+  function renderLinkPhone() {
+    root.innerHTML = `<form data-employer-form="link-phone" class="employer-panel" novalidate>
+      <p class="sub">${esc(text("verifyWhatsApp"))}</p>
+      <label>${esc(text("phone"))}<div class="phone-control" data-link-phone dir="ltr"><select name="phone_country" data-phone-country></select><input name="phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" required></div></label>
+      <p class="err" role="alert">${esc(model.notice)}</p>
+      <div class="acts"><button class="primary" type="submit">${esc(text("sendCode"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
+    </form>`;
+    initializePhoneControl(root.querySelector("[data-link-phone]"));
+  }
+
+  function renderLinkCode() {
+    root.innerHTML = `<form data-employer-form="link-code" class="employer-panel" novalidate>
+      <p class="sub">${esc(text("codeSent"))}</p>
+      ${model.devFixedOtp ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : ""}
+      <label>${esc(text("code"))}<input name="code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6" required></label>
+      <p class="err" role="alert">${esc(model.notice)}</p>
+      <div class="acts"><button class="primary" type="submit">${esc(text("verifyCode"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
+    </form>`;
+  }
+
   function renderProfile() {
     const business = model.business || {};
-    const phone = splitInternationalPhone(model.phone);
+    const phone = splitInternationalPhone(business.whatsapp || model.phone);
     const options = areaOptions().map(area =>
       `<option value="${esc(area)}"${business.area === area ? " selected" : ""}>${esc(areaLabel(area))}</option>`
     ).join("");
@@ -99,13 +145,17 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       <label>${esc(text("area"))}<select name="area" required><option value="">${esc(text("area"))}</option>${options}</select></label>
       <label>${esc(text("about"))}<textarea name="about" maxlength="180" required>${esc(business.about || "")}</textarea></label>
       <label>${esc(text("instagram"))}<input name="instagram" maxlength="31" autocomplete="off" dir="ltr" value="${esc(business.instagram ? `@${business.instagram}` : "")}"></label>
-      <label>${esc(text("phone"))}<div class="phone-control phone-control-static" dir="ltr">
-        <span class="phone-code">${phone ? `${phone.country.flag} +${phone.dialCode}` : ""}</span>
-        <span class="phone-national" dir="ltr">${esc(phone?.nationalNumber || formatInternationalPhone(model.phone))}</span>
+      <label>${esc(text("contactWhatsApp"))}<div class="phone-control" data-business-phone dir="ltr">
+        <select name="whatsapp_country" data-phone-country></select>
+        <input name="whatsapp_number" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" value="${esc(phone?.nationalNumber || "")}" required>
       </div></label>
       <p class="err" id="employerFormError" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(business.id ? text("save") : text("saveProfile"))}</button><button type="button" class="text-button" data-employer-action="back">${esc(text("back"))}</button></div>
     </form>`;
+    initializePhoneControl(root.querySelector("[data-business-phone]"), {
+      dialCode: phone?.dialCode || DEFAULT_PHONE_COUNTRY.dialCode,
+      number: phone?.nationalNumber || ""
+    });
   }
 
   function jobState(job) {
@@ -144,6 +194,8 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
           <button type="button" class="text-button" data-employer-action="edit">${esc(text("editShort"))}</button>
         </div>
         <p dir="auto">${esc(business.about)}</p>
+        <div class="account-identities">${model.email ? `<span dir="ltr">${esc(text("email"))}: ${esc(model.email)} · ${esc(text("verified"))}</span>` : ""}${model.phone ? `<span dir="ltr">${esc(text("phone"))}: ${esc(formatInternationalPhone(model.phone))} · ${esc(text("verified"))}</span>` : ""}</div>
+        ${!model.phone ? `<button type="button" class="text-button" data-employer-action="link-phone">${esc(text("verifyWhatsApp"))}</button>` : ""}
         <p class="account-contact" dir="ltr">${esc(formatInternationalPhone(business.whatsapp))}</p>
         <div class="profile-links">
           <a href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(getLanguage())}">${esc(text("businessPage"))}</a>
@@ -157,6 +209,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       <p class="err" role="status">${esc(model.notice)}</p>
       <div class="account-footer">
         <button type="button" class="text-button" data-employer-action="worker-ads">${esc(text("workerAds"))}</button>
+        <button type="button" class="text-button danger-button" data-employer-action="delete-account">${esc(text("deleteAccount"))}</button>
         <button type="button" class="text-button quiet" data-employer-action="logout">${esc(text("logout"))}</button>
       </div>
     </div>`;
@@ -164,11 +217,13 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
 
   function render() {
     if (model.view === "code") renderCode();
+    else if (model.view === "link-phone") renderLinkPhone();
+    else if (model.view === "link-code") renderLinkCode();
     else if (model.view === "profile") renderProfile();
     else if (model.view === "dashboard") renderDashboard();
     else renderLogin();
     if (dialogTitle) {
-      const titleKey = model.view === "dashboard" ? "dashboardTitle" : model.view === "profile" ? "profileTitle" : "loginTitle";
+      const titleKey = model.view === "dashboard" ? "dashboardTitle" : model.view === "profile" ? "profileTitle" : model.view.startsWith("link-") ? "verifyWhatsApp" : "loginTitle";
       dialogTitle.textContent = text(titleKey);
     }
     applyInvalidField();
@@ -180,6 +235,12 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     model.authenticated = Boolean(data.authenticated);
     model.loginAvailable = data.loginAvailable !== false;
     model.devFixedOtp = data.devFixedOtp === true;
+    model.devFixedEmailOtp = data.devFixedEmailOtp === true;
+    model.email = data.email || "";
+    model.defaultMethod = data.defaultMethod || (data.whatsappConfigured ? "phone" : "email");
+    model.phoneLoginAvailable = data.phoneLoginAvailable !== false;
+    model.emailLoginAvailable = data.emailLoginAvailable === true;
+    if (!model.authenticated) model.method = model.defaultMethod;
     model.business = data.business || null;
     model.phone = data.phone || "";
     model.notice = "";
@@ -249,7 +310,8 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         model.authenticated = Boolean(data.authenticated);
         model.devFixedOtp = data.devFixedOtp === true;
         model.business = data.business || null;
-        model.phone = data.phone || model.business?.phone || model.phone;
+        model.phone = data.phone || "";
+        model.email = data.email || "";
         await onReady?.();
         return;
       } catch {
@@ -267,6 +329,12 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     model.notice = "";
     model.invalidField = "";
     onClose?.(intent, model.business);
+  }
+
+  function linkPhone() {
+    if (!model.authenticated) return open("account");
+    intent="account"; model.view="link-phone"; model.notice=""; model.invalidField="";
+    render(); if (!dialog.open) dialog.showModal();
   }
 
   async function completeLogin() {
@@ -304,6 +372,39 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         model.view = "code";
         model.notice = "";
         model.invalidField = "";
+      } else if (form.dataset.employerForm === "identity") {
+        model.method = values.method;
+        if (model.method === "email") {
+          model.email = String(values.email || "").trim();
+          if (!model.emailLoginAvailable) { model.notice=""; return; }
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(model.email)) { model.notice=text("emailInvalid"); model.invalidField="email"; return; }
+          await api("/api/account/otp/request","POST",{method:"email",email:model.email,lang:getLanguage()});
+        } else {
+          const country=countryByDialCode(values.phone_country);
+          model.phone=composeInternationalPhone(country.dialCode,values.phone);
+          if (!model.phoneLoginAvailable) { model.notice=""; return; }
+          if (!isValidInternationalPhone(model.phone)) { model.notice=text("phoneInvalid",{digits:country.length,code:country.dialCode}); model.invalidField="phone"; return; }
+          await api("/api/account/otp/request","POST",{method:"phone",phone:model.phone,lang:getLanguage()});
+        }
+        model.view="code"; model.notice=""; model.invalidField="";
+      } else if (form.dataset.employerForm === "link-phone") {
+        const country=countryByDialCode(values.phone_country);
+        model.linkPhone=composeInternationalPhone(country.dialCode,values.phone);
+        if (!isValidInternationalPhone(model.linkPhone)) {
+          model.notice=text("phoneInvalid",{digits:country.length,code:country.dialCode});
+          model.invalidField="phone"; return;
+        }
+        await api("/api/account/otp/request","POST",{method:"phone",phone:model.linkPhone,lang:getLanguage(),link:true});
+        model.view="link-code"; model.notice=""; model.invalidField="";
+      } else if (form.dataset.employerForm === "link-code") {
+        const code=String(values.code||"").trim();
+        if (!/^\d{6}$/.test(code)) { model.notice=text("codeRequired"); model.invalidField="code"; return; }
+        const linked=await api("/api/account/otp/verify","POST",{method:"phone",phone:model.linkPhone,code,lang:getLanguage(),link:true});
+        model.phone=linked.phone||model.linkPhone;
+        await refresh();
+        dialog.close();
+        await onAccountReady?.(model.business);
+        return;
       } else if (form.dataset.employerForm === "code") {
         const code = String(values.code || "").trim();
         if (!/^\d{6}$/.test(code)) {
@@ -311,12 +412,13 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
           model.invalidField = "code";
           return;
         }
-        const result = await api("/api/account/otp/verify", "POST", {
-          phone: model.phone,
-          code
-        });
+        const result = await api("/api/account/otp/verify", "POST", model.method === "email"
+          ? {method:"email",email:model.email,code,lang:getLanguage()}
+          : {method:"phone",phone:model.phone,code,lang:getLanguage()});
         model.authenticated = true;
         model.business = result.business || null;
+        model.email = result.email || "";
+        model.phone = result.phone || "";
         model.invalidField = "";
         if (intent === "account") {
           if (model.business) await loadJobs();
@@ -331,6 +433,8 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         const area = String(values.area || "").trim();
         const about = String(values.about || "").trim();
         const instagram = String(values.instagram || "").trim().replace(/^@/, "");
+        const whatsappCountry = countryByDialCode(values.whatsapp_country);
+        const whatsapp = composeInternationalPhone(values.whatsapp_country, values.whatsapp_number);
         if (name.length < 2 || name.length > 80) {
           model.notice = text("businessNameInvalid");
           model.invalidField = "name";
@@ -351,11 +455,17 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
           model.invalidField = "instagram";
           return;
         }
+        if (!isValidInternationalPhone(whatsapp)) {
+          model.notice = text("phoneInvalid", { digits: whatsappCountry.length, code: whatsappCountry.dialCode });
+          model.invalidField = "whatsapp_number";
+          return;
+        }
         const result = await api("/api/account/business", "PUT", {
           name,
           area,
           about,
-          instagram
+          instagram,
+          whatsapp
         });
         model.business = result.business;
         model.invalidField = "";
@@ -371,8 +481,19 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         }
       }
     } catch (error) {
-      if (error.message === "login_coming_soon") model.notice = text("comingSoon");
-      else if (error.message === "phone_invalid") {
+      if (error.message === "posting_blocked") model.notice = text("postingBlocked");
+      else if (error.message === "login_coming_soon") model.notice = text("comingSoon");
+      else if (error.message === "email_unavailable") model.notice = text("emailUnavailable");
+      else if (error.message === "email_invalid") { model.notice = text("emailInvalid"); model.invalidField="email"; }
+      else if (error.message === "identity_in_use") model.notice = text("identityInUse");
+      else if (error.message === "link_session_required") model.notice = text("linkSessionRequired");
+      else if (error.message === "phone_invalid" || error.details?.field === "whatsapp") {
+        if (form.dataset.employerForm === "profile") {
+          const country=countryByDialCode(form.elements.whatsapp_country?.value);
+          model.notice=text("phoneInvalid",{digits:country.length,code:country.dialCode});
+          model.invalidField="whatsapp_number";
+          return;
+        }
         const country = countryByDialCode(form.elements.phone_country?.value);
         model.notice = text("phoneInvalid", { digits: country.length, code: country.dialCode });
         model.invalidField = error.details?.field || "phone";
@@ -414,7 +535,11 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     if (!button) return;
     const action = button.dataset.employerAction;
     if (action === "back") {
-      if (model.view === "code") {
+      if (model.view === "link-code") {
+        model.view="link-phone"; model.notice=""; model.invalidField=""; render();
+      } else if (model.view.startsWith("link-")) {
+        model.view=model.business?"dashboard":"login"; model.notice=""; model.invalidField=""; render();
+      } else if (model.view === "code") {
         model.view = "login";
         model.notice = "";
         model.invalidField = "";
@@ -450,6 +575,11 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       if (!dialog.open) dialog.showModal();
       return;
     }
+    if (action === "link-phone") {
+      model.view="link-phone"; model.notice=""; model.invalidField=""; render();
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
     if (action === "post") {
       if (!model.business) {
         model.view = "profile";
@@ -468,12 +598,22 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       model.business = null;
       model.jobs = [];
       model.phone = "";
+      model.email = "";
       model.view = "login";
       model.notice = "";
       model.invalidField = "";
       render();
       dialog.close();
       await onLogout?.();
+      return;
+    }
+    if (action === "delete-account") {
+      if (!window.confirm(text("deleteAccountConfirm"))) return;
+      try {
+        await api("/api/account", "DELETE", { confirm: true });
+        model.authenticated = false; model.business = null; model.jobs = []; model.phone = ""; model.email = "";
+        dialog.close(); location.assign("/");
+      } catch { model.notice = text("genericError"); render(); }
       return;
     }
     const adId = button.dataset.adId;
@@ -490,8 +630,8 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       await api(`/api/account/ads/${encodeURIComponent(adId)}/${action}`, action === "remove" ? "DELETE" : "POST", {});
       await loadJobs();
       model.notice = "";
-    } catch {
-      model.notice = text("genericError");
+    } catch (error) {
+      model.notice = error.message === "posting_blocked" ? text("postingBlocked") : text("genericError");
     }
     render();
   }
@@ -509,6 +649,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
 
   return {
     open,
+    linkPhone,
     enterWorker,
     close,
     render,
@@ -516,7 +657,12 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     text,
     get business() { return model.business; },
     get devFixedOtp() { return model.devFixedOtp; },
+    get devFixedEmailOtp() { return model.devFixedEmailOtp; },
     get phone() { return model.phone; },
+    get email() { return model.email; },
+    get defaultMethod() { return model.defaultMethod; },
+    get phoneLoginAvailable() { return model.phoneLoginAvailable; },
+    get emailLoginAvailable() { return model.emailLoginAvailable; },
     get authenticated() { return model.authenticated; }
   };
 }

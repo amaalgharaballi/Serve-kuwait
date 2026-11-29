@@ -1,60 +1,88 @@
 # Serve Kuwait
 
-Serve Kuwait is a free, plain-language job board for service jobs in Kuwait. It has no accounts and supports English, Arabic, Urdu, and Filipino.
+A free, multilingual service-job board for people already in Kuwait. English, Arabic, Urdu and Filipino are supported; Arabic and Urdu use right-to-left layouts. Employers need a business profile to post jobs or contact workers. Workers need only an account to post and manage their ads.
 
-## Replit app
+## Replit setup
 
-- `public/` contains the lightweight HTML, CSS, and JavaScript interface.
-- `server/index.js` serves the site, private listing APIs, individual ad pages, the sitemap, and the optional WhatsApp webhook.
-- `server/schema.js` is the Replit PostgreSQL schema source used by Drizzle and Replit's Publish schema flow.
-- `scripts/cleanup.mjs` removes unverified ads older than 24 hours. Expired verified ads stop appearing but retain the existing stored-data retention behavior.
-- `scripts/migrate-from-supabase.mjs` performs an owner-authorized, read-only Supabase export and imports all public and private records into the Replit development database.
+- **Start application** runs `npm run dev` (`node server/index.js`), listening on `0.0.0.0` and `PORT` (default 5000).
+- Autoscale publishing runs that same Node server. Do not add a separate static-site deployment.
+- `public/`: vanilla browser interface and self-hosted Readex Pro fonts.
+- `server/`: same-origin API, accounts, moderation, public HTML pages and cleanup.
+- `server/schema.js`: Drizzle schema for Replit PostgreSQL.
 
-Run the Replit preview with:
+Use Replit Secrets for credentials. Never put secret values in files, client JavaScript, URLs or logs.
+
+| Secret | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Replit-managed PostgreSQL connection; supplied by the database service |
+| `SESSION_SECRET` | Required long random secret for sessions, CSRF, OTP hashes and moderation/rate-limit hashes; keep stable |
+| `RESEND_API_KEY` | Resend transactional-email API key |
+| `EMAIL_FROM` | Sender on a domain already verified in Resend, e.g. `Serve Kuwait <login@servekuwait.com>` |
+| `ADMIN_IDS` | Comma-, semicolon- or newline-separated verified login emails and/or full international phone numbers |
+| `WHATSAPP_TOKEN` | Meta Cloud API access token; add when Meta approves delivery |
+| `WHATSAPP_PHONE_NUMBER_ID` | Meta sending phone-number ID |
+| `WHATSAPP_OTP_TEMPLATE` | Optional approved authentication-template name; default `serve_login` |
+| `WHATSAPP_OTP_LANG` | Optional approved template language; default `en` |
+
+The sender domain must already be approved by the email provider before real email can be delivered. This project does not change DNS or configure the provider. There is no dependency on an interactive Resend integration connection.
+
+When WhatsApp is not configured, email is the default sign-in method. When configured, WhatsApp becomes the default and email remains available. Missing email credentials make email sign-in unavailable in production; the server remains up. Codes are six digits, hashed, valid for five minutes, single-use and invalidated after five wrong attempts. Each identity can request one per minute and five per hour; all methods share a 20-per-IP hourly limit.
+
+### Development-only settings
+
+- `DEV_FIXED_OTP`: defaults on in development. `000000` works only after requesting a code, only when that method's provider token/key is absent. A WhatsApp token disables its shortcut immediately; a Resend key disables the email shortcut immediately. Production refuses both shortcuts even if this setting is on.
+- `SAMPLE_DATA=off` hides sample listings in development. Samples are always off in production, regardless of this setting. They use fake contacts, are labelled, excluded from sitemap and noindex.
+- `GRAPH_VERSION`: optional Meta API version, default `v27.0`.
+- `PORT`: managed server port; defaults to 5000 locally.
+
+## Database and publishing
 
 ```sh
 npm run dev
-```
-
-Apply the schema to the development database with:
-
-```sh
 npm run db:push
 ```
 
-Replit Publish manages the production schema. Do not run development schema commands against production.
+Run `db:push` only against the development database. Replit Publish applies its supported development-to-production **schema diff**. No startup/build-time DDL or custom production migration is used. The startup seed only inserts the `app_settings` singleton (`require_verification=false`) if absent. Do not overwrite production with development data or samples.
 
-Run the read-only smoke tests with `npm test`. The optional end-to-end API test creates and removes temporary test listings in development only; set `REPLIT_DEV_DATABASE_OID` to the OID confirmed from Replit's development database before running `npm run test:api`.
+The retired provider functions, webhook confirmation flow, private management links and migration script are gone. No data is copied from Supabase; no remote Supabase/Cloudflare deployment or data has been changed. Publishing and any domain/DNS cutover remain the owner's decision.
 
-## Data migration gate
+## Ownership and contact privacy
 
-The Replit API keeps removal tokens and verification codes server-side. Public listing responses include only visible, verified, unexpired ads. The posting API preserves the listing rules, per-number rate limit, reporting threshold, and token-protected removal/status checks.
+Accounts have immutable IDs and verified email and/or phone identities. Ads and businesses belong to an account, not merely to a contact number. Email users must enter a supported international WhatsApp contact in their ad/business profile. Such contacts stay internally unverified until that account verifies the matching phone by code.
 
-The data copy must run only after the owner provides `SUPABASE_SERVICE_ROLE_KEY` through Replit Secrets. The import script reads the Supabase tables without changing them, copies ads, reports, the verification setting, and the WhatsApp inbox, then checks exact record counts and contents against the Replit development database. It stops on missing access or mismatches. Never place the service-role key in source files or terminal output.
+Signed-in email users can explicitly verify/link a phone. A link challenge is bound to their active session; an unverified contact is never sufficient to claim another account. Conflicting already-owned identities are rejected without silently merging accounts. Worker phone numbers and contact redirects require an employer account with a business profile. Public job contacts remain public.
 
-To run the copy after the schema is ready, set `REPLIT_DEV_DATABASE_OID` to the database OID confirmed from Replit's development database. The script compares that value to the connected database before it reads or writes any listing data:
+Owners can edit, renew or remove their own ads. Account deletion removes its sessions, ads, reports/stats for those ads, and business page. Minimal hashed block/rate-limit records may remain for abuse prevention. Admin authorization uses only **verified** identities in `ADMIN_IDS`, never unverified contact fields.
+
+## Expiry and moderation
+
+Ads run for 30 days. Every public listing, detail, contact and sitemap query excludes expired or hidden ads; expired ads remain in the owner's account for renewal.
+
+Cleanup runs at startup and hourly while an Autoscale instance is active. It removes expired/used codes, expired sessions and rate-limit events older than two hours; database locking prevents duplicate concurrent cleanup. An idle Autoscale instance need not stay awake: reads still enforce expiry immediately and cleanup runs on its next startup. To run the same one-shot cleanup manually:
 
 ```sh
-REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> node scripts/migrate-from-supabase.mjs
+npm run cleanup
 ```
 
-Keep the Supabase database and Cloudflare Pages deployment intact for rollback. Do not change DNS or retire either provider without the owner's separate approval.
+`/admin` is unlinked and noindex. Only allowlisted authenticated accounts can read moderation data or change it. Three distinct reports hide an ad. Duplicate reports from the same IP do not inflate the count, and reporting is rate limited. Admins can hide, restore, delete, block and unblock identities. Restore resets reports but does not renew an expired ad.
 
-## Scheduled cleanup
+## Security and public pages
 
-Configure a Replit Scheduled Deployment to run `npm run cleanup` hourly (for example, at minute 7). The command is a one-shot job and exits after deleting pending ads older than 24 hours. Replit must apply the schema to the published database before the scheduled deployment is enabled.
+All mutations, including sign-in and reporting, require a signed-cookie CSRF token and same-origin checks. The browser gets its CSRF token from `/api/account/me`; cookies are Secure, HttpOnly and SameSite=Lax. OTPs and provider responses are never logged. Server errors are generic and logs contain only error classifications.
 
-## WhatsApp verification
+Every response has CSP, nosniff, a referrer policy, HSTS and a permissions policy. Production forbids framing; development allows only Replit preview embedding. Scripts, styles and fonts are self-hosted. HTML/API responses are not shared-cacheable; fonts and versioned assets have long immutable caching.
 
-Verification remains governed by `app_settings.require_verification`. The Replit webhook returns not found unless verification is enabled in that setting, `WHATSAPP_ENABLED=true` is explicitly set, and all required owner-provided WhatsApp credentials and the connected business number are configured. Required secret names: `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_TOKEN`, and `WHATSAPP_PHONE_ID`. The configured business number is `WHATSAPP_BUSINESS_NUMBER`. Do not enable verification before the business number and credentials are ready.
+Canonical and social URLs use `https://servekuwait.com`. Home, live job and business pages have metadata; workers/samples/admin are noindex. `/sitemap.xml` lists live job ads, business pages, home and `/privacy`; `/robots.txt` points to it. Preview responses are noindex. Privacy/terms and friendly error pages support all four languages.
 
-## Existing product rules
+## Tests
 
-- Supported languages: English (`en`), Arabic (`ar`), Urdu (`ur`), and Filipino (`tl`).
-- Categories and approved job titles are defined in `public/config.js`; translated labels are in `public/i18n.js`.
-- Out-of-scope work, fee requests, and personal ID numbers remain rejected.
-- Worker listings remain `noindex`; hiring ads include `JobPosting` structured data.
-- The sitemap lists only live hiring ads.
-- Keep the existing no-account experience and business rules.
+```sh
+npm test
+npm run test:fonts
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:api
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:ui
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch-ui
+```
 
-The original `supabase/` schema and Cloudflare Pages functions are retained as historical rollback references; the Replit server does not call them.
+Database-writing tests refuse to run unless the connected database matches the confirmed development OID. They create uniquely named test records and remove only their own fixtures. Delivery tests mock Meta/Resend and do not send paid messages. Real-provider delivery still needs owner credentials and approval.

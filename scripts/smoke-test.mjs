@@ -327,7 +327,7 @@ async function main() {
     const home = await fetch(origin);
     assert.equal(home.status, 200);
     const html = await home.text();
-    assert.match(html, /<title>Serve Kuwait<\/title>/);
+    assert.match(html, /<title>Serve Kuwait · [^<]+<\/title>/);
     assert.match(html, /id="lang"/);
     assert.match(html, /<dialog id="employerDialog"/);
     assert.doesNotMatch(html, /id="employerBtn"/);
@@ -372,8 +372,8 @@ async function main() {
         can_transfer: "ready", in_kuwait: true
       })
     });
-    assert.equal(blockedPost.status, 401);
-    assert.equal((await blockedPost.json()).error, "login_required");
+    assert.equal(blockedPost.status, 403, "Mutating requests without a CSRF token must be rejected before posting.");
+    assert.equal((await blockedPost.json()).error, "csrf_invalid");
 
     const visibleFiles = await Promise.all(["/app.js", "/config.js", "/index.html"].map(path =>
       fetch(`${origin}${path}`).then(response => response.text())

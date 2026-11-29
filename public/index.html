@@ -22,7 +22,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="/styles.css?v=readex-swap-1">
+<link rel="stylesheet" href="/styles.css?v=launch-2">
 </head>
 <body>
 <header><div class="wrap">
@@ -88,6 +88,9 @@
       <label id="posterField"><span id="lName"></span><input name="poster_name" maxlength="60" required></label>
       <label class="s-only"><span data-i18n="fAge"></span><input name="age" type="number" inputmode="numeric" min="18" max="75"></label>
       <div id="accountPhoneSummary" class="account-phone-summary s-only" hidden></div>
+      <label id="workerContactField" class="s-only" hidden><span data-i18n="fWhatsapp"></span><div id="workerContactControl" class="phone-control" dir="ltr">
+        <select name="contact_country" data-phone-country></select><input id="workerContactNumber" name="contact_number" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr" required>
+      </div></label>
       </section>
       <section class="form-section" aria-labelledby="confirmSectionTitle">
       <h2 id="confirmSectionTitle" data-i18n="sectionConfirm"></h2>
@@ -100,13 +103,18 @@
       </div>
       </section>
       <div id="workerInlineAuth" class="worker-inline-auth" hidden>
-        <p data-i18n="workerSignInIntro"></p>
+        <p id="workerAuthIntro" data-i18n="workerSignInIntro"></p>
         <p id="workerTestHint" class="test-hint" hidden></p>
         <label><span data-i18n="fWhatsapp"></span><div id="workerLoginPhoneControl" class="phone-control" dir="ltr">
           <select name="worker_phone_country" data-phone-country></select>
           <input id="workerLoginPhone" name="worker_phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr">
         </div></label>
+        <label id="workerLoginEmailLabel" hidden><span data-i18n="email"></span><input id="workerLoginEmail" name="worker_email" type="email" autocomplete="email" dir="ltr"></label>
+        <p id="workerMethodAvailability" class="small" hidden></p>
+        <label><span data-i18n="signInMethod"></span><select id="workerLoginMethod" name="worker_method"><option value="phone">WhatsApp</option><option value="email">Email</option></select></label>
+        <button type="button" class="text-button" id="workerSwitchMethod"></button>
         <div id="workerCodeStep" hidden>
+          <p id="workerCodeIntro" class="small"></p>
           <label><span data-i18n="verificationCode"></span><input id="workerLoginCode" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6"></label>
           <div class="acts"><button type="button" class="text-button" id="workerChangeNumber" data-i18n="changeNumber"></button></div>
         </div>
@@ -138,7 +146,7 @@
     </div>
     <p class="err" id="myAdsError" role="status"></p>
     <ul class="management-list" id="myAdsList"></ul>
-    <div class="account-footer"><button type="button" class="text-button quiet" id="workerLogout"></button></div>
+    <div class="account-footer"><button type="button" class="text-button" id="workerLinkPhone" data-i18n="verifyWhatsApp" hidden></button><button type="button" class="text-button danger-button" id="workerDeleteAccount" data-i18n="deleteAccount"></button><button type="button" class="text-button quiet" id="workerLogout"></button></div>
     </div>
   </section>
   <section id="myBusiness" class="account-screen" aria-label="My business" hidden><div id="businessContent"></div></section>
@@ -155,8 +163,9 @@
 <footer><div class="wrap">
   <p class="trust" data-i18n="footer">Serve Kuwait is free for workers. Never pay anyone to get a job.</p>
   <details><summary data-i18n="rulesTitle">Rules and privacy</summary><ul id="rules"></ul></details>
+  <nav class="launch-footer-links" aria-label="Legal"><a id="privacyLink" href="/privacy?lang=en">Privacy and terms</a></nav>
 </div></footer>
 
-<script type="module" src="app.js?v=readex-swap-1"></script>
+<script type="module" src="app.js?v=launch-3"></script>
 </body>
 </html>

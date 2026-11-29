@@ -1,29 +1,45 @@
 # Serve Kuwait on Replit
 
-## Run and database
+## Run, publish and database
 
-The **Start application** workflow runs `npm run dev` on port 5000. The server uses the Replit-managed PostgreSQL database through `DATABASE_URL`.
+The **Start application** workflow runs `npm run dev` (`node server/index.js`) on `0.0.0.0` and `PORT` (default 5000). Autoscale starts the same Node server. Leave it running after changes.
 
-`server/schema.js` is the Drizzle schema source. Run `npm run db:push` only against the development database. Replit Publish applies production schema changes through its supported schema flow.
+Use Replit-managed PostgreSQL via `DATABASE_URL`. `server/schema.js` is the Drizzle schema source. Run `npm run db:push` only against development; Replit Publish applies the supported schema diff to production. Never add startup/build-time DDL or a custom production migration. Startup only inserts the missing `app_settings` singleton with `require_verification=false`.
 
-Publishing uses Autoscale and starts the same `node server/index.js` server as the workflow; it listens on `PORT`. On startup, the server inserts only the singleton `app_settings` row with `require_verification = false` if it is missing. This does not copy ads or migrate data from Supabase.
+The owner selected **Asia** for first-publish geography; this choice becomes permanent at first publish. **Do not publish or change DNS/custom domains without the owner's separate approval.** Canonical URLs are `https://servekuwait.com`.
 
-## Migration safety
+## Provider retirement and safety
 
-The browser talks only to the same-origin Replit API. It must never receive database credentials, sign-in codes from server responses, private management tokens, or WhatsApp inbox records.
+Unused Supabase, Cloudflare Pages and Netlify code has been retired from the repository. Do not restore the old private-link or inbound WhatsApp ad-confirmation paths. No Supabase data migration is wanted. Leave remote provider deployments and data untouched; repo cleanup is not permission to retire remote services or change DNS.
 
-The owner selected **Asia** as the first publishing geography. Replit makes this choice permanent at first publish.
+The browser talks only to the same-origin API. Never expose database credentials, provider tokens, OTP hashes, sign-in codes in server responses, other users' session tokens or management secrets. Never log personal data, codes or provider response bodies. Dev hints may show the explicit fixed test code, never real generated codes.
 
-Do not run `scripts/migrate-from-supabase.mjs` until the owner provides the existing Supabase service-role key through Replit Secrets. The script reads source data and writes only to the Replit development database; it reports counts and exact row-match results and leaves Supabase unchanged.
+## Accounts, ownership and rules
 
-Keep the existing Cloudflare deployment and Supabase data intact until the owner separately approves a domain cutover or provider retirement. Do not publish or change DNS as part of routine code work.
+One email or WhatsApp OTP sign-in is used by everyone. Workers need no profile. Employers need a business profile before posting a job or viewing worker contact details. Worker ads themselves remain public; public APIs, ad HTML and contact redirects must not reveal their number without an authenticated employer profile.
 
-## Scheduled cleanup and accounts
+Accounts own ads/businesses by immutable account ID. Verified email/phone identities are separate from an ad/profile's WhatsApp contact. Email users must supply a supported international contact number; entering one does not verify it or claim someone else's account. Explicit phone linking requires its code and the same active account session. Reject conflicting identities without silent merging.
 
-Run `npm run cleanup` as an hourly Replit Scheduled Deployment after the schema is published. It deletes expired OTP, rate-limit, and session records; expired ads are hidden from public reads and retained.
+Only the owner may edit/renew/remove ads or delete the account. Deletion cascades through its business page, ads, sessions and ad reports/stats. Admin access is limited to verified session identities in `ADMIN_IDS`; an unverified contact must never grant admin rights. Blocks prevent posting, edits and renewals, but not signing in to remove one's data.
 
-All posters sign in using the same WhatsApp number and one-time-code flow. Workers need no profile. Job posting and access to worker contact details require a business profile. Worker ads are owned by the session's verified international phone number, and job ads by the session's business. Only that owner may edit, renew, or remove an ad; private management links and the inbound WhatsApp ad-confirmation flow have been retired. Public worker listings and pages must never reveal their contact numbers to visitors without a business profile.
+Keep all four languages (`en`, `ar`, `ur`, `tl`), RTL for Arabic and Urdu, supported phone countries/lengths, approved categories/job titles, scope, no-fee/no-ID validation, 30-day ad duration and per-number posting limits. Keep field-specific localized errors and focus the first invalid field. Account management belongs on full screens; dialogs are for short sign-in/profile tasks.
 
-WhatsApp authentication templates use `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, optional `WHATSAPP_OTP_TEMPLATE` (default `serve_login`) and `WHATSAPP_OTP_LANG` (default `en`). Production without WhatsApp configured shows sign-in unavailable. The fixed `000000` test shortcut is development-only, requires the normal send-code step, and must stop working whenever a WhatsApp token is configured or the app is published.
+## Secrets and sign-in delivery
 
-Keep the existing four languages, categories, safety rules, OTP rate limits, and public browsing experience. Never send or log WhatsApp credentials.
+Owner-managed secrets (names only): `SESSION_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_IDS`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, optional `WHATSAPP_OTP_TEMPLATE` (default `serve_login`) and `WHATSAPP_OTP_LANG` (default `en`). Replit supplies `DATABASE_URL`. Required sender/provider approval is the owner's external setup; do not block implementation waiting for credentials.
+
+Email is default without a WhatsApp token; WhatsApp becomes default when configured, with email secondary. Missing credentials show delivery unavailable in production, without crashing the app. OTPs are six digits, hashed, five-minute expiry, single-use, max five wrong attempts. Sends: one per identity per 60 seconds, five/hour, 20/IP/hour shared between methods. Normalize emails lowercase and phone numbers to supported international digits.
+
+`DEV_FIXED_OTP` defaults on in development only and still requires requesting a code. `000000` is refused in production regardless of settings. A WhatsApp token disables the phone shortcut; a Resend key disables the email shortcut. Never fall back to logging real codes. Samples are development-only, labelled with fake numbers/noindex, excluded from sitemap and forced off in production.
+
+## Cleanup, security and presentation
+
+Cleanup runs at startup/hourly in active server instances and uses a database lock. Expired ads are excluded on every public read, retained for owner renewal; expired/used codes, expired sessions and old rate-limit events are purged. `npm run cleanup` runs the same one-shot job.
+
+All mutations require CSRF and same-origin checks. Cookies are Secure/HttpOnly/SameSite=Lax. Every response has CSP, nosniff, referrer policy and HSTS. Production frame-ancestors is none; development permits Replit preview embedding. Keep assets self-hosted, no remote Google Fonts dependency. Use immutable caching only for fonts/versioned assets and no shared caching for account/HTML/API responses.
+
+Preserve blue `#0E4C92`, gold accent, Dome S and the Readex Pro brand stack. Ship only 400/500/600, font-display swap, no faux bold. All server HTML needs shared CSS, Latin font preloads, plus Arabic preloads for Arabic/Urdu. Keep home/ad/business social metadata, canonical URLs, privacy footer links, branded errors, worker/sample/admin noindex and current sitemap/robots rules.
+
+## Verification
+
+See README for secrets/settings and test commands. `npm test` and `npm run test:fonts` are smoke/font checks. API, launch and browser tests require `REPLIT_DEV_DATABASE_OID` matching the confirmed development database, clean up only their unique fixtures, and mock provider delivery. Check 375px/desktop in all four languages for changed screens. Never claim real WhatsApp/email delivery was tested without configured providers.

@@ -35,14 +35,11 @@ for (const href of brandFontUrls("ar")) {
   assert.equal(bytes.subarray(0, 4).toString(), "wOF2", `${href} must be a valid WOFF2 asset.`);
 }
 assertFontHead(await readFile(new URL("../public/index.html", import.meta.url), "utf8"), "Static home");
-const legacy = await readFile(new URL("../functions/a/[id].ts", import.meta.url), "utf8");
-assertFontHead(legacy, "Retained Cloudflare ad template");
-assert.doesNotMatch(legacy, /font-display:optional/);
 
 // Test real business rendering without creating or modifying any database records.
 const businessService = createEmployerService({
   async query(sql, params) {
-    if (sql.includes("from businesses b")) return { rows: params[0] === "font-check" ? [{
+    if (sql.includes("from businesses where slug=")) return { rows: params[0] === "font-check" ? [{
       id: "font-fixture", slug: "font-check", name: "Font check", area: "Salmiya",
       about: "A presentation-only test fixture.", instagram: null
     }] : [] };

@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { STRINGS } from "../public/i18n.js";
 import { PHONE_COUNTRIES, isValidInternationalPhone, normalizePhoneInput } from "../public/phone.js";
+import { createTestFetch } from "./test-http.mjs";
+const fetch = createTestFetch();
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const expectedOid = process.env.REPLIT_DEV_DATABASE_OID;
@@ -312,7 +314,9 @@ async function main() {
     const loginData = await loginResponse.json();
     assert.equal(loginData.authenticated, true);
     assert.equal(loginData.business, null);
-    assert.doesNotMatch(JSON.stringify(loginData), /\d{6}/, "The OTP code must not be echoed in the login response.");
+    for (const key of ["code","otp","code_hash","token","token_hash"]) {
+      assert.equal(Object.hasOwn(loginData,key),false,"The login response must not expose code or session secrets.");
+    }
     const setCookie = loginResponse.headers.get("set-cookie") || "";
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /Secure/i);
@@ -519,6 +523,7 @@ async function main() {
       assert.equal(retired.status, 404, "Private-link routes must no longer exist.");
     }
     for (const [ad, ownerCookie, input] of [[hiring, cookie, validEmployerAd], [seeking, seeking.cookie, seeking.input]]) {
+      const originalOwner = (await pool.query("select account_id from ads where id=$1", [ad.id])).rows[0].account_id;
       const invalid = await fetch(`${origin}/api/ads/${ad.id}`, {
         method: "PUT", headers: { cookie: ownerCookie, "content-type": "application/json" },
         body: JSON.stringify({ ...input, description: "short" })
@@ -537,8 +542,14 @@ async function main() {
         body: JSON.stringify({ ...input, whatsapp: otherPhone, salary: 250, description: `${marker} updated account-owned ad.` })
       });
       assert.equal(edited.status, 200, await edited.text());
-      const saved = await pool.query("select whatsapp, salary from ads where id = $1", [ad.id]);
-      assert.equal(saved.rows[0].whatsapp, ad.id === hiring.id ? employerPhone : seeking.phone, "Editing cannot transfer ad ownership through a forged contact number.");
+      const saved = await pool.query("select whatsapp, salary, account_id, whatsapp_verified from ads where id = $1", [ad.id]);
+      assert.equal(saved.rows[0].account_id, originalOwner, "Editing a contact must not transfer immutable account ownership.");
+      assert.equal(saved.rows[0].whatsapp, ad.id === hiring.id ? employerPhone : otherPhone);
+      if (ad.id === seeking.id) {
+        assert.equal(saved.rows[0].whatsapp_verified, false, "A different contact is not automatically verified.");
+        assert.equal((await fetch(`${origin}/api/account/ads/${ad.id}`, {headers:{cookie:otherCookie}})).status,404,
+          "The verified owner of a new contact number must not gain someone else's ad.");
+      }
       assert.equal(saved.rows[0].salary, 250);
       const renewed = await postJson(origin, `/api/account/ads/${ad.id}/renew`, {}, { cookie: ownerCookie });
       assert.equal(renewed.status, 200);
@@ -551,7 +562,7 @@ async function main() {
     assert.equal(crossOriginEdit.status, 403);
 
     for (let i = 0; i < 3; i++) {
-      const report = await fetch(`${origin}/api/ads/${hiring.id}/report`, { method: "POST" });
+      const report = await fetch(`${origin}/api/ads/${hiring.id}/report`, { method: "POST", headers: { "x-forwarded-for": `198.51.100.${70+i}` } });
       assert.equal(report.status, 201);
     }
     const afterReports = await fetch(`${origin}/api/ads`).then(response => response.json());
@@ -579,7 +590,7 @@ async function main() {
     const fixedOffOrigin = await startConfigServer({ DEV_FIXED_OTP: "off" });
     const fixedOffStatus = await fetch(`${fixedOffOrigin}/api/account/me`).then(response => response.json());
     assert.equal(fixedOffStatus.devFixedOtp, false, "DEV_FIXED_OTP=off should disable the shortcut.");
-    assert.equal(fixedOffStatus.loginAvailable, true, "Development console OTP remains available when the shortcut is disabled.");
+    assert.equal(fixedOffStatus.loginAvailable, false, "Without a provider or fixed test mode, sign-in must be unavailable rather than logging a code.");
 
     const tokenOrigin = await startConfigServer({ DEV_FIXED_OTP: "on", WHATSAPP_TOKEN: "configured-token" });
     const tokenStatus = await fetch(`${tokenOrigin}/api/account/me`).then(response => response.json());
@@ -603,7 +614,6 @@ async function main() {
         REPLIT_DEPLOYMENT: "1",
         DEV_FIXED_OTP: "on",
         SAMPLE_DATA: "on",
-        SESSION_SECRET: "",
         WHATSAPP_TOKEN: "",
         WHATSAPP_PHONE_NUMBER_ID: ""
       },
@@ -637,6 +647,7 @@ async function main() {
     }
     const phones = [...employerPhones];
     if (phones.length) {
+      await pool.query("delete from accounts where phone = any($1::text[])", [phones]).catch(() => {});
       await pool.query("delete from employer_sessions where phone = any($1::text[])", [phones]).catch(() => {});
       await pool.query("delete from businesses where phone = any($1::text[])", [phones]).catch(() => {});
       await pool.query("delete from employer_otp_challenges where phone = any($1::text[])", [phones]).catch(() => {});
