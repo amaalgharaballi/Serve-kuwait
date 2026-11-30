@@ -1,5 +1,6 @@
 // Read-only visual/interaction regression. All API mutations are intercepted.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./test-browser.mjs";
 import { assertBrandPage } from "./brand-browser-assertions.mjs";
 import { adCard, detailPage } from "../server/ad-presentation.js";
@@ -7,6 +8,11 @@ import { renderAdTicket } from "../public/brand.js";
 
 const origin = process.env.TEST_BASE_URL || `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const categories = ["cafe", "kitchen", "cleaning", "salon", "shop_sales", "service_crew", "other"];
+const wave = await readFile(new URL("../public/assets/dome-wave-tile.svg", import.meta.url), "utf8");
+assert.match(wave, /viewBox="0 0 64 44"/);
+assert.equal([...wave.matchAll(/<path\b/g)].length, 2, "A tile must have only one up/down dome pair.");
+assert.match(wave, /M0 22a16 16 0 0 1 32 0z/);
+assert.match(wave, /M32 22a16 16 0 0 0 32 0z/);
 const fixtureId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const fixture = {
   id: fixtureId, kind: "hiring", category: "cafe", job_title: "Barista", title: "Barista",

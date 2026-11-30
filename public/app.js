@@ -1,11 +1,11 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
 import { STRINGS } from "./i18n.js?v=calm-design-1";
-import { createEmployerUi } from "./employer.js?v=brand-2";
+import { createEmployerUi } from "./employer.js?v=wave-single-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
-import { ensureBrandFontPreloads } from "./font-assets.js?v=brand-2";
+import { ensureBrandFontPreloads } from "./font-assets.js?v=wave-single-1";
 import { requestApi } from "./api.js?v=launch-2";
-import { categoryIcon, renderAdTicket, bilingualHeadingContent } from "./brand.js?v=brand-2";
+import { categoryIcon, renderAdTicket, bilingualHeadingContent } from "./brand.js?v=wave-single-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import {

@@ -42,6 +42,8 @@ Preserve gulf blue `#0E4C92`, gulf-wave `#2A64A8`, sand `#F2B33D`, ink `#14213D`
 
 The owner chose the Instagram launch identity: salary-first noticeboard tickets, bilingual English/Arabic headings, dome-wave bands, a blue hero and yellow worker-trust strip. Preserve all four languages and RTL. Sand is for worker-trust strips/warnings, the hero worker accent and the existing Dome S mark; green is for WhatsApp. Pattern/success animations must respect reduced motion. Keep area secondary; do not add a live-volume line until the site has real volume.
 
+The owner likes the moving bands but wants exactly one alternating up/down row in the Dome S rhythm, not two rows: 36px on phones and 44px on desktop, with matching alignment under the header and at the footer.
+
 ## Verification
 
 See README for secrets/settings and test commands. `npm test` and `npm run test:fonts` are smoke/font checks. API, launch and browser tests require `REPLIT_DEV_DATABASE_OID` matching the confirmed development database, clean up only their unique fixtures, and mock provider delivery. Check 375px/desktop in all four languages for changed screens. Never claim real WhatsApp/email delivery was tested without configured providers.

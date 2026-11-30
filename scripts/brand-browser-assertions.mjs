@@ -15,11 +15,11 @@ function inspectBrandPage() {
   for (const band of bands) {
     const rect = band.getBoundingClientRect();
     if (Math.abs(rect.width - width) > 1) issues.push("Dome bands must span the viewport.");
-    if (Math.abs(rect.height - (width >= 760 ? 64 : 48)) > 1) issues.push("Dome bands must have matching responsive heights.");
+    if (Math.abs(rect.height - (width >= 760 ? 44 : 36)) > 1) issues.push("Single-row dome bands must have matching responsive heights.");
     const own = getComputedStyle(band), pseudo = getComputedStyle(band, "::before");
     const pattern = pseudo.backgroundImage.includes("dome-wave-tile") ? pseudo : own;
     if (!pattern.backgroundImage.includes("dome-wave-tile.svg")) issues.push("The original dome-wave tile must be used.");
-    if (pattern.backgroundSize !== "64px 64px") issues.push("The pattern must keep its original tile size.");
+    if (pattern.backgroundSize !== "64px 44px" || pattern.backgroundPosition !== "0px 50%") issues.push("The single wave row must stay centered and aligned.");
     if (reduced && pattern.animationName !== "none") issues.push("Reduced motion must stop the dome bands.");
     if (!reduced && (pattern.animationName === "none" || pattern.animationDuration !== "6s" ||
         pattern.animationTimingFunction !== "linear")) issues.push("The pattern must drift smoothly every six seconds.");

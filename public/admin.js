@@ -1,11 +1,11 @@
 import { requestApi } from "./api.js?v=launch-2";
-import { createEmployerUi } from "./employer.js?v=brand-2";
+import { createEmployerUi } from "./employer.js?v=wave-single-1";
 import { LANGS, AREAS } from "./config.js";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
-import { ensureBrandFontPreloads } from "./font-assets.js?v=brand-2";
+import { ensureBrandFontPreloads } from "./font-assets.js?v=wave-single-1";
 import { STRINGS } from "./i18n.js?v=calm-design-1";
 import { normalizeInternationalPhone } from "./phone.js?v=launch-2";
-import { bilingualHeadingContent } from "./brand.js?v=brand-2";
+import { bilingualHeadingContent } from "./brand.js?v=wave-single-1";
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));

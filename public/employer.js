@@ -1,7 +1,7 @@
 import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=calm-design-1";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { adActions, showInlineError } from "./presentation.js?v=calm-design-1";
-import { bilingualHeadingContent } from "./brand.js?v=brand-2";
+import { bilingualHeadingContent } from "./brand.js?v=wave-single-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import {
   DEFAULT_PHONE_COUNTRY,
