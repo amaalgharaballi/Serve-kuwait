@@ -19,7 +19,7 @@ function assertFontHead(html, label) {
   assert.ok(head.includes(`href="${BRAND_STYLESHEET}"`), `${label}: must load the current shared stylesheet.`);
 }
 
-const css = await readFile(new URL("../public/styles.css", import.meta.url), "utf8");
+const css = await readFile(new URL(`../public${BRAND_STYLESHEET.split("?")[0]}`, import.meta.url), "utf8");
 const faces = [...css.matchAll(/@font-face\s*\{([^}]+)\}/g)].map(match => match[1]);
 assert.equal(faces.length, 6);
 for (const face of faces) {
@@ -29,7 +29,7 @@ for (const face of faces) {
 }
 assert.doesNotMatch(css, /font-weight\s*:\s*(?:[789]00|bold|bolder)\b/);
 assert.match(css, /font-synthesis:none/);
-assert.match(css, /--sans:"Readex Pro","Noto Sans Arabic",system-ui,sans-serif/);
+assert.match(css, /--(?:sans|font):"Readex Pro","Noto Sans Arabic",system-ui,sans-serif/);
 for (const href of brandFontUrls("ar")) {
   const bytes = await readFile(new URL(`../public${href}`, import.meta.url));
   assert.equal(bytes.subarray(0, 4).toString(), "wOF2", `${href} must be a valid WOFF2 asset.`);

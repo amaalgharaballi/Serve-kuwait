@@ -22,35 +22,38 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="/styles.css?v=launch-2">
+<link rel="stylesheet" href="/brand.css?v=brand-3">
 </head>
 <body>
 <header><div class="wrap">
   <a class="logo" href="#" id="home" aria-label="Serve Kuwait"><img src="assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b id="wmA">serve</b> <span id="wmB">kuwait</span></span></a>
   <div class="header-actions">
     <button type="button" class="account-link" id="accountBtn"></button>
-    <select id="lang" aria-label="Language"></select>
+    <label class="lang-control"><span>EN · ع</span><select id="lang" aria-label="Language"></select></label>
   </div>
 </div></header>
+<div class="dome-band" aria-hidden="true"></div>
 
 <div class="hero" id="hero"><div class="wrap">
-  <p class="tagline" data-i18n="tagline">Service jobs in Kuwait. Free for workers.</p>
+  <h1 class="hero-title"><span lang="en" dir="ltr">Find a job.</span><span class="hero-worker" lang="en" dir="ltr">Find a worker.</span><span class="hero-arabic" lang="ar" dir="rtl">ابحث عن وظيفة. ابحث عن عامل.</span></h1>
   <div class="roles">
-    <button class="role" data-kind="hiring" id="roleJob">Find a job</button>
-    <button class="role" data-kind="seeking" id="roleWorker">Find a worker</button>
+    <button class="role" data-kind="hiring" id="roleJob"><span lang="en">Jobs</span> · <span lang="ar" dir="rtl">وظائف</span></button>
+    <button class="role" data-kind="seeking" id="roleWorker"><span lang="en">Workers</span> · <span lang="ar" dir="rtl">عمال</span></button>
   </div>
 </div></div>
 
 <main class="wrap">
   <section id="browse">
     <div class="context">
-      <p id="intro">Jobs posted by businesses in Kuwait.</p>
+      <h2 id="browseHeading" class="bilingual-heading"><span lang="en" dir="ltr">Jobs</span><span lang="ar" dir="rtl">وظائف</span></h2>
+      <p id="intro" hidden>Jobs posted by businesses in Kuwait.</p>
       <div class="context-actions">
         <button class="primary" id="postBtn">Post that I'm looking for work</button>
         <button id="myBusinessBtn" hidden>My business</button>
       </div>
     </div>
     <div class="filters">
+      <div class="category-chips" id="categoryChips" role="group" aria-label="Filter by work type"></div>
       <div class="row2">
         <select id="catFilter"></select>
         <input id="q" type="search">
@@ -160,12 +163,17 @@
   <div id="employerContent" aria-live="polite"></div>
 </dialog>
 
-<footer><div class="wrap">
-  <p class="trust" data-i18n="footer">Serve Kuwait is free for workers. Never pay anyone to get a job.</p>
+<footer>
+  <div class="trust-strip"><div class="wrap">
+  <strong>Free for workers. Always.</strong>
+  <strong lang="ar" dir="rtl">مجاناً للعمال. دائماً.</strong>
+  <small id="footerWarning"></small>
+  </div></div>
+  <div class="footer-links"><div class="dome-band footer-wave" aria-hidden="true"></div><div class="wrap">
   <details><summary data-i18n="rulesTitle">Rules and privacy</summary><ul id="rules"></ul></details>
   <nav class="launch-footer-links" aria-label="Legal"><a id="privacyLink" href="/privacy?lang=en">Privacy and terms</a></nav>
-</div></footer>
+</div></div></footer>
 
-<script type="module" src="app.js?v=launch-3"></script>
+<script type="module" src="app.js?v=brand-3"></script>
 </body>
 </html>

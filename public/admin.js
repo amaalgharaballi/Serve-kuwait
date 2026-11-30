@@ -1,10 +1,11 @@
 import { requestApi } from "./api.js?v=launch-2";
-import { createEmployerUi } from "./employer.js?v=launch-2";
+import { createEmployerUi } from "./employer.js?v=brand-2";
 import { LANGS, AREAS } from "./config.js";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
-import { ensureBrandFontPreloads } from "./font-assets.js?v=launch-2";
+import { ensureBrandFontPreloads } from "./font-assets.js?v=brand-2";
 import { STRINGS } from "./i18n.js?v=calm-design-1";
 import { normalizeInternationalPhone } from "./phone.js?v=launch-2";
+import { bilingualHeadingContent } from "./brand.js?v=brand-2";
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
@@ -19,11 +20,22 @@ const login = createEmployerUi({
 });
 
 function renderDenied() {
-  $("adminRoot").innerHTML = `<h1>${esc(text("adminTitle"))}</h1><p>${esc(text("accessDenied"))}</p><button id="adminLogin" class="primary" type="button">${esc(text("adminLogin"))}</button>`;
+  $("adminRoot").innerHTML = `<h1 data-admin-heading="adminTitle">${esc(text("adminTitle"))}</h1><p>${esc(text("accessDenied"))}</p><button id="adminLogin" class="primary" type="button">${esc(text("adminLogin"))}</button>`;
+  bilingualizeAdmin();
   $("adminLogin").addEventListener("click",()=>login.open("account"));
 }
 function renderError() {
-  $("adminRoot").innerHTML = `<h1>${esc(text("adminTitle"))}</h1><p>${esc(text("genericError"))}</p><button id="adminRetry" type="button">${esc(text("retry"))}</button>`;
+  $("adminRoot").innerHTML = `<h1 data-admin-heading="adminTitle">${esc(text("adminTitle"))}</h1><p>${esc(text("genericError"))}</p><button id="adminRetry" type="button">${esc(text("retry"))}</button>`;
+  bilingualizeAdmin();
+}
+function bilingualizeAdmin() {
+  const pairs = { adminTitle:["Moderation","إدارة المحتوى"], adminAds:["Reported ads","الإعلانات المبلغ عنها"], adminBlocks:["Blocked identities","الهويات المحظورة"] };
+  $("adminRoot").querySelectorAll("[data-admin-heading]").forEach(node => {
+    const key = node.dataset.adminHeading;
+    if (!pairs[key]) return;
+    const localized = node.textContent;
+    node.innerHTML = bilingualHeadingContent(...pairs[key]) + (["en","ar"].includes(lang) ? "" : `<span class="heading-localized" lang="${esc(lang)}">${esc(localized)}</span>`);
+  });
 }
 function adCard(ad) {
   return `<li><strong>${esc(ad.job_title || ad.title || "")}</strong><p>${esc(ad.description || "")}</p>
@@ -33,9 +45,10 @@ function adCard(ad) {
 }
 function render(blocksData, adsData) {
   blocks = blocksData;
-  $("adminRoot").innerHTML = `<h1>${esc(text("adminTitle"))}</h1><p>${esc(text("adminIntro"))}</p><p id="adminNotice" role="status"></p>
-   <div class="admin-grid"><section class="admin-card"><h2>${esc(text("adminAds"))}</h2><ul class="admin-list">${adsData.length?adsData.map(adCard).join(""):`<li>${esc(text("noReportedAds"))}</li>`}</ul></section>
-   <section class="admin-card"><h2>${esc(text("adminBlocks"))}</h2><form id="blockForm" novalidate><label>${esc(text("blockIdentity"))}<select name="type"><option value="phone">${esc(text("blockPhone"))}</option><option value="email">${esc(text("blockEmail"))}</option></select></label><label>${esc(text("blockValue"))}<input id="blockValue" name="value" required autocomplete="off" aria-describedby="blockError"></label><p id="blockError" class="field-error" role="alert" hidden></p><button class="primary" type="submit">${esc(text("blockIdentity"))}</button></form><ul class="admin-list">${blocksData.map(b=>`<li>${esc(text(b.kind==="phone"?"blockKindPhone":"blockKindEmail"))} · ${esc(b.label)}<div class="admin-row-actions"><button class="danger-button" data-unblock="${esc(b.id)}">${esc(text("delete"))}</button></div></li>`).join("") || `<li>${esc(text("noBlockedIdentities"))}</li>`}</ul></section></div>`;
+  $("adminRoot").innerHTML = `<h1 data-admin-heading="adminTitle">${esc(text("adminTitle"))}</h1><p>${esc(text("adminIntro"))}</p><p id="adminNotice" role="status"></p>
+   <div class="admin-grid"><section class="admin-card"><h2 data-admin-heading="adminAds">${esc(text("adminAds"))}</h2><ul class="admin-list">${adsData.length?adsData.map(adCard).join(""):`<li>${esc(text("noReportedAds"))}</li>`}</ul></section>
+   <section class="admin-card"><h2 data-admin-heading="adminBlocks">${esc(text("adminBlocks"))}</h2><form id="blockForm" novalidate><label>${esc(text("blockIdentity"))}<select name="type"><option value="phone">${esc(text("blockPhone"))}</option><option value="email">${esc(text("blockEmail"))}</option></select></label><label>${esc(text("blockValue"))}<input id="blockValue" name="value" required autocomplete="off" aria-describedby="blockError"></label><p id="blockError" class="field-error" role="alert" hidden></p><button class="primary" type="submit">${esc(text("blockIdentity"))}</button></form><ul class="admin-list">${blocksData.map(b=>`<li>${esc(text(b.kind==="phone"?"blockKindPhone":"blockKindEmail"))} · ${esc(b.label)}<div class="admin-row-actions"><button class="danger-button" data-unblock="${esc(b.id)}">${esc(text("delete"))}</button></div></li>`).join("") || `<li>${esc(text("noBlockedIdentities"))}</li>`}</ul></section></div>`;
+  bilingualizeAdmin();
   $("blockForm").addEventListener("submit", blockSubmit);
   $("blockForm").elements.type.addEventListener("change",()=>{
     $("blockValue").removeAttribute("aria-invalid"); $("blockValue").closest("label").classList.remove("field-invalid");
@@ -93,7 +106,7 @@ async function refresh() {
     $("accountBtn").textContent=(STRINGS[lang]||STRINGS.en)[me.authenticated?"myAccount":"signIn"];
     $("adminLogout").textContent=text("adminLogout"); $("adminLogout").hidden=!admin;
     if(!me.authenticated) renderDenied();
-    else if(!admin) $("adminRoot").innerHTML=`<h1>${esc(text("adminTitle"))}</h1><p>${esc(text("accessDenied"))}</p>`;
+    else if(!admin) { $("adminRoot").innerHTML=`<h1 data-admin-heading="adminTitle">${esc(text("adminTitle"))}</h1><p>${esc(text("accessDenied"))}</p>`; bilingualizeAdmin(); }
     else await load();
   } catch { renderError(); }
 }
@@ -102,13 +115,18 @@ function setLanguage(code) {
   document.documentElement.dir=["ar","ur"].includes(code)?"rtl":"ltr";
   ensureBrandFontPreloads(code);
   localStorage.setItem("sk-lang",code);
+  setFooterWarning();
   refresh();
+}
+function setFooterWarning() {
+  $("adminFooterWarning").textContent = ({en:"Never pay anyone to get a job.",ar:"لا تدفع لأي شخص للحصول على وظيفة.",ur:"نوکری حاصل کرنے کے لیے کسی کو رقم نہ دیں۔",tl:"Huwag magbayad kaninuman para makakuha ng trabaho."})[lang] || "Never pay anyone to get a job.";
 }
 $("lang").innerHTML=LANGS.map(item=>`<option value="${esc(item.code)}">${esc(item.name)}</option>`).join("");
 const preferred=new URLSearchParams(location.search).get("lang")||localStorage.getItem("sk-lang")||"en";
 lang=LANGS.some(item=>item.code===preferred)?preferred:"en"; $("lang").value=lang;
 document.documentElement.lang=lang; document.documentElement.dir=["ar","ur"].includes(lang)?"rtl":"ltr";
 ensureBrandFontPreloads(lang);
+setFooterWarning();
 $("lang").addEventListener("change",event=>setLanguage(event.target.value));
 $("accountBtn").addEventListener("click",()=>signedIn?location.assign(`/?account=1&lang=${lang}`):login.open("account"));
 $("adminLogout").addEventListener("click",async()=>{

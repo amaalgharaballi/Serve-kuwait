@@ -6,6 +6,7 @@ import { normalizeInternationalPhone } from "../public/phone.js";
 import { createAccountService, isAdmin, methodAvailable } from "./accounts.js";
 import { detailPage, escapeHtml } from "./ad-presentation.js";
 import { errorPage } from "./public-pages.js";
+import { ticketTop } from "../public/brand.js";
 
 const OBVIOUS_BOT = /bot|crawler|spider|slurp|headless|preview|facebookexternalhit|whatsapp|twitterbot|linkedinbot/i;
 const fields = "id, phone, slug, name, area, about, instagram, plan, created_at, updated_at";
@@ -143,17 +144,16 @@ export function createEmployerService(pool) {
     if (!business) return sendPage(res, errorPage(404, lang));
     const strings = STRINGS[lang] || STRINGS.en, text = EMPLOYER_STRINGS[lang] || EMPLOYER_STRINGS.en;
     const jobs = await pool.query(
-      `select id,job_title,title,area,salary,benefits,description,created_at from ads
+      `select id,category,job_title,title,area,salary,benefits,description,created_at from ads
        where business_id=$1 and kind='hiring' and hidden=false and expires_at>now() order by created_at desc`, [business.id]
     );
     const cards = jobs.rows.map(job => {
       const title = strings.jobs[job.job_title] || job.job_title;
       const contact = `/contact/${job.id}?text=${encodeURIComponent(strings.waMsgHiring.replace("{title}", title))}`;
-      const chips = [...(job.salary ? [`<span class="listing-chip salary">${escapeHtml(strings.payMonth.replace("{n}", job.salary))}</span>`] : []),
-        ...(job.benefits || []).map(item => `<span class="listing-chip">${escapeHtml(strings.benefits[item] || item)}</span>`)].join("");
-      return `<li class="business-job"><h3><a href="/a/${job.id}?lang=${lang}">${escapeHtml(title)}</a></h3><p class="muted">${escapeHtml(strings.areas[job.area] || job.area)}</p><div class="listing-chips">${chips}</div><p class="job-excerpt" dir="auto">${escapeHtml(job.description)}</p><div class="acts"><a class="text-button" href="/a/${job.id}?lang=${lang}">${escapeHtml(strings.viewAd)}</a><a class="text-button" href="${escapeHtml(contact)}">${escapeHtml(text.contactBusiness)}</a></div></li>`;
+      const chips = (job.benefits || []).map(item => `<span class="listing-chip">${escapeHtml(strings.benefits[item] || item)}</span>`).join("");
+      return `<li class="business-job ticket-card salary-ticket">${ticketTop(job, lang)}<div class="business-ticket-copy"><h3><a href="/a/${job.id}?lang=${lang}">${escapeHtml(title)}</a></h3><p class="muted">${escapeHtml(strings.areas[job.area] || job.area)}</p><div class="listing-chips">${chips}</div><p class="job-excerpt" dir="auto">${escapeHtml(job.description)}</p><div class="acts"><a class="text-button" href="/a/${job.id}?lang=${lang}">${escapeHtml(strings.viewAd)}</a><a class="text-button" href="${escapeHtml(contact)}">${escapeHtml(text.contactBusiness)}</a></div></div></li>`;
     }).join("");
-    const body = `<section class="public-business-summary"><h1 dir="auto">${escapeHtml(business.name)}</h1><p class="muted">${escapeHtml(strings.areas[business.area] || business.area)}</p><p class="business-about" dir="auto">${escapeHtml(business.about)}</p>${business.instagram ? `<p><a rel="nofollow me" href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/">@${escapeHtml(business.instagram)}</a></p>` : ""}</section><section class="public-business-jobs" aria-labelledby="publicJobsTitle"><h2 id="publicJobsTitle">${escapeHtml(text.publicJobs)}</h2><ul class="public-jobs">${cards || `<li class="empty">${escapeHtml(text.noPublicJobs)}</li>`}</ul></section>`;
+    const body = `<section class="public-business-summary"><h1 dir="auto">${escapeHtml(business.name)}</h1><p class="muted">${escapeHtml(strings.areas[business.area] || business.area)}</p><p class="business-about" dir="auto">${escapeHtml(business.about)}</p>${business.instagram ? `<p><a rel="nofollow me" href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/">@${escapeHtml(business.instagram)}</a></p>` : ""}</section><section class="public-business-jobs" aria-labelledby="publicJobsTitle"><h2 id="publicJobsTitle" class="bilingual-heading" aria-label="${escapeHtml(text.publicJobs)}"><span lang="en" dir="ltr">Jobs</span><span lang="ar" dir="rtl">وظائف</span></h2><ul class="public-jobs">${cards || `<li class="empty">${escapeHtml(text.noPublicJobs)}</li>`}</ul></section>`;
     return sendPage(res, detailPage({
       title: `${business.name} · Serve Kuwait`, description: business.about, url: `${siteUrl}/b/${encodeURIComponent(business.slug)}`,
       language: lang, body, index: true, pageClass: "business-page", ogType: "profile", nonce

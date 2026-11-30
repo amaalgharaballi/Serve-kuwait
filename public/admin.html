@@ -8,7 +8,7 @@
   <link rel="preload" href="/fonts/readex-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/readex-pro-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/readex-pro-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=launch-2">
+  <link rel="stylesheet" href="/brand.css?v=brand-3">
   <link rel="icon" type="image/svg+xml" href="/assets/serve-app-icon.svg">
   <link rel="apple-touch-icon" href="/assets/serve-app-icon.svg">
   <meta name="theme-color" content="#0E4C92">
@@ -16,14 +16,16 @@
 <body>
   <header><div class="wrap">
     <a class="logo" href="/" aria-label="Serve Kuwait"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> <span>kuwait</span></span></a>
-    <div class="header-actions"><button type="button" id="accountBtn" class="account-link">Sign in</button><select id="lang" aria-label="Language"></select></div>
+    <div class="header-actions"><button type="button" id="accountBtn" class="account-link">Sign in</button><label class="lang-control"><span>EN · ع</span><select id="lang" aria-label="Language"></select></label></div>
   </div></header>
+  <div class="dome-band" aria-hidden="true"></div>
   <main class="launch-screen"><section id="adminRoot" class="launch-panel" aria-live="polite"></section><div class="account-footer"><button type="button" id="adminLogout" class="text-button quiet" hidden>Log out</button></div></main>
   <dialog id="employerDialog" class="employer-dialog" aria-labelledby="employerDialogTitle">
     <div class="employer-dialog-head"><h2 id="employerDialogTitle">Sign in</h2><button type="button" id="closeEmployerDialog" class="dialog-close" aria-label="Close">×</button></div>
     <div id="employerContent" aria-live="polite"></div>
     <div id="businessContent" hidden></div>
   </dialog>
-  <script type="module" src="/admin.js?v=launch-3"></script>
+  <footer><div class="trust-strip"><div class="wrap"><strong>Free for workers. Always.</strong><strong lang="ar" dir="rtl">مجاناً للعمال. دائماً.</strong><small id="adminFooterWarning">Never pay anyone to get a job.</small></div></div><div class="footer-links"><div class="dome-band footer-wave" aria-hidden="true"></div><div class="wrap"><a href="/privacy?lang=en">Privacy and terms</a></div></div></footer>
+  <script type="module" src="/admin.js?v=brand-2"></script>
 </body>
 </html>

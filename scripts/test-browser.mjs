@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { assertBrandPage } from "./brand-browser-assertions.mjs";
 
 export async function unusedPort() {
   const server=createServer(); await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
@@ -56,13 +57,20 @@ export async function launchBrowser(outputDir="generated-artifacts/launch-check"
   }
   async function inspect(label,lang,width) {
     await evaluate("document.fonts.ready");await delay(40);
+    await assertBrandPage(evaluate, `${label} ${lang} ${width}px`);
     const issues=await evaluate(`(()=>{
       const width=document.documentElement.clientWidth,visible=el=>el.getClientRects().length>0;
+      const scrollsHorizontally=el=>{
+        for(let parent=el.parentElement;parent;parent=parent.parentElement){
+          const overflow=getComputedStyle(parent).overflowX;
+          if(["auto","scroll"].includes(overflow)&&parent.scrollWidth>parent.clientWidth+1)return true;
+        }return false;
+      };
       const issues=[...document.querySelectorAll("h1,h2,h3,p,label,button,input,textarea,select,a,summary,.listing-chip")].filter(visible)
         .filter(el=>!el.closest("details:not([open]) .menu-items")).flatMap(el=>{
           const rect=el.getBoundingClientRect();
           const clipped=!["SELECT","INPUT"].includes(el.tagName)&&el.scrollWidth>el.clientWidth+3;
-          return rect.left < -1||rect.right>width+1||clipped?[{name:el.id||el.name||el.textContent.slice(0,35),left:rect.left,right:rect.right,clipped}]:[];
+          return ((!scrollsHorizontally(el)&&(rect.left < -1||rect.right>width+1))||clipped)?[{name:el.id||el.name||el.textContent.slice(0,35),left:rect.left,right:rect.right,clipped}]:[];
         });
       if(document.documentElement.scrollWidth>width+1)issues.push({name:"document overflow"});
       for(const group of document.querySelectorAll(".phone-control,header .wrap,.header-actions,.context-actions,.roles,.admin-row-actions")){

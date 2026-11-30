@@ -1,6 +1,8 @@
 import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=calm-design-1";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { adActions, showInlineError } from "./presentation.js?v=calm-design-1";
+import { bilingualHeadingContent } from "./brand.js?v=brand-2";
+import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import {
   DEFAULT_PHONE_COUNTRY,
   countryByDialCode,
@@ -44,6 +46,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
   const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[char]));
+  const bilingual = (english, arabic, localized) => `${bilingualHeadingContent(english, arabic)}${["en", "ar"].includes(getLanguage()) ? "" : `<span class="heading-localized" lang="${esc(getLanguage())}">${esc(localized)}</span>`}`;
 
   function applyInvalidField() {
     const form = root.querySelector("form");
@@ -185,7 +188,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     screenRoot.innerHTML = `<div class="account-layout">
       <button type="button" class="text-button back-link" data-employer-action="browse">${esc(text("backToListings"))}</button>
       <div class="screen-heading">
-        <h1 tabindex="-1">${esc(text("dashboardTitle"))}</h1>
+        <h1 tabindex="-1">${bilingual("My business", "نشاطي التجاري", text("dashboardTitle"))}</h1>
         <button type="button" class="primary" data-employer-action="post">${esc(text("postOpening"))}</button>
       </div>
       <section class="account-card business-summary" aria-label="${esc(text("profileTitle"))}">
@@ -203,7 +206,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         </div>
       </section>
       <section class="account-jobs" aria-labelledby="businessJobsTitle">
-        <h2 id="businessJobsTitle">${esc(text("jobs"))}</h2>
+        <h2 id="businessJobsTitle">${bilingual("Jobs", "الوظائف", text("jobs"))}</h2>
         <ul class="management-list">${jobs || `<li class="empty"><h3>${esc(text("noJobsTitle"))}</h3><p>${esc(text("noJobs"))}</p></li>`}</ul>
       </section>
       <p class="err" role="status">${esc(model.notice)}</p>
@@ -224,7 +227,14 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     else renderLogin();
     if (dialogTitle) {
       const titleKey = model.view === "dashboard" ? "dashboardTitle" : model.view === "profile" ? "profileTitle" : model.view.startsWith("link-") ? "verifyWhatsApp" : "loginTitle";
-      dialogTitle.textContent = text(titleKey);
+      const headings = {
+        dashboardTitle: ["My business", "نشاطي التجاري"],
+        profileTitle: ["Business profile", "ملف النشاط التجاري"],
+        verifyWhatsApp: ["Verify WhatsApp", "تأكيد واتساب"],
+        loginTitle: ["Sign in", "تسجيل الدخول"]
+      };
+      const [english, arabic] = headings[titleKey] || [text(titleKey), text(titleKey)];
+      dialogTitle.innerHTML = `${bilingualHeadingContent(english, arabic)}${["en", "ar"].includes(getLanguage()) ? "" : `<span class="heading-localized" lang="${esc(getLanguage())}">${esc(text(titleKey))}</span>`}`;
     }
     applyInvalidField();
     onAccountChange?.({ authenticated: model.authenticated, business: model.business, phone: model.phone });
@@ -400,6 +410,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         const code=String(values.code||"").trim();
         if (!/^\d{6}$/.test(code)) { model.notice=text("codeRequired"); model.invalidField="code"; return; }
         const linked=await api("/api/account/otp/verify","POST",{method:"phone",phone:model.linkPhone,code,lang:getLanguage(),link:true});
+        triggerDomeSuccess();
         model.phone=linked.phone||model.linkPhone;
         await refresh();
         dialog.close();
@@ -415,6 +426,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         const result = await api("/api/account/otp/verify", "POST", model.method === "email"
           ? {method:"email",email:model.email,code,lang:getLanguage()}
           : {method:"phone",phone:model.phone,code,lang:getLanguage()});
+        triggerDomeSuccess();
         model.authenticated = true;
         model.business = result.business || null;
         model.email = result.email || "";

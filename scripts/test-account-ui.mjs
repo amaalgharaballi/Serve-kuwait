@@ -1,4 +1,4 @@
-// Opt-in development browser regression. Requires running preview, Chromium, and fixed test OTP.
+// Isolated development browser regression. Never uses configured delivery providers.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
@@ -7,16 +7,37 @@ import { setTimeout as wait } from "node:timers/promises";
 import { randomInt, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import pg from "pg";
+import { unusedPort } from "./test-browser.mjs";
+import { assertBrandPage } from "./brand-browser-assertions.mjs";
 
-if (!process.env.REPLIT_DEV_DOMAIN) throw new Error("Run against a Replit development preview.");
-const origin = `https://${process.env.REPLIT_DEV_DOMAIN}`;
-const config = await fetch(`${origin}/api/account/me`).then(r => r.json());
-assert.equal(config.devFixedOtp, true, "Refuse real WhatsApp delivery: fixed development OTP must be active.");
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const expectedOid = process.env.REPLIT_DEV_DATABASE_OID;
 assert.match(expectedOid || "", /^\d+$/, "Set the confirmed development database OID.");
 const target = await pool.query("select oid::text from pg_database where datname = current_database()");
 assert.equal(target.rows[0].oid, expectedOid, "Refuse a database other than the confirmed development database.");
+const appPort = await unusedPort();
+const origin = `http://localhost:${appPort}`;
+const appServer = spawn(process.execPath, ["server/index.js"], { env: {
+  ...process.env, PORT: String(appPort), NODE_ENV: "development", REPLIT_DEPLOYMENT: "",
+  DEV_FIXED_OTP: "on", SAMPLE_DATA: "on", WHATSAPP_TOKEN: "", WHATSAPP_PHONE_NUMBER_ID: "",
+  RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: "", ADMIN_IDS: ""
+}, stdio: "ignore" });
+try {
+  let ready = false;
+  for (let i = 0; i < 150; i++) {
+    if (appServer.exitCode !== null) throw new Error("The isolated UI server exited.");
+    try { if ((await fetch(`${origin}/health`)).ok) { ready = true; break; } } catch {}
+    await wait(50);
+  }
+  assert.ok(ready, "The isolated UI server must start.");
+  const config = await fetch(`${origin}/api/account/me`).then(r => r.json());
+  assert.equal(config.devFixedOtp, true, "Refuse real WhatsApp delivery.");
+  assert.equal(config.devFixedEmailOtp, true, "Refuse real email delivery.");
+} catch (error) {
+  appServer.kill("SIGTERM");
+  await pool.end();
+  throw error;
+}
 const marker = `UI TEST ${randomUUID().slice(0, 8)}`;
 const phones = [0, 1, 2].map(() => `9651${randomInt(1_000_000, 9_999_999)}`);
 const profile = await mkdtemp(`${tmpdir()}/account-ui-`);
@@ -107,15 +128,24 @@ async function until(expression, label) {
 }
 async function inspectLayout(label, language, width) {
   await evaluate("document.fonts.ready.then(() => true)");
+  await assertBrandPage(evaluate, `${label} ${language} ${width}px`);
   const problems = await evaluate(`(() => {
       const width = document.documentElement.clientWidth;
       const selector = "header button, header select, header .logo, #post input, #post select, #post textarea, #post button, #myAds button, #myAds a, #myBusiness button, #myBusiness a, #myBusiness summary, #employerDialog input, #employerDialog select, #employerDialog textarea, #employerDialog button, .row-main, .listing-title, .listing-chip, .language-links a, .ad-contact .btn, .business-job .text-button, .field-error";
       const visible = el => el.getClientRects().length > 0 && !el.closest("details:not([open]) .menu-items");
+      const scrollsHorizontally = el => {
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          if (["auto", "scroll"].includes(getComputedStyle(parent).overflowX) &&
+              parent.scrollWidth > parent.clientWidth + 1) return true;
+        }
+        return false;
+      };
       const issues = [...document.querySelectorAll(selector)].filter(visible)
         .map(el => ({ name: el.id || el.name || el.textContent.slice(0, 20),
           left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right,
+          scrollable: scrollsHorizontally(el),
           clipped: el.tagName !== "SELECT" && el.tagName !== "INPUT" && el.scrollWidth > el.clientWidth + 2 }))
-        .filter(el => el.left < -1 || el.right > width + 1 || el.clipped);
+        .filter(el => ((!el.scrollable && (el.left < -1 || el.right > width + 1)) || el.clipped));
       if (document.documentElement.scrollWidth > width + 1) issues.push({name:"document overflow"});
       for (const group of document.querySelectorAll(".phone-control,.row2,.context-actions,.roles,header .wrap,.header-actions")) {
         const controls = [...group.children].filter(visible);
@@ -329,6 +359,7 @@ try {
   assert.deepEqual(exceptions, [], "No browser exceptions");
   console.log("PASS employer OTP, required profile, publish, edit, renew, remove, logout; header worker sign-in needs no profile.");
 } finally {
+  appServer.kill("SIGTERM");
   socket?.close();
   browser.kill("SIGTERM");
   await wait(300);

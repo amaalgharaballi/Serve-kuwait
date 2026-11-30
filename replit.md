@@ -38,7 +38,9 @@ Cleanup runs at startup/hourly in active server instances and uses a database lo
 
 All mutations require CSRF and same-origin checks. Cookies are Secure/HttpOnly/SameSite=Lax. Every response has CSP, nosniff, referrer policy and HSTS. Production frame-ancestors is none; development permits Replit preview embedding. Keep assets self-hosted, no remote Google Fonts dependency. Use immutable caching only for fonts/versioned assets and no shared caching for account/HTML/API responses.
 
-Preserve blue `#0E4C92`, gold accent, Dome S and the Readex Pro brand stack. Ship only 400/500/600, font-display swap, no faux bold. All server HTML needs shared CSS, Latin font preloads, plus Arabic preloads for Arabic/Urdu. Keep home/ad/business social metadata, canonical URLs, privacy footer links, branded errors, worker/sample/admin noindex and current sitemap/robots rules.
+Preserve gulf blue `#0E4C92`, gulf-wave `#2A64A8`, sand `#F2B33D`, ink `#14213D`, muted `#5A6478`, warm page `#F7F5F0`, white, Dome S and the Readex Pro brand stack. Ship only 400/500/600, font-display swap, no faux bold. All server HTML needs shared CSS, Latin font preloads, plus Arabic preloads for Arabic/Urdu. Keep home/ad/business social metadata, canonical URLs, privacy footer links, branded errors, worker/sample/admin noindex and current sitemap/robots rules.
+
+The owner chose the Instagram launch identity: salary-first noticeboard tickets, bilingual English/Arabic headings, dome-wave bands, a blue hero and yellow worker-trust strip. Preserve all four languages and RTL. Sand is for worker-trust strips/warnings, the hero worker accent and the existing Dome S mark; green is for WhatsApp. Pattern/success animations must respect reduced motion. Keep area secondary; do not add a live-volume line until the site has real volume.
 
 ## Verification
 

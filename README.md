@@ -81,6 +81,7 @@ Canonical and social URLs use `https://servekuwait.com`. Home, live job and busi
 ```sh
 npm test
 npm run test:fonts
+npm run test:brand
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:api
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:ui
@@ -88,3 +89,5 @@ REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch
 ```
 
 Database-writing tests refuse to run unless the connected database matches the confirmed development OID. They create uniquely named test records and remove only their own fixtures. Delivery tests mock Meta/Resend and do not send paid messages. Real-provider delivery still needs owner credentials and approval.
+
+`test:brand` checks the running development preview (or `TEST_BASE_URL`) without API mutations. It covers ticket layout, category chips/search, bilingual headings, shared trust/footer bands, contrast, reduced motion and public pages at 375px and desktop. Account/browser journeys run isolated development servers with delivery credentials disabled; their four-language checks also verify the shared brand system on forms, dialogs and management screens.

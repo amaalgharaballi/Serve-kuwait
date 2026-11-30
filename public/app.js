@@ -1,10 +1,12 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
 import { STRINGS } from "./i18n.js?v=calm-design-1";
-import { createEmployerUi } from "./employer.js?v=launch-2";
+import { createEmployerUi } from "./employer.js?v=brand-2";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
-import { ensureBrandFontPreloads } from "./font-assets.js?v=launch-2";
+import { ensureBrandFontPreloads } from "./font-assets.js?v=brand-2";
 import { requestApi } from "./api.js?v=launch-2";
+import { categoryIcon, renderAdTicket, bilingualHeadingContent } from "./brand.js?v=brand-2";
+import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import {
   composeInternationalPhone,
@@ -139,7 +141,7 @@ function applyLang() {
   document.documentElement.lang = L.code;
   document.documentElement.dir = L.dir;
   $("lang").value = L.code;
-  $("lang").setAttribute("aria-label", t("language"));
+  $("lang").setAttribute("aria-label", t("language") + " · EN · ع");
   $("closeEmployerDialog").setAttribute("aria-label", employerUi.text("close"));
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   $("wmA").textContent = t("brandA"); $("wmB").textContent = t("brandB");
@@ -165,6 +167,30 @@ function applyLang() {
   renderSide();
   if (!$("post").hidden) state.formKind = formKind;
   renderForm(); render(); renderMyAds(); employerUi.render();
+  updateBilingualHeadings();
+  $("footerWarning").textContent = footerWarning(state.lang);
+}
+
+function footerWarning(language) {
+  return ({ en: "Never pay anyone to get a job.", ar: "لا تدفع لأي شخص للحصول على وظيفة.", ur: "نوکری حاصل کرنے کے لیے کسی کو رقم نہ دیں۔", tl: "Huwag magbayad kaninuman para makakuha ng trabaho." })[language] || "Never pay anyone to get a job.";
+}
+
+function updateBilingualHeadings() {
+  const pairs = [
+    ["workSectionTitle", "The work", "العمل"],
+    ["detailsSectionTitle", "Details & pay", "التفاصيل والأجر"],
+    ["youSectionTitle", "About you", "عنّك"],
+    ["confirmSectionTitle", "Before you post", "قبل النشر"],
+    ["fTitle", state.formKind === "hiring" ? "Post a job opening" : "Post that you're looking for work", state.formKind === "hiring" ? "نشر فرصة عمل" : "أنشر أنني أبحث عن عمل"],
+    ["myAdsTitle", "My ads", "إعلاناتي"]
+  ];
+  for (const [id, english, arabic] of pairs) {
+    const node = $(id);
+    if (!node || node.closest("[hidden]")) continue;
+    const localized = node.dataset.i18n ? t(node.dataset.i18n) : node.textContent;
+    node.innerHTML = bilingualHeadingContent(english, arabic) +
+      (state.lang === "en" || state.lang === "ar" || !localized ? "" : `<span class="heading-localized" lang="${esc(state.lang)}" dir="${langInfo().dir}">${esc(localized)}</span>`);
+  }
 }
 
 function fillJobs(cat) {
@@ -189,6 +215,11 @@ function renderSide() {
   const hiring = state.kind === "hiring";
   $("roleJob").setAttribute("aria-pressed", hiring);
   $("roleWorker").setAttribute("aria-pressed", !hiring);
+  $("roleJob").innerHTML = '<span lang="en" dir="ltr">Jobs</span><span aria-hidden="true">·</span><span lang="ar" dir="rtl">وظائف</span>';
+  $("roleWorker").innerHTML = '<span lang="en" dir="ltr">Workers</span><span aria-hidden="true">·</span><span lang="ar" dir="rtl">عمال</span>';
+  $("roleJob").setAttribute("aria-label", t("roleJob"));
+  $("roleWorker").setAttribute("aria-label", t("roleWorker"));
+  $("browseHeading").innerHTML = bilingualHeadingContent(hiring ? "Jobs" : "Workers", hiring ? "وظائف" : "عمال");
   $("intro").textContent = t(hiring ? "introJob" : "introWorker");
   // On the jobs side you post yourself as available; on the workers side you post a job opening.
   state.formKind = hiring ? "seeking" : "hiring";
@@ -201,6 +232,21 @@ function renderSide() {
   $("catFilter").value = state.cat;
   $("catFilter").setAttribute("aria-label", t("fCategory"));
   $("catFilter").classList.toggle("on", !!state.cat);
+  const chipLabels = { all: { en: "All", ar: "الكل", ur: "سب", tl: "Lahat" },
+    cafe: { en: "Cafe", ar: "مقهى", ur: "کیفے", tl: "Cafe" },
+    kitchen: { en: "Kitchen", ar: "مطبخ", ur: "باورچی خانہ", tl: "Kusina" },
+    cleaning: { en: "Cleaning", ar: "تنظيف", ur: "صفائی", tl: "Paglilinis" },
+    salon: { en: "Salon", ar: "صالون", ur: "سیلون", tl: "Salon" },
+    shops: { en: "Shops", ar: "متاجر", ur: "دکانیں", tl: "Tindahan" },
+    service_crew: { en: "Service crew", ar: "طاقم خدمة", ur: "سروس ٹیم", tl: "Service crew" },
+    other: { en: "Other", ar: "أخرى", ur: "دیگر", tl: "Iba pa" } };
+  const chipItems = ["", "cafe", "kitchen", "cleaning", "salon", "shop_sales", "service_crew", "other"];
+  $("categoryChips").setAttribute("aria-label", t("fCategory"));
+  const chipCategory = key => key === "shop_sales" ? "shops" : key || "all";
+  $("categoryChips").innerHTML = chipItems.map(key => {
+    const group = chipCategory(key), label = chipLabels[group]?.[state.lang] || chipLabels[group]?.en || catLabel(key);
+    return `<button type="button" class="category-chip" data-category="${esc(key)}" aria-pressed="${state.cat === key}">${key ? categoryIcon(group) : categoryIcon("all")}<span>${esc(label)}</span></button>`;
+  }).join("");
 }
 
 function visible() {
@@ -227,10 +273,6 @@ function render() {
     const msg = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: a.poster_name, cat: job });
     const share = t("shareMsg", { title: job, area: areaLabel(a.area), url: adUrl(a.id) });
     const ben = hiring && a.benefits?.length ? t("benefitsPlus", { list: benefitsText(a.benefits) }) : "";
-    const chips = [
-      ...(a.salary ? [`<span class="listing-chip salary">${esc(t("payMonth", { n: a.salary }))}</span>`] : []),
-      ...(hiring ? (a.benefits || []).map(benefit => `<span class="listing-chip">${esc(sub("benefits", benefit))}</span>`) : [])
-    ].join("");
     const xfer = !hiring && a.can_transfer ? `<span class="xfer xfer-${esc(a.can_transfer)}">${esc(sub("transferBadge", a.can_transfer))}</span>` : "";
     const phoneFact = a.whatsapp
       ? `<span class="num" dir="ltr">${esc(sample ? t("sampleNumber", { number: a.whatsapp }) : formatInternationalPhone(a.whatsapp))}</span>`
@@ -242,14 +284,15 @@ function render() {
         : hiring
           ? `<a class="btn wa" href="https://wa.me/${esc(a.whatsapp)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${esc(t("waHiring"))}</a>`
           : `<a class="btn wa" href="/contact/${encodeURIComponent(a.id)}?text=${encodeURIComponent(msg)}">${esc(t("waSeeking"))}</a>`;
+    const categoryNames = { cafe: "Cafe", kitchen: "Kitchen", cleaning: "Cleaning", salon: "Salon", shop_sales: "Shops", service_crew: "Service crew", other: "Other" };
+    const salaryMissing = ({ en: "Salary not specified", ar: "الراتب غير محدد", ur: "تنخواہ درج نہیں", tl: "Hindi tinukoy ang sahod" })[state.lang];
+    const ticket = renderAdTicket(a, { language: state.lang, title: job, area: areaLabel(a.area), business: a.poster_name,
+      posted: ago(a.created_at), categoryLabel: catLabel(a.category) || categoryNames[a.category] || a.category,
+      salaryLabel: state.lang === "ar" ? "د.ك / شهرياً" : state.lang === "ur" ? "د.ک / ماہ" : state.lang === "tl" ? "KD / buwan" : "KD / month",
+      salaryMissing, sampleLabel: t("sampleBadge"), statusLabel: xfer ? sub("transferBadge", a.can_transfer) : "" });
     return `<li class="ad ${hiring ? "ad-hiring" : "ad-seeking"}" id="ad-${esc(a.id)}">
       <button class="head" data-id="${esc(a.id)}" aria-expanded="${open}">
-        <span class="main">
-          <span class="listing-title"><span class="title" dir="auto">${esc(job)}</span>${sample ? `<span class="sample-badge">${esc(t("sampleBadge"))}</span>` : ""}</span>
-          <span class="l2"><span class="meta" dir="auto">${esc(a.poster_name)}</span><span class="meta">${esc(areaLabel(a.area))}</span>${xfer}</span>
-          ${chips ? `<span class="listing-chips">${chips}</span>` : ""}
-          <span class="date">${esc(ago(a.created_at))}</span>
-        </span>
+        <span class="main">${ticket}</span>
         <span class="listing-chevron" aria-hidden="true">${open ? "−" : "+"}</span>
       </button>
       ${open ? `<div class="detail">
@@ -355,6 +398,7 @@ function renderForm() {
     const phone = splitInternationalPhone(business.whatsapp);
     summary.innerHTML = `<strong>${esc(business.name)}</strong><br>${esc(areaLabel(business.area))}<div class="phone-control phone-control-static" dir="ltr"><span class="phone-code">${phone ? `${phone.country.flag} +${phone.dialCode}` : ""}</span><span class="phone-national" dir="ltr">${esc(phone?.nationalNumber || formatInternationalPhone(business.whatsapp))}</span></div>`;
   }
+  updateBilingualHeadings();
 }
 
 function show(view) {
@@ -459,6 +503,7 @@ async function publishAd(ad) {
     const result = state.editingAdId
       ? await api(`/api/ads/${encodeURIComponent(state.editingAdId)}`, "PUT", ad)
       : await api("/api/ads", "POST", ad);
+    triggerDomeSuccess();
     state.lastAd = { id: result.id || state.editingAdId, kind: ad.kind, title: jobLabel(ad.job_title), updated: Boolean(state.editingAdId) };
     state.editingAdId = null;
     state.workerAuthVisible = false;
@@ -573,6 +618,7 @@ async function verifyWorkerCode() {
     await api("/api/account/otp/verify", "POST", state.workerMethod === "email"
       ? { method: "email", email: state.workerOtpEmail, code, lang: state.lang }
       : { method: "phone", phone: state.workerOtpPhone, code, lang: state.lang });
+    triggerDomeSuccess();
     await employerUi.refresh();
     state.workerAuthVisible = false;
     state.workerOtpSent = false;
@@ -633,6 +679,7 @@ function renderMyAds() {
     ? (employerUi.phone ? `${formatInternationalPhone(employerUi.phone)} · ${LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified}` : `${employerUi.email} · ${LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified}`)
     : "";
   $("workerLinkPhone").hidden = !employerUi.authenticated || Boolean(employerUi.phone);
+  updateBilingualHeadings();
 }
 
 async function openMyAds() {
@@ -751,6 +798,12 @@ document.querySelector(".roles").addEventListener("click", e => {
     return browseWorkerListings();
   }
   state.kind = "hiring"; state.open = null; renderSide(); render();
+});
+$("categoryChips").addEventListener("click", e => {
+  const button = e.target.closest("[data-category]");
+  if (!button) return;
+  $("catFilter").value = button.dataset.category;
+  $("catFilter").dispatchEvent(new Event("change", { bubbles: true }));
 });
 $("catFilter").addEventListener("change", e => { state.cat = e.target.value; state.open = null; renderSide(); render(); });
 $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
