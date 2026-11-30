@@ -3,6 +3,7 @@ import { formatInternationalPhone } from "../public/phone.js";
 import { brandFontHead } from "../public/font-assets.js";
 import { LAUNCH_STRINGS } from "../public/launch-i18n.js";
 import { categoryIcon, trustFooter, domeBand } from "../public/brand.js";
+import { LANGS, normalizeLanguage } from "../public/config.js";
 
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -13,13 +14,12 @@ const translate = (language, key, vars = {}) => String((STRINGS[language] || STR
 
 export function pageLanguage(req, fallback = "en") {
   const requested = new URL(req.url, "http://preview.invalid").searchParams.get("lang");
-  return Object.hasOwn(STRINGS, requested) ? requested : Object.hasOwn(STRINGS, fallback) ? fallback : "en";
+  return normalizeLanguage(requested, fallback);
 }
 
 export function languageNavigation(path, language) {
-  return `<nav class="language-links" aria-label="${esc(translate(language, "language"))}">${[
-    ["en", "English"], ["ar", "العربية"], ["ur", "اردو"], ["tl", "Filipino"]
-  ].map(([code, label]) => `<a href="${esc(path)}?lang=${code}" lang="${code}"${code === language ? ' aria-current="true"' : ""}>${label}</a>`).join("")}</nav>`;
+  return `<nav class="language-links" aria-label="${esc(translate(language, "language"))}">${LANGS
+    .map(({ code, name }) => `<a href="${esc(path)}?lang=${code}" lang="${code}"${code === language ? ' aria-current="true"' : ""}>${esc(name)}</a>`).join("")}</nav>`;
 }
 
 export function siteHeader(language, path = "/") {
@@ -27,6 +27,7 @@ export function siteHeader(language, path = "/") {
 }
 
 export function adCard(ad, { language = "en", canContact = false, sample = false } = {}) {
+  language = normalizeLanguage(language);
   const strings = STRINGS[language] || STRINGS.en;
   const t = (key, vars) => translate(language, key, vars);
   const hiring = ad.kind === "hiring";
@@ -68,6 +69,7 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
 }
 
 export function detailPage({ title, description, url, index, body, jsonld, status = 200, contactHref, businessLink, language = "en", nonce = "", pageClass = "public-detail-page", ogType = "website" }) {
+  language = normalizeLanguage(language);
   if (contactHref) body = body.replace(/href="https:\/\/wa\.me\/[^"]*"/, `href="${esc(contactHref)}"`);
   if (businessLink) {
     const slot = /<span class="ad-business-slot"[^>]*>[\s\S]*?<\/span>/;

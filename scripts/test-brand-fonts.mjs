@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { ALL_LANGS, normalizeLanguage } from "../public/config.js";
 import { readFile } from "node:fs/promises";
 import { BRAND_STYLESHEET, brandFontUrls } from "../public/font-assets.js";
 import { detailPage } from "../server/ad-presentation.js";
@@ -47,7 +48,7 @@ const businessService = createEmployerService({
     throw new Error("Unexpected query in font presentation test");
   }
 });
-for (const language of ["en", "ar", "ur", "tl"]) {
+for (const language of [...ALL_LANGS.map(item => item.code), "fil"]) {
   const response = detailPage({
     title: "Font check", description: "Font check", url: "https://example.test/a/font-check",
     index: false, body: "<h1>Font check</h1>", language
@@ -60,17 +61,20 @@ for (const language of ["en", "ar", "ur", "tl"]) {
       end(body) { html = body; }
     }, slug, new URL(`https://example.test/b/${slug}?lang=${language}`), "https://example.test");
     assert.equal(status, slug === "font-check" ? 200 : 404);
+    assert.ok(html.includes(`<html lang="${normalizeLanguage(language)}"`));
     assertFontHead(html, `Business ${slug} ${language}`);
   }
 }
 
 if (process.env.REPLIT_DEV_DOMAIN) {
   const origin = `https://${process.env.REPLIT_DEV_DOMAIN}`;
-  for (const language of ["en", "ar", "ur", "tl"]) {
+  for (const language of [...ALL_LANGS.map(item => item.code), "fil"]) {
     for (const path of ["/", "/index.html", "/a/sample-job-01", "/a/sample-worker-01", "/a/not-an-ad", "/b/font-check-missing"]) {
       const response = await fetch(`${origin}${path}?lang=${language}`);
       assert.ok([200, 404].includes(response.status));
-      assertFontHead(await response.text(), `${path} ${language}`);
+      const html = await response.text();
+      assert.ok(html.includes(`<html lang="${normalizeLanguage(language)}"`));
+      assertFontHead(html, `${path} ${language}`);
     }
   }
   for (const href of brandFontUrls("ar")) {
@@ -80,4 +84,4 @@ if (process.env.REPLIT_DEV_DOMAIN) {
     assert.match(response.headers.get("cache-control"), /immutable/);
   }
 }
-console.log("PASS swap faces, real WOFF2 files, shipped weights, cache version, and font preloads on all page templates in four languages.");
+console.log("PASS swap faces, real WOFF2 files, shipped weights, cache version, and font preloads on all page templates in enabled languages.");

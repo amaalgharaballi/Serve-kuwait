@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { LANGS } from "../public/config.js";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -220,7 +221,7 @@ async function assertMobilePostingForms(origin) {
       })();`
     });
 
-    for (const code of ["en", "ar", "ur", "tl"]) {
+    for (const { code } of LANGS) {
       await client.send("Page.navigate", { url: `${origin}/?lang=${code}` });
       const readyDeadline = Date.now() + 10_000;
       let ready = false;

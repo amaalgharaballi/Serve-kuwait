@@ -22,7 +22,7 @@ Accounts own ads/businesses by immutable account ID. Verified email/phone identi
 
 Only the owner may edit/renew/remove ads or delete the account. Deletion cascades through its business page, ads, sessions and ad reports/stats. Admin access is limited to verified session identities in `ADMIN_IDS`; an unverified contact must never grant admin rights. Blocks prevent posting, edits and renewals, but not signing in to remove one's data.
 
-Keep all four languages (`en`, `ar`, `ur`, `tl`), RTL for Arabic and Urdu, supported phone countries/lengths, approved categories/job titles, scope, no-fee/no-ID validation, 30-day ad duration and per-number posting limits. Keep field-specific localized errors and focus the first invalid field. Account management belongs on full screens; dialogs are for short sign-in/profile tasks.
+Only English and Arabic are enabled for now, with Arabic RTL. Keep Urdu and Filipino translation dictionaries unused, not deleted. `ENABLE_EXTRA_LANGUAGES` in `public/config.js` is the single setting to restore them. Disabled `ur`/`tl`/`fil` links and saved preferences fall back to English, not 404. Keep supported phone countries/lengths, approved categories/job titles, scope, no-fee/no-ID validation, 30-day ad duration and per-number posting limits. Keep field-specific localized errors and focus the first invalid field. Account management belongs on full screens; dialogs are for short sign-in/profile tasks.
 
 ## Secrets and sign-in delivery
 
@@ -40,10 +40,10 @@ All mutations require CSRF and same-origin checks. Cookies are Secure/HttpOnly/S
 
 Preserve gulf blue `#0E4C92`, gulf-wave `#2A64A8`, sand `#F2B33D`, ink `#14213D`, muted `#5A6478`, warm page `#F7F5F0`, white, Dome S and the Readex Pro brand stack. Ship only 400/500/600, font-display swap, no faux bold. All server HTML needs shared CSS, Latin font preloads, plus Arabic preloads for Arabic/Urdu. Keep home/ad/business social metadata, canonical URLs, privacy footer links, branded errors, worker/sample/admin noindex and current sitemap/robots rules.
 
-The owner chose the Instagram launch identity: salary-first noticeboard tickets, bilingual English/Arabic headings, dome-wave bands, a blue hero and yellow worker-trust strip. Preserve all four languages and RTL. Sand is for worker-trust strips/warnings, the hero worker accent and the existing Dome S mark; green is for WhatsApp. Pattern/success animations must respect reduced motion. Keep area secondary; do not add a live-volume line until the site has real volume.
+The owner chose the Instagram launch identity: salary-first noticeboard tickets, bilingual English/Arabic headings, dome-wave bands, a blue hero and yellow worker-trust strip. Preserve enabled languages and RTL. Sand is for worker-trust strips/warnings, the hero worker accent and the existing Dome S mark; green is for WhatsApp. Pattern/success animations must respect reduced motion. Keep area secondary; do not add a live-volume line until the site has real volume.
 
 The owner likes the moving bands but wants exactly one alternating up/down row in the Dome S rhythm, not two rows: 36px on phones and 44px on desktop, with matching alignment under the header and at the footer.
 
 ## Verification
 
-See README for secrets/settings and test commands. `npm test` and `npm run test:fonts` are smoke/font checks. API, launch and browser tests require `REPLIT_DEV_DATABASE_OID` matching the confirmed development database, clean up only their unique fixtures, and mock provider delivery. Check 375px/desktop in all four languages for changed screens. Never claim real WhatsApp/email delivery was tested without configured providers.
+See README for secrets/settings and test commands. `npm test` and `npm run test:fonts` are smoke/font checks; `npm run test:languages` checks enabled locales, legacy-link fallbacks and single-setting restoration. API, launch and browser tests require `REPLIT_DEV_DATABASE_OID` matching the confirmed development database, clean up only their unique fixtures, and mock provider delivery. Check 375px/desktop in all enabled languages for changed screens. Never claim real WhatsApp/email delivery was tested without configured providers.

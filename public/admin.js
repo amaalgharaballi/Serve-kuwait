@@ -1,6 +1,6 @@
 import { requestApi } from "./api.js?v=launch-2";
 import { createEmployerUi } from "./employer.js?v=wave-single-1";
-import { LANGS, AREAS } from "./config.js";
+import { LANGS, AREAS, normalizeLanguage } from "./config.js?v=languages-1";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=wave-single-1";
 import { STRINGS } from "./i18n.js?v=calm-design-1";
@@ -123,7 +123,7 @@ function setFooterWarning() {
 }
 $("lang").innerHTML=LANGS.map(item=>`<option value="${esc(item.code)}">${esc(item.name)}</option>`).join("");
 const preferred=new URLSearchParams(location.search).get("lang")||localStorage.getItem("sk-lang")||"en";
-lang=LANGS.some(item=>item.code===preferred)?preferred:"en"; $("lang").value=lang;
+lang=normalizeLanguage(preferred); $("lang").value=lang;
 document.documentElement.lang=lang; document.documentElement.dir=["ar","ur"].includes(lang)?"rtl":"ltr";
 ensureBrandFontPreloads(lang);
 setFooterWarning();

@@ -479,7 +479,7 @@ async function serveStatic(res, pathname, language = "en", { status = 200, versi
     res.writeHead(status, {
       "content-type": mimeTypes[extname(path)] || "application/octet-stream",
       "content-length": home === null ? stat.size : Buffer.byteLength(home),
-      "cache-control": isHtml ? "private, no-store, must-revalidate" : extname(path) === ".woff2" || versioned ? "public, max-age=31536000, immutable" : "public, max-age=300",
+      "cache-control": isHtml ? "private, no-store, must-revalidate" : path.endsWith("/config.js") ? "no-cache" : extname(path) === ".woff2" || versioned ? "public, max-age=31536000, immutable" : "public, max-age=300",
       "x-content-type-options": "nosniff",
       "referrer-policy": "strict-origin-when-cross-origin"
     });

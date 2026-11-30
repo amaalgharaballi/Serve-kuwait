@@ -1,5 +1,6 @@
 // Isolated development browser regression. Never uses configured delivery providers.
 import assert from "node:assert/strict";
+import { LANGS } from "../public/config.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -174,7 +175,7 @@ async function checkLayout(label, menuSelector) {
   if (process.env.LAYOUT_LABELS && !process.env.LAYOUT_LABELS.split(",").includes(label)) return;
   for (const width of [375, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: width === 375 ? 812 : 900, deviceScaleFactor: 1, mobile: width === 375 });
-    for (const language of ["en", "ar", "ur", "tl"]) {
+    for (const { code: language } of LANGS) {
       await fill("#lang", language);
       await wait(60);
       if (menuSelector) await click(menuSelector);
@@ -184,21 +185,21 @@ async function checkLayout(label, menuSelector) {
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await fill("#lang", "en");
-  console.log(`PASS 375px + desktop, four languages: ${label}`);
+  console.log(`PASS 375px + desktop, enabled languages: ${label}`);
 }
 async function checkPublicLayout(path, label) {
   if (process.env.SKIP_LAYOUT_CHECKS === "1") return;
   if (process.env.LAYOUT_LABELS && !process.env.LAYOUT_LABELS.split(",").includes(label)) return;
   for (const width of [375, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: width === 375 ? 812 : 900, deviceScaleFactor: 1, mobile: width === 375 });
-    for (const language of ["en", "ar", "ur", "tl"]) {
+    for (const { code: language } of LANGS) {
       const url = `${origin}${path}?lang=${language}`;
       await send("Page.navigate", { url });
       await until(`location.href === ${JSON.stringify(url)} && document.readyState === "complete" && document.documentElement.lang === "${language}"`, `${label} ${language}`);
       await inspectLayout(label, language, width);
     }
   }
-  console.log(`PASS 375px + desktop, four languages: ${label}`);
+  console.log(`PASS 375px + desktop, enabled languages: ${label}`);
   await send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: `${origin}/?lang=en` });
   await until('document.querySelector("#accountBtn")?.textContent === "My account"', "return to signed-in app");
@@ -216,7 +217,7 @@ try {
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: `${origin}/?lang=en` });
-  await until('document.readyState==="complete" && document.querySelector("#lang")?.options.length===4 && document.querySelector("#postBtn")?.textContent.includes("looking")', "home loaded");
+  await until(`document.readyState==="complete" && document.querySelector("#lang")?.options.length===${LANGS.length} && document.querySelector("#postBtn")?.textContent.includes("looking")`, "home loaded");
   await checkLayout("home and header");
   await click("#roleWorker");
   await checkLayout("public worker listings");

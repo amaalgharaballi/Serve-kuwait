@@ -1,3 +1,5 @@
+import { normalizeLanguage } from "../public/config.js";
+
 // Uppercase is canonical; also accept the app Secret already saved in lowercase.
 const resendApiKey = () => String(process.env.RESEND_API_KEY || "").trim() ||
   String(process.env.resend_api_key || "").trim();
@@ -11,7 +13,7 @@ const COPY = {
 };
 
 export async function sendLoginEmail(email, code, language) {
-  const text = Object.hasOwn(COPY, language) ? COPY[language] : COPY.en;
+  const text = COPY[normalizeLanguage(language)];
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",

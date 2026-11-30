@@ -1,5 +1,6 @@
 // Read-only visual/interaction regression. All API mutations are intercepted.
 import assert from "node:assert/strict";
+import { LANGS } from "../public/config.js";
 import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./test-browser.mjs";
 import { assertBrandPage } from "./brand-browser-assertions.mjs";
@@ -26,7 +27,7 @@ const fixtureAds = categories.flatMap((category, index) => ["hiring", "seeking"]
   category, kind, whatsapp: kind === "seeking" ? null : fixture.whatsapp
 })));
 
-for (const language of ["en", "ar", "ur", "tl"]) {
+for (const { code: language } of LANGS) {
   const worker = adCard({ ...fixture, kind: "seeking" }, { language, canContact: false });
   assert.ok(!worker.includes(fixture.whatsapp), "Worker tickets must not leak contact numbers.");
   assert.match(worker, /<h1(?:\s|>)/, "Detail tickets need a semantic title.");
@@ -73,7 +74,7 @@ try {
 
   for (const width of [375, 1280]) {
     await viewport(width);
-    for (const language of ["en", "ar", "ur", "tl"]) {
+    for (const { code: language } of LANGS) {
       await navigate(`${origin}/?lang=${language}`);
       await until(`!!document.querySelector('[data-id="${fixtureId}"]')`, "fixture listings");
       await inspect("brand home", language, width);
@@ -129,7 +130,7 @@ try {
     if (path.startsWith("/a/sample-") && response.status === 404) continue; // Samples may be disabled; account journeys create real fixtures.
     for (const width of [375, 1280]) {
       await viewport(width);
-      for (const language of ["en", "ar", "ur", "tl"]) {
+      for (const { code: language } of LANGS) {
         await navigate(`${origin}${path}?lang=${language}`);
         await inspect(path, language, width);
       }
@@ -137,5 +138,5 @@ try {
   }
   assert.deepEqual(browser.errors, []);
   assert.deepEqual(browser.cspErrors, []);
-  console.log("PASS brand palette/contrast, shared bands/trust/footer, tickets, privacy, category chips/search, bilingual RTL, reduced motion and read-only public screens in four languages at 375px/desktop.");
+  console.log("PASS brand palette/contrast, shared bands/trust/footer, tickets, privacy, category chips/search, bilingual RTL, reduced motion and read-only public screens in enabled languages at 375px/desktop.");
 } finally { await browser.close(); }

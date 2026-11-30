@@ -1,5 +1,5 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
-import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE } from "./config.js";
+import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=languages-1";
 import { STRINGS } from "./i18n.js?v=calm-design-1";
 import { createEmployerUi } from "./employer.js?v=wave-single-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
@@ -111,12 +111,12 @@ function pickLang() {
   const codes = LANGS.map(l => l.code);
   let fromUrl = null;
   try { fromUrl = new URLSearchParams(location.search).get("lang"); } catch {}
-  if (codes.includes(fromUrl)) return fromUrl;
+  if (fromUrl !== null) return normalizeLanguage(fromUrl);
   const saved = store.get("sk-lang");
-  if (codes.includes(saved)) return saved;
+  if (saved) return normalizeLanguage(saved);
   for (const n of navigator.languages || [navigator.language || "en"]) {
     const c = n.toLowerCase().split("-")[0];
-    if (c === "fil") return "tl";
+    if (c === "fil" && codes.includes("tl")) return "tl";
     if (codes.includes(c)) return c;
   }
   return "en";

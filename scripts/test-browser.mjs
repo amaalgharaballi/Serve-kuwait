@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { LANGS } from "../public/config.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -91,8 +92,8 @@ export async function launchBrowser(outputDir="generated-artifacts/launch-check"
   }
   async function matrix(label) {
     if(process.env.LAUNCH_LAYOUT_LABELS&&!process.env.LAUNCH_LAYOUT_LABELS.split(",").includes(label))return;
-    for(const width of [375,1280]){await viewport(width);for(const language of ["en","ar","ur","tl"]){await fill("#lang",language);await inspect(label,language,width);}}
-    await viewport(375);await fill("#lang","en");console.log(`PASS 375px + desktop, four languages: ${label}`);
+    for(const width of [375,1280]){await viewport(width);for(const {code:language} of LANGS){await fill("#lang",language);await inspect(label,language,width);}}
+    await viewport(375);await fill("#lang","en");console.log(`PASS 375px + desktop, enabled languages: ${label}`);
   }
   await send("Runtime.enable");await send("Page.enable");await send("Log.enable");await viewport(375);
   return {send,evaluate,until,click,fill,navigate,viewport,inspect,matrix,screenshot,errors,cspErrors,

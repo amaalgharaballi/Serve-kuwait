@@ -1,6 +1,6 @@
 # Serve Kuwait
 
-A free, multilingual service-job board for people already in Kuwait. English, Arabic, Urdu and Filipino are supported; Arabic and Urdu use right-to-left layouts. Employers need a business profile to post jobs or contact workers. Workers need only an account to post and manage their ads.
+A free, bilingual service-job board for people already in Kuwait. English and Arabic are enabled; Arabic uses a right-to-left layout. Urdu and Filipino translations are retained but disabled. Set `ENABLE_EXTRA_LANGUAGES=true` in `public/config.js` and restart to restore both with one setting. Disabled language links and saved preferences fall back to English. Employers need a business profile to post jobs or contact workers. Workers need only an account to post and manage their ads.
 
 ## Replit setup
 
@@ -74,7 +74,7 @@ All mutations, including sign-in and reporting, require a signed-cookie CSRF tok
 
 Every response has CSP, nosniff, a referrer policy, HSTS and a permissions policy. Production forbids framing; development allows only Replit preview embedding. Scripts, styles and fonts are self-hosted. HTML/API responses are not shared-cacheable; fonts and versioned assets have long immutable caching.
 
-Canonical and social URLs use `https://servekuwait.com`. Home, live job and business pages have metadata; workers/samples/admin are noindex. `/sitemap.xml` lists live job ads, business pages, home and `/privacy`; `/robots.txt` points to it. Preview responses are noindex. Privacy/terms and friendly error pages support all four languages.
+Canonical and social URLs use `https://servekuwait.com`. Home, live job and business pages have metadata; workers/samples/admin are noindex. `/sitemap.xml` lists live job ads, business pages, home and `/privacy`; `/robots.txt` points to it. Preview responses are noindex. Privacy/terms and friendly error pages follow the enabled languages.
 
 ## Tests
 
@@ -82,6 +82,7 @@ Canonical and social URLs use `https://servekuwait.com`. Home, live job and busi
 npm test
 npm run test:fonts
 npm run test:brand
+npm run test:languages
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:api
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:ui
@@ -90,4 +91,4 @@ REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch
 
 Database-writing tests refuse to run unless the connected database matches the confirmed development OID. They create uniquely named test records and remove only their own fixtures. Delivery tests mock Meta/Resend and do not send paid messages. Real-provider delivery still needs owner credentials and approval.
 
-`test:brand` checks the running development preview (or `TEST_BASE_URL`) without API mutations. It covers ticket layout, category chips/search, bilingual headings, shared trust/footer bands, contrast, reduced motion and public pages at 375px and desktop. Account/browser journeys run isolated development servers with delivery credentials disabled; their four-language checks also verify the shared brand system on forms, dialogs and management screens.
+`test:brand` checks the running development preview (or `TEST_BASE_URL`) without API mutations. It covers ticket layout, category chips/search, bilingual headings, shared trust/footer bands, contrast, reduced motion and public pages at 375px and desktop. Account/browser journeys run isolated development servers with delivery credentials disabled; their enabled-language checks also verify the shared brand system on forms, dialogs and management screens. `test:languages` verifies legacy locale fallbacks, retained dictionaries and restoration through the single language setting.

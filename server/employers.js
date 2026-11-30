@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AREAS } from "../public/config.js";
+import { AREAS, normalizeLanguage } from "../public/config.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { STRINGS } from "../public/i18n.js";
 import { normalizeInternationalPhone } from "../public/phone.js";
@@ -10,7 +10,7 @@ import { ticketTop } from "../public/brand.js";
 
 const OBVIOUS_BOT = /bot|crawler|spider|slurp|headless|preview|facebookexternalhit|whatsapp|twitterbot|linkedinbot/i;
 const fields = "id, phone, slug, name, area, about, instagram, plan, created_at, updated_at";
-const localeFor = value => Object.hasOwn(EMPLOYER_STRINGS, value) ? value : "en";
+const localeFor = normalizeLanguage;
 
 function sendJson(res, status, body) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });

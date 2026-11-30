@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { LANGS } from "../public/config.js";
 import { spawn } from "node:child_process";
 import { randomUUID, randomInt } from "node:crypto";
 import { createServer } from "node:net";
@@ -192,7 +193,7 @@ try {
   const verifiedPhoneAdmin=client(dev);
   assert.equal((await login(verifiedPhoneAdmin,"phone",adminPhone)).isAdmin,true);
 
-  for(const language of ["en","ar","ur","tl"]) {
+  for(const {code:language} of LANGS) {
     for(const path of ["/","/privacy",`/a/${jobId}`,`/b/${profile.slug}`,"/missing-launch-page"]) {
       const response=await globalThis.fetch(`${dev.origin}${path}?lang=${language}`);
       assert.equal(response.status,path.includes("missing")?404:200); assertHeaders(response);
@@ -283,6 +284,7 @@ try {
     const message=await deliveryFor(delivered,recipient);
     assert.equal(message.authorizationKind,"uppercase");
     assert.ok(message?.code&&message.code!=="000000"); assert.ok(message.subject&&message.text.includes("5"));
+    if (["ur", "tl"].includes(language) && !LANGS.some(item => item.code === language)) assert.equal(message.subject, "Your Serve Kuwait code");
     const record=(await pool.query("select code_hash,id from employer_otp_challenges where email=$1 order by created_at desc limit 1",[recipient])).rows[0];
     assert.equal(record.code_hash,keyedHash(`${recipient}:${record.id}:${message.code}`,"otp-code"));
     await api(actual,"/api/account/otp/verify","POST",{method:"email",email:recipient,code:"000000"},400);
@@ -309,7 +311,7 @@ try {
   await api(productionVisitor,"/api/account/otp/verify","POST",{method:"email",email:email("production-fixed"),code:"000000"},400);
   assert.equal((await api(productionVisitor,"/api/ads")).result.some(ad=>ad.is_sample),false);
   for(const server of children) assert.ok(!/Request failed|Account request failed/.test(server.output),"No unexpected server errors should be logged.");
-  console.log("PASS launch: email/Meta mocked delivery, dev/production guards, identity linking, account ownership, posting/edit/renew/remove, contact privacy, admin moderation/blocks, distinct reports, expiry/cleanup, deletion, CSRF/security/cache, four-language public pages and SEO.");
+  console.log("PASS launch: email/Meta mocked delivery, dev/production guards, identity linking, account ownership, posting/edit/renew/remove, contact privacy, admin moderation/blocks, distinct reports, expiry/cleanup, deletion, CSRF/security/cache, enabled-language public pages and SEO.");
 } finally {
   for(const server of children) if(server.child.exitCode===null) {
     server.child.kill("SIGTERM");

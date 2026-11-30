@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { LANGS } from "../public/config.js";
 import { spawn } from "node:child_process";
 import { randomInt, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -103,15 +104,15 @@ try {
   await click("#adminLogout");await until(visible("#adminLogin"),"admin logout");
 
   for(const path of ["/privacy","/missing-launch-page","/admin"]) {
-    for(const width of [375,1280]){await viewport(width);for(const language of ["en","ar","ur","tl"]){
+    for(const width of [375,1280]){await viewport(width);for(const {code:language} of LANGS){
       await navigate(`${origin}${path}?lang=${language}`);await until(`document.documentElement.lang==="${language}"`,"localized public screen");
       if(path==="/admin")await until(visible("#adminLogin"),"localized admin login");
       await inspect(path.slice(1),language,width);
     }}
-    console.log(`PASS 375px + desktop, four languages: ${path}`);
+    console.log(`PASS 375px + desktop, enabled languages: ${path}`);
   }
   assert.deepEqual(browser.errors,[],"No uncaught browser exceptions");assert.deepEqual(browser.cspErrors,[],"No CSP violations");
-  console.log("PASS email worker/employer posting and editing, safe phone linking, both account-deletion buttons, admin login/actions/logout and four-language responsive launch screens.");
+  console.log("PASS email worker/employer posting and editing, safe phone linking, both account-deletion buttons, admin login/actions/logout and enabled-language responsive launch screens.");
 }catch(error){if(browser)await browser.screenshot("launch-ui-failure").catch(()=>{});throw error;}
 finally{
   await browser?.close();child.kill("SIGTERM");await Promise.race([new Promise(resolve=>child.once("exit",resolve)),delay(2000)]);
