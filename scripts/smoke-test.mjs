@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { LANGS } from "../public/config.js";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
@@ -12,6 +12,10 @@ import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { PHONE_COUNTRIES, isValidInternationalPhone, normalizeInternationalPhone, normalizePhoneInput } from "../public/phone.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+for (const file of await readdir(resolve(root,"public"),{recursive:true})) {
+  if (file.endsWith(".js")) assert.doesNotMatch(await readFile(resolve(root,"public",file),"utf8"),
+    /\b(?:confirm|alert|prompt)\s*\(/, `${file} must not use browser-blocking dialogs.`);
+}
 const LOCALE_NAMES = { en: "English", ar: "Arabic", ur: "Urdu", tl: "Filipino" };
 
 function isRecord(value) {

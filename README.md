@@ -84,6 +84,10 @@ Every response has CSP, nosniff, a referrer policy, HSTS and a permissions polic
 
 Canonical and social URLs use `https://servekuwait.com`. Home, live job and business pages have metadata; workers/samples/admin are noindex. `/sitemap.xml` lists live job ads, business pages, home and `/privacy`; `/robots.txt` points to it. Preview responses are noindex. Privacy/terms and friendly error pages follow the enabled languages.
 
+## In-page confirmations
+
+Ad/account removal and admin hide/delete/block/unblock actions use the shared asynchronous, branded confirmation dialog. Cancel and Escape never send a mutation. Controls stay protected against repeated clicks while requests are pending, failures show inline feedback, and focus returns to a usable control or screen region. Never restore native `confirm`, `alert` or `prompt` calls; the smoke test checks shipped JavaScript for them. Server ownership, admin and CSRF checks remain authoritative.
+
 ## Tests
 
 ```sh

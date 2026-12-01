@@ -3,4 +3,5 @@
 - [Drizzle check constraints](drizzle-check-constraints.md) — verify installed expressions after schema push; expression-only changes under an unchanged check name may be ignored.
 - [Account presentation](account-presentation.md) — account management belongs on full screens; reserve pop-ups for short tasks.
 - [Browser navigation checks](browser-navigation-checks.md) — exercise in-page confirmations and wait for account refresh; visible old content does not prove readiness.
+- [Browser test isolation](browser-test-isolation.md) — persistent OTP budgets outlive test servers; give browser runs fresh test-only signing keys.
 - [Readex font verification](readex-font-verification.md) — rendered-font inspection can report weight-specific internal family names, not the CSS family name.

@@ -1,6 +1,6 @@
 import { requestApi } from "./api.js?v=launch-2";
-import { confirmAction } from "./confirmation.js?v=account-2";
-import { createEmployerUi } from "./employer.js?v=employer-actions-1";
+import { confirmAction } from "./confirmation.js?v=confirmations-2";
+import { createEmployerUi } from "./employer.js?v=confirmations-2";
 import { LANGS, AREAS, normalizeLanguage } from "./config.js?v=languages-1";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=wave-single-1";
@@ -63,10 +63,12 @@ async function load() {
 function status(message) { const node=$("adminNotice"); if(node) node.textContent=message; }
 function confirmAdmin(kind, trigger) {
   const copy = lang === "ar" ? {
+    hide: ["إخفاء الإعلان؟", "لن يظهر هذا الإعلان للزوار. يمكنك إظهاره مجدداً لاحقاً.", "إخفاء الإعلان"],
     delete: ["حذف الإعلان؟", "سيُحذف هذا الإعلان نهائياً. لا يمكن التراجع عن ذلك.", "حذف الإعلان"],
     unblock: ["إلغاء الحظر؟", "سيتمكن هذا الرقم أو البريد الإلكتروني من نشر الإعلانات مجدداً.", "إلغاء الحظر"],
     block: ["حظر النشر؟", "لن يتمكن هذا الرقم أو البريد الإلكتروني من نشر الإعلانات حتى يُلغى الحظر.", "حظر النشر"]
   } : {
+    hide: ["Hide this ad?", "This ad will stop appearing publicly. You can restore it later.", "Hide ad"],
     delete: ["Remove this ad?", "This permanently removes the ad. This cannot be undone.", "Remove ad"],
     unblock: ["Unblock posting?", "This phone number or email will be able to post ads again.", "Unblock"],
     block: ["Block posting?", "This phone number or email will not be able to post until unblocked.", "Block posting"]
@@ -84,7 +86,7 @@ async function adminClick(event) {
   try {
     if(action) {
       const kind=action.dataset.adAction, id=encodeURIComponent(action.dataset.id);
-      if(kind==="delete"&&!await confirmAdmin("delete",action)) return;
+      if(["hide","delete"].includes(kind)&&!await confirmAdmin(kind,action)) return;
       await requestApi(`/api/admin/ads/${id}`,kind==="delete"?"DELETE":"PATCH",kind==="delete"?undefined:{action:kind});
       await load(); status(text("success"));
     } else if(unblock) {

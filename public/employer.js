@@ -3,7 +3,7 @@ import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { showInlineError } from "./presentation.js?v=calm-design-1";
 import { bilingualHeadingContent } from "./brand.js?v=wave-single-1";
 import { renderBusinessAccount, accountText } from "./account-view.js?v=account-2";
-import { confirmAction } from "./confirmation.js?v=account-2";
+import { confirmAction } from "./confirmation.js?v=confirmations-2";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import {
   DEFAULT_PHONE_COUNTRY,

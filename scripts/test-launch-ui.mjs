@@ -14,6 +14,7 @@ assert.equal((await pool.query("select oid::text from pg_database where datname=
 const marker=`launch-ui-${randomUUID().slice(0,8)}`,emails=["worker","employer","admin"].map(name=>`${marker}-${name}@example.invalid`);
 const phones=[0,1,2].map(()=>`9651${randomInt(1000000,9999999)}`),port=await unusedPort(),origin=`http://localhost:${port}`;
 const child=spawn(process.execPath,["server/index.js"],{env:{...process.env,PORT:String(port),NODE_ENV:"development",REPLIT_DEPLOYMENT:"",
+  SESSION_SECRET:randomUUID(), // Per-run rate-limit/session isolation; never use the owner's signing key.
   WHATSAPP_TOKEN:"",WHATSAPP_PHONE_NUMBER_ID:"",RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:"",DEV_FIXED_OTP:"on",SAMPLE_DATA:"on",ADMIN_IDS:emails[2]},stdio:"ignore"});
 let browser;
 async function ready(){
@@ -106,7 +107,9 @@ try {
   await matrix("admin reported ad");
   await click(`[data-ad-action=restore][data-id="${adminAd.id}"]`);await until(`!document.querySelector('[data-id="${adminAd.id}"]')`,"restored ad leaves queue");
   await report(1);await fill("#lang","en");await until(visible(`[data-ad-action=hide][data-id="${adminAd.id}"]`),"reported live ad");
-  await click(`[data-ad-action=hide][data-id="${adminAd.id}"]`);await until(visible(`[data-ad-action=restore][data-id="${adminAd.id}"]`),"admin hide");
+  await click(`[data-ad-action=hide][data-id="${adminAd.id}"]`);await until(visible("#confirmActionDialog"),"hide confirmation");
+  await click('#confirmActionDialog [data-confirm="cancel"]');assert.equal((await fetch(`${origin}/a/${adminAd.id}`)).status,200);
+  await click(`[data-ad-action=hide][data-id="${adminAd.id}"]`);await accept();await until(visible(`[data-ad-action=restore][data-id="${adminAd.id}"]`),"admin hide");
   await fill("#blockForm [name=type]","email");await fill("#blockValue","not-an-email");await click("#blockForm [type=submit]");
   await until('document.querySelector("#blockValue").getAttribute("aria-invalid")==="true"',"invalid admin email highlighted");
   assert.equal(await evaluate('document.querySelector("#blockValue").getAttribute("aria-invalid")'),"true");
@@ -114,8 +117,14 @@ try {
   await until('!!document.querySelector("[data-unblock]")',"admin block");
   const block=(await api("/api/admin/blocks")).blocks.find(item=>item.label.endsWith(`@${marker}.example.invalid`));assert.ok(block);
   await evaluate('window.confirm=window.alert=window.prompt=()=>{throw new Error("Native browser dialog used")}');
+  await fill("#lang","ar");
+  await until(visible(`[data-unblock="${block.id}"]`),"Arabic admin actions");
   await click(`[data-unblock="${block.id}"]`);await until(visible("#confirmActionDialog"),"unblock confirmation");
+  assert.equal(await evaluate('document.querySelector("#confirmActionDialog").dir'),"rtl");
+  await inspect("Arabic admin confirmation","ar",375);
   await click('#confirmActionDialog [data-confirm="cancel"]');assert.ok((await api("/api/admin/blocks")).blocks.some(item=>item.id===block.id));
+  await fill("#lang","en");
+  await until(visible(`[data-unblock="${block.id}"]`),"English admin actions");
   await click(`[data-unblock="${block.id}"]`);await accept();await until(`!document.querySelector('[data-unblock="${block.id}"]')`,"admin unblock");
   await click(`[data-ad-action=delete][data-id="${adminAd.id}"]`);await accept();await until(`!document.querySelector('[data-id="${adminAd.id}"]')`,"admin delete");
   assert.equal((await fetch(`${origin}/a/${adminAd.id}`)).status,404);

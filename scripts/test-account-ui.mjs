@@ -21,6 +21,7 @@ const appPort = await unusedPort();
 const origin = `http://localhost:${appPort}`;
 const appServer = spawn(process.execPath, ["server/index.js"], { env: {
   ...process.env, PORT: String(appPort), NODE_ENV: "development", REPLIT_DEPLOYMENT: "",
+  SESSION_SECRET: randomUUID(), // Keep persistent IP rate-limit budgets isolated between test runs.
   DEV_FIXED_OTP: "on", SAMPLE_DATA: "on", WHATSAPP_TOKEN: "", WHATSAPP_PHONE_NUMBER_ID: "",
   RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: "", ADMIN_IDS: ""
 }, stdio: "ignore" });
@@ -252,6 +253,41 @@ async function checkSignedInJobActions(hasProfile) {
   await until(`!document.querySelector(${JSON.stringify(hasProfile ? "#myBusiness" : "#myAds")}).hidden`, "return to account");
 }
 
+async function checkRemovalRecovery(attribute, errorSelector) {
+  const selector = `[${attribute}="remove"][data-ad-id]`;
+  await evaluate(`window.__originalRemovalFetch=window.fetch;window.__failedRemovalCount=0;
+    window.fetch=(...args)=>{
+      if(String(typeof args[0]==="string"?args[0]:args[0].url).includes("/remove")){
+        window.__failedRemovalCount++;
+        return new Promise(resolve=>{window.__releaseRemoval=()=>resolve(new Response(JSON.stringify({error:"server_error"}),{status:503,headers:{"Content-Type":"application/json"}}));});
+      }return window.__originalRemovalFetch(...args);
+    };`);
+  try {
+    await click(selector);await until('document.querySelector("#confirmActionDialog")?.open',"cancel removal");
+    await click('#confirmActionDialog [data-confirm="cancel"]');
+    await until(`!document.querySelector(${JSON.stringify(selector)}).disabled`,"cancel reenables removal");
+    assert.equal(await evaluate("window.__failedRemovalCount"),0);
+    await until(`document.activeElement.matches(${JSON.stringify(selector)})`,"Cancel restores the logical action after rerender");
+    await click(selector);await until('document.querySelector("#confirmActionDialog")?.open',"Escape removal");
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await until('!document.querySelector("#confirmActionDialog")',"Escape dismissed removal");
+    assert.equal(await evaluate("window.__failedRemovalCount"),0);
+    await click(selector);await until('document.querySelector("#confirmActionDialog")?.open',"failed removal confirmation");
+    await evaluate('(()=>{const accept=document.querySelector("#confirmActionDialog [data-confirm=accept]");accept.click();accept.click();})()');
+    await until("window.__failedRemovalCount===1","one pending removal request");
+    await click(selector);
+    assert.equal(await evaluate("window.__failedRemovalCount"),1);
+    assert.equal(await evaluate('!!document.querySelector("#confirmActionDialog")'),false);
+    await evaluate("window.__releaseRemoval()");
+    await until(`document.querySelector(${JSON.stringify(errorSelector)})?.textContent.includes("Something went wrong")`,"inline removal failure");
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).disabled`),false);
+    await until('document.activeElement===document.querySelector("main")||!!document.activeElement.closest("main")',"focus returns to the management screen after failure");
+  } finally {
+    await evaluate("window.fetch=window.__originalRemovalFetch;window.__releaseRemoval?.();delete window.__releaseRemoval;");
+  }
+}
+
 try {
   await connect();
   await send("Runtime.enable");
@@ -267,22 +303,34 @@ try {
     await fill("#lang", language);
     await evaluate(`(() => {
       window.__confirmationResult = "waiting";
-      import("/confirmation.js?v=account-2").then(({confirmAction}) => {
+      import("/confirmation.js?v=confirmations-2").then(({confirmAction}) => {
         confirmAction({title:"Confirm <test>",message:"Literal <img src=x> must stay text.",confirmLabel:"Remove",cancelLabel:"Cancel",lang:${JSON.stringify(language)},trigger:document.querySelector("#accountBtn")})
           .then(value => window.__confirmationResult=value);
       });
     })()`);
     await until('document.querySelector("#confirmActionDialog")?.open', "in-page confirmation opened");
     assert.equal(await evaluate('document.activeElement.dataset.confirm'), "cancel");
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+    assert.equal(await evaluate('document.activeElement.dataset.confirm'),"accept");
     assert.equal(await evaluate('document.querySelector("#confirmActionDialog img")'), null);
-    await evaluate('import("/confirmation.js?v=account-2").then(({confirmAction})=>confirmAction({})).then(value=>window.__duplicateConfirmation=value)');
+    await evaluate('import("/confirmation.js?v=confirmations-2").then(({confirmAction})=>confirmAction({})).then(value=>window.__duplicateConfirmation=value)');
     assert.equal(await evaluate("window.__duplicateConfirmation"), false, "Repeated clicks must not open a second confirmation.");
     await inspectLayout("account confirmation", language, 375);
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await until("window.__confirmationResult===false", "Escape cancels in-page confirmation");
-    assert.equal(await evaluate('document.activeElement.id'), "accountBtn");
+    await until('document.activeElement.id==="accountBtn"',"focus restored after Escape");
   }
+  await evaluate(`(()=>{const host=document.createElement("dialog");host.id="nestedTestDialog";
+    host.innerHTML='<button id="nestedTestTrigger" type="button">Nested action</button>';document.body.append(host);host.showModal();
+    import("/confirmation.js?v=confirmations-2").then(({confirmAction})=>confirmAction({title:"Nested confirmation",message:"Keep the original dialog open.",confirmLabel:"Remove",cancelLabel:"Cancel",trigger:document.querySelector("#nestedTestTrigger")}))
+      .then(value=>window.__nestedConfirmation=value);})()`);
+  await until('document.querySelector("#confirmActionDialog")?.open',"confirmation above an existing dialog");
+  await click('#confirmActionDialog [data-confirm="cancel"]');
+  await until("window.__nestedConfirmation===false","nested cancellation");
+  await until('document.querySelector("#nestedTestDialog").open&&document.activeElement.id==="nestedTestTrigger"',"nested dialog keeps focus after cancellation");
+  await evaluate('document.querySelector("#nestedTestDialog").close();document.querySelector("#nestedTestDialog").remove()');
   await fill("#lang", "en");
   await checkLayout("home and header");
   await click("#roleWorker");
@@ -367,6 +415,7 @@ try {
   await until('document.querySelector("[data-my-ad-action=renew]")', "worker manager");
   await menuAction("data-my-ad-action", "renew");
   await wait(300);
+  await checkRemovalRecovery("data-my-ad-action","#myAdsError");
   await menuAction("data-my-ad-action", "remove");
   await until('!document.querySelector("[data-my-ad-action=edit]")', "worker removed");
   await click("#workerLogout");
@@ -530,6 +579,7 @@ try {
   await until('!document.querySelector("#myBusiness").hidden && document.querySelector("[data-employer-action=remove][data-ad-id]")', "job manager");
   await menuAction("data-employer-action", "renew");
   await wait(300);
+  await checkRemovalRecovery("data-employer-action","#myBusiness .account-error");
   await menuAction("data-employer-action", "remove");
   await until('!document.querySelector("[data-employer-action=remove][data-ad-id]")', "job removed");
   await checkSignedInJobActions(true);

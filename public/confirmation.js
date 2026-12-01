@@ -21,6 +21,10 @@ export async function confirmAction({
 }) {
   if (pending) return false;
   pending = true;
+  const focusRegion = trigger?.closest?.("dialog[open]") || trigger?.closest?.("main");
+  const identity = Array.from(trigger?.attributes || []).filter(attribute => attribute.name === "id" || attribute.name.startsWith("data-"));
+  const replacementSelector = identity.length ? trigger.tagName.toLowerCase() + identity.map(attribute =>
+    `[${CSS.escape(attribute.name)}="${CSS.escape(attribute.value)}"]`).join("") : null;
   if (!await loadStyles()) { pending = false; return false; }
   return new Promise(resolve => {
     const dialog = document.createElement("dialog");
@@ -60,8 +64,15 @@ export async function confirmAction({
       dialog.remove();
       pending = false;
       resolve(accepted);
-      queueMicrotask(() => {
-        if (trigger?.isConnected && !trigger.disabled) trigger.focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        const target = trigger?.isConnected ? trigger : replacementSelector && focusRegion?.querySelector(replacementSelector);
+        if (target?.isConnected && !target.disabled && !target.closest("[hidden]")) target.focus({ preventScroll: true });
+        else if (focusRegion?.isConnected && !focusRegion.closest("[hidden]")) {
+          const temporaryTabIndex = !focusRegion.hasAttribute("tabindex");
+          if (temporaryTabIndex) focusRegion.tabIndex = -1;
+          focusRegion.focus({ preventScroll: true });
+          if (temporaryTabIndex) focusRegion.addEventListener("blur", () => focusRegion.removeAttribute("tabindex"), { once: true });
+        }
       });
     };
     cancel.addEventListener("click", () => finish(false));

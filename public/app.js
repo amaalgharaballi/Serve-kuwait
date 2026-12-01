@@ -1,7 +1,7 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=languages-1";
 import { STRINGS } from "./i18n.js?v=samples-1";
-import { createEmployerUi } from "./employer.js?v=account-2";
+import { createEmployerUi } from "./employer.js?v=confirmations-2";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=account-2";
 import { requestApi } from "./api.js?v=launch-2";
@@ -11,7 +11,7 @@ import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=worker-flow-2";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=account-2";
-import { confirmAction } from "./confirmation.js?v=account-2";
+import { confirmAction } from "./confirmation.js?v=confirmations-2";
 import {
   composeInternationalPhone,
   countryByDialCode,
