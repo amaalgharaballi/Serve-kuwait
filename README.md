@@ -1,6 +1,6 @@
 # Serve Kuwait
 
-A free, bilingual service-job board for people already in Kuwait. English and Arabic are enabled; Arabic uses a right-to-left layout. Urdu and Filipino translations are retained but disabled. Set `ENABLE_EXTRA_LANGUAGES=true` in `public/config.js` and restart to restore both with one setting. Disabled language links and saved preferences fall back to English. Employers need a business profile to post jobs or contact workers. Workers need only an account to post and manage their ads.
+A free, bilingual service-job board for people already in Kuwait. English and Arabic are enabled; Arabic uses a right-to-left layout. Urdu and Filipino translations are retained but disabled. Set `ENABLE_EXTRA_LANGUAGES=true` in `public/config.js` and restart to restore both with one setting. Disabled language links and saved preferences fall back to English. Signed-in account actions are employer-focused; employers need a business profile to post jobs or contact workers. Existing worker posting and inline verification are unchanged.
 
 ## Replit setup
 

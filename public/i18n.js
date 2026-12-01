@@ -3,7 +3,7 @@
 
 const en = {
   sectionWork: "The work", sectionDetails: "Details & pay", sectionYou: "About you", sectionConfirm: "Before you post",
-  noMyAdsTitle: "No ads yet", noMyAds: "Post your first ad to let businesses know you're looking for work.",
+  noMyAdsTitle: "No job openings yet", noMyAds: "Post your first job opening to find workers for your business.",
   loading: "Loading…",
   fJobOther: "Which job?", fJobOtherPh: "e.g. Pet groomer",
   eScope: "Drivers, delivery, household and construction jobs can't be posted on Serve Kuwait.",
@@ -153,7 +153,7 @@ const en = {
 
 const ar = {
   sectionWork: "العمل", sectionDetails: "التفاصيل والراتب", sectionYou: "نبذة عنك", sectionConfirm: "قبل النشر",
-  noMyAdsTitle: "لا توجد إعلانات بعد",
+  noMyAdsTitle: "لا توجد فرص عمل بعد",
   loading: "جارٍ التحميل…",
   fJobOther: "ما الوظيفة؟", fJobOtherPh: "مثال: تجميل الحيوانات الأليفة",
   eScope: "لا يمكن نشر وظائف السائقين والتوصيل والعمالة المنزلية والبناء في سيرف الكويت.",
@@ -186,7 +186,7 @@ const ar = {
   verifyAndPublish: "تحقق وانشر", changeNumber: "تغيير الرقم",
   accountContact: "رقم واتساب الموثّق:", signIn: "تسجيل الدخول", myAccount: "حسابي",
   myAdsTitle: "إعلاناتي", myAdsIntro: "عدّل أو جدّد أو احذف إعلانات البحث عن عمل.",
-  noMyAds: "انشر إعلانك الأول ليعرف أصحاب العمل أنك تبحث عن عمل.", editAd: "تعديل", saveChanges: "حفظ التغييرات",
+  noMyAds: "انشر أول فرصة عمل للعثور على عمال لنشاطك التجاري.", editAd: "تعديل", saveChanges: "حفظ التغييرات",
   adUpdated: "تم تحديث إعلانك", manageAds: "إدارة إعلاناتي",
   eDuplicate: "سبق نشر إعلان مشابه بهذا الرقم اليوم.",
   remove: "حذف", removeConfirm: "هل تريد حذف هذا الإعلان؟",
@@ -210,7 +210,7 @@ const ar = {
   introJob: "وظائف تنشرها شركات ومحلات في الكويت.",
   introWorker: "أشخاص في الكويت يبحثون عن عمل.",
   postSeeking: "أعلن أنني أبحث عن عمل",
-  postHiring: "انشر وظيفة شاغرة",
+  postHiring: "نشر فرصة عمل",
   allCats: "الكل",
   allAreas: "كل المناطق",
   search: "بحث",

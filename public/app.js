@@ -1,7 +1,7 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=languages-1";
-import { STRINGS } from "./i18n.js?v=calm-design-1";
-import { createEmployerUi } from "./employer.js?v=wave-single-1";
+import { STRINGS } from "./i18n.js?v=employer-actions-1";
+import { createEmployerUi } from "./employer.js?v=employer-actions-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=wave-single-1";
 import { requestApi } from "./api.js?v=launch-2";
@@ -222,8 +222,8 @@ function renderSide() {
   $("browseHeading").innerHTML = bilingualHeadingContent(hiring ? "Jobs" : "Workers", hiring ? "وظائف" : "عمال");
   $("intro").textContent = t(hiring ? "introJob" : "introWorker");
   // On the jobs side you post yourself as available; on the workers side you post a job opening.
-  state.formKind = hiring ? "seeking" : "hiring";
-  $("postBtn").textContent = t(hiring ? "postSeeking" : "postHiring");
+  state.formKind = employerUi.authenticated || !hiring ? "hiring" : "seeking";
+  $("postBtn").textContent = t(state.formKind === "hiring" ? "postHiring" : "postSeeking");
   $("postBtn").classList.remove("outline");
   $("myBusinessBtn").hidden = hiring || !employerUi.business;
   $("myBusinessBtn").textContent = employerUi.text("myBusiness");
@@ -651,6 +651,7 @@ function updateAccountButton() {
   const button = $("accountBtn");
   if (!button) return;
   button.textContent = t(employerUi?.authenticated ? "myAccount" : "signIn");
+  $("postBtn").textContent = t(employerUi.authenticated || state.kind === "seeking" ? "postHiring" : "postSeeking");
   $("myBusinessBtn").hidden = state.kind === "hiring" || !employerUi.business;
 }
 
@@ -674,7 +675,7 @@ function renderMyAds() {
       })}</div>
     </li>`;
   }).join("") : `<li class="empty"><h2>${esc(t("noMyAdsTitle"))}</h2><p>${esc(t("noMyAds"))}</p></li>`;
-  $("postFromMyAds").textContent = t("postSeeking");
+  $("postFromMyAds").textContent = t("postHiring");
   $("myAdsPhone").textContent = employerUi.authenticated
     ? (employerUi.phone ? `${formatInternationalPhone(employerUi.phone)} · ${LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified}` : `${employerUi.email} · ${LAUNCH_STRINGS[state.lang]?.verified || LAUNCH_STRINGS.en.verified}`)
     : "";
@@ -835,6 +836,7 @@ $("list").addEventListener("click", e => {
   render();
 });
 $("postBtn").addEventListener("click", () => {
+  state.formKind = employerUi.authenticated || state.kind === "seeking" ? "hiring" : "seeking";
   if (state.formKind === "hiring" && (!employerUi.authenticated || !employerUi.business)) return openEmployer("worker");
   state.editingAdId = null;
   state.workerAuthVisible = false;
@@ -920,7 +922,8 @@ $("myAdsList").addEventListener("click", async e => {
   }
 });
 $("postFromMyAds").addEventListener("click", () => {
-  state.formKind = "seeking";
+  if (!employerUi.authenticated || !employerUi.business) return openEmployer("worker");
+  state.formKind = "hiring";
   state.editingAdId = null;
   state.workerAuthVisible = false;
   state.workerOtpSent = false;

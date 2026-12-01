@@ -65,7 +65,7 @@ export const EMPLOYER_STRINGS = {
   },
   ar: {
     actionsFor: "إجراءات إعلان {title}", viewsShort: "{n} مشاهدة", tapsShort: "{n} نقرة واتساب",
-    editShort: "تعديل", backToListings: "العودة للقائمة", postOpening: "انشر وظيفة شاغرة", noJobsTitle: "لا توجد وظائف بعد",
+    editShort: "تعديل", backToListings: "العودة للقائمة", postOpening: "نشر فرصة عمل", noJobsTitle: "لا توجد وظائف بعد",
     employerLogin: "أصحاب العمل",
     myBusiness: "نشاطي التجاري",
     close: "إغلاق",

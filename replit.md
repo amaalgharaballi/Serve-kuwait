@@ -16,7 +16,7 @@ The browser talks only to the same-origin API. Never expose database credentials
 
 ## Accounts, ownership and rules
 
-One email or WhatsApp OTP sign-in is used by everyone. Workers need no profile. Employers need a business profile before posting a job or viewing worker contact details. Worker ads themselves remain public; public APIs, ad HTML and contact redirects must not reveal their number without an authenticated employer profile.
+The owner says: “Signing in is for businesses (employers) only — workers don't sign in.” The signed-in presentation must therefore be employer-focused: the home CTA on both tabs and the My account/My ads primary button say “Post a job opening” / “نشر فرصة عمل”; empty states describe posting a first job opening to find workers. Do not change the existing worker listing creation/inline-verification flow as part of this CTA rule. Employers still need a business profile before posting a job or viewing worker contact details. Worker ads themselves remain public; public APIs, ad HTML and contact redirects must not reveal their number without an authenticated employer profile.
 
 Accounts own ads/businesses by immutable account ID. Verified email/phone identities are separate from an ad/profile's WhatsApp contact. Email users must supply a supported international contact number; entering one does not verify it or claim someone else's account. Explicit phone linking requires its code and the same active account session. Reject conflicting identities without silent merging.
 

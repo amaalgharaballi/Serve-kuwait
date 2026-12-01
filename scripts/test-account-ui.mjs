@@ -1,6 +1,7 @@
 // Isolated development browser regression. Never uses configured delivery providers.
 import assert from "node:assert/strict";
 import { LANGS } from "../public/config.js";
+import { STRINGS } from "../public/i18n.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -211,6 +212,42 @@ async function menuAction(attribute, action) {
   await evaluate(`(() => {const el=document.querySelector(${JSON.stringify(selector)});el.closest("details").open=true;el.click();})()`);
 }
 
+async function checkSignedInJobActions(hasProfile) {
+  for (const { code } of LANGS) {
+    const expected = code === "ar" ? "نشر فرصة عمل" : code === "en" ? "Post a job opening" : STRINGS[code].postHiring;
+    await click("#home");
+    await fill("#lang", code);
+    for (const tab of ["#roleJob", "#roleWorker"]) {
+      await click(tab);
+      assert.equal(await evaluate('document.querySelector("#postBtn").textContent'), expected);
+      await click("#postBtn");
+      if (hasProfile) {
+        await until('!document.querySelector("#post").hidden', "signed-in job form");
+        assert.equal(await evaluate('document.querySelector("[name=salary_h]").getClientRects().length>0'), true);
+        await click("#home");
+      } else {
+        await until('document.querySelector("#employerDialog").open && document.querySelector("[data-employer-form=profile]")?.getClientRects().length', "business profile required");
+        await click("#closeEmployerDialog");
+      }
+    }
+    await click("#accountBtn");
+    await until(`!document.querySelector(${JSON.stringify(hasProfile ? "#myBusiness" : "#myAds")}).hidden`, "account navigation completed");
+    if (hasProfile) assert.equal(await evaluate('document.querySelector("[data-employer-action=post]").textContent'), expected);
+    if (!hasProfile) {
+      await until('!document.querySelector("#myAds").hidden', "signed-in account page");
+      assert.equal(await evaluate('document.querySelector("#postFromMyAds").textContent'), expected);
+      const empty = await evaluate('document.querySelector("#myAdsList .empty").textContent');
+      if (["en", "ar"].includes(code)) assert.ok(code === "ar" ? empty.includes("فرص عمل") && empty.includes("عمال") : empty.includes("job opening") && empty.includes("workers"));
+      await click("#postFromMyAds");
+      await until('document.querySelector("#employerDialog").open && document.querySelector("[data-employer-form=profile]")?.getClientRects().length', "account job CTA requires business profile");
+      await click("#closeEmployerDialog");
+    }
+  }
+  await fill("#lang", "en");
+  await click("#accountBtn");
+  await until(`!document.querySelector(${JSON.stringify(hasProfile ? "#myBusiness" : "#myAds")}).hidden`, "return to account");
+}
+
 try {
   await connect();
   await send("Runtime.enable");
@@ -249,6 +286,7 @@ try {
   await checkLayout("expanded worker listing");
   await click("#accountBtn");
   await until('!document.querySelector("#myAds").hidden && document.querySelector("[data-my-ad-action=edit]")', "My ads");
+  assert.equal(await evaluate('document.querySelector("#postFromMyAds").textContent'), "Post a job opening");
   await checkLayout("My ads");
   await checkLayout("worker ad actions", "#myAds .ad-menu summary");
   const workerAdId = await evaluate(`fetch("/api/account/ads").then(r=>r.json()).then(data=>data.ads.find(ad=>ad.description.startsWith(${JSON.stringify(marker)})).id)`);
@@ -344,6 +382,7 @@ try {
   await wait(300);
   await menuAction("data-employer-action", "remove");
   await until('!document.querySelector("[data-employer-action=remove][data-ad-id]")', "job removed");
+  await checkSignedInJobActions(true);
   await click("[data-employer-action=logout]");
   await until('document.querySelector("#accountBtn").textContent === "Sign in"', "employer logout");
   await click("#accountBtn");
@@ -355,10 +394,11 @@ try {
   await fill("[name=code]", "000000");
   await click("[data-employer-form=code] [type=submit]");
   await until('!document.querySelector("#myAds").hidden && !document.querySelector("#employerDialog").open', "header sign-in without a profile");
+  await checkSignedInJobActions(false);
   await click("#workerLogout");
   await until('document.querySelector("#accountBtn").textContent === "Sign in"', "header account logout");
   assert.deepEqual(exceptions, [], "No browser exceptions");
-  console.log("PASS employer OTP, required profile, publish, edit, renew, remove, logout; header worker sign-in needs no profile.");
+  console.log("PASS employer OTP, required profile, publish/edit/renew/remove, signed-in job CTAs on both tabs and account pages, EN/AR empty states, profile gating and logout; existing worker creation is unchanged.");
 } finally {
   appServer.kill("SIGTERM");
   socket?.close();
