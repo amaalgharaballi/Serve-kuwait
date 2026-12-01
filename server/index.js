@@ -10,7 +10,7 @@ import { adCard, detailPage, pageLanguage } from "./ad-presentation.js";
 import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
-import { SAMPLE_ADS } from "../public/sample.js";
+import { findSample, listSampleJobs, sampleWorkers, seedSampleJobs } from "./sample-jobs.js";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "../public/worker-fields.js";
 import { createAdminService } from "./admin.js";
 import { applySecurityHeaders, csrfFailure, getClientIp, isProduction, keyedHash } from "./security.js";
@@ -40,13 +40,6 @@ const publicListingColumns = `id, created_at, expires_at, kind, lang, category, 
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
   age, experience_band, languages_spoken, featured, hidden`;
 const maxBodyBytes = 32 * 1024;
-
-function sampleDataEnabled() {
-  const production = process.env.NODE_ENV === "production" ||
-    process.env.REPLIT_DEPLOYMENT === "1" ||
-    process.env.REPLIT_DEPLOYMENT === "true";
-  return !production && process.env.SAMPLE_DATA !== "off";
-}
 
 function sendJson(res, status, value) {
   res.writeHead(status, {
@@ -180,17 +173,14 @@ function gonePage(req) {
 }
 
 async function handleSampleAdPage(req, res, id) {
-  const ad = sampleDataEnabled() ? SAMPLE_ADS.find(item => item.id === id) : null;
+  const ad = await findSample(pool, id);
   if (!ad) {
     const page = gonePage(req);
     res.writeHead(page.status, Object.fromEntries(page.headers));
     return res.end(await page.text());
   }
-  const employer = await employers.resolveSession(req);
-  const canContact = Boolean(employer?.business);
-  const isWorker = ad.kind === "seeking";
   const language = pageLanguage(req);
-  const body = adCard(ad, { language, canContact: !isWorker || canContact, sample: true });
+  const body = adCard(ad, { language, canContact: false, sample: true });
   const page = detailPage({
     title: `${ad.job_title} · Sample listing · Serve Kuwait`,
     description: `Sample listing only. ${ad.description}`,
@@ -311,15 +301,8 @@ async function handleApi(req, res, url) {
       from ads
       where hidden = false and expires_at > now()
       order by created_at desc limit 1000`, [canSeeWorkers]);
-    const listings = [...rows.rows];
-    if (sampleDataEnabled()) {
-      listings.push(...SAMPLE_ADS.map(ad => ({
-        ...ad,
-        whatsapp: ad.kind === "seeking" && !canSeeWorkers ? null : ad.whatsapp,
-        business_slug: null
-      })));
-    }
-    listings.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const listings = [...rows.rows, ...await listSampleJobs(pool), ...sampleWorkers()];
+    listings.sort((a, b) => Number(Boolean(a.is_sample)) - Number(Boolean(b.is_sample)) || new Date(b.created_at) - new Date(a.created_at));
     return sendJson(res, 200, listings.slice(0, 1000));
   }
   if (req.method === "POST" && url.pathname === "/api/ads") {
@@ -555,6 +538,7 @@ async function start() {
   await pool.query(
     "insert into app_settings (id, require_verification) values (1, false) on conflict (id) do nothing"
   );
+  await seedSampleJobs(pool);
   server.listen(port, "0.0.0.0", () => console.log(`Serve Kuwait listening on port ${port}`));
   stopCleanup = startCleanup(pool);
 }

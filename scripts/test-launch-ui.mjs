@@ -25,7 +25,7 @@ try {
   const {evaluate,click,fill,until,navigate,matrix,viewport,inspect}=browser;
   const visible=selector=>`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`;
   const api=async(path,method="GET",body)=>evaluate(`import("/api.js").then(({requestApi})=>requestApi(${JSON.stringify(path)},${JSON.stringify(method)},${JSON.stringify(body)}))`);
-  const accept=()=>evaluate("window.confirm=()=>true");
+  const accept=async()=>{await until(visible("#confirmActionDialog"),"in-page admin confirmation");await click('#confirmActionDialog [data-confirm="accept"]');};
   async function login(email) {
     await click("#accountBtn");await until(visible("[data-employer-form=identity]"),"email sign-in");
     await fill("[name=method]","email");await fill("[name=email]",email);
@@ -110,11 +110,14 @@ try {
   await fill("#blockForm [name=type]","email");await fill("#blockValue","not-an-email");await click("#blockForm [type=submit]");
   await until('document.querySelector("#blockValue").getAttribute("aria-invalid")==="true"',"invalid admin email highlighted");
   assert.equal(await evaluate('document.querySelector("#blockValue").getAttribute("aria-invalid")'),"true");
-  const blockedEmail=`blocked@${marker}.example.invalid`;await fill("#blockValue",blockedEmail);await accept();await click("#blockForm [type=submit]");
+  const blockedEmail=`blocked@${marker}.example.invalid`;await fill("#blockValue",blockedEmail);await click("#blockForm [type=submit]");await accept();
   await until('!!document.querySelector("[data-unblock]")',"admin block");
   const block=(await api("/api/admin/blocks")).blocks.find(item=>item.label.endsWith(`@${marker}.example.invalid`));assert.ok(block);
-  await click(`[data-unblock="${block.id}"]`);await until(`!document.querySelector('[data-unblock="${block.id}"]')`,"admin unblock");
-  await click(`[data-ad-action=delete][data-id="${adminAd.id}"]`);await until(`!document.querySelector('[data-id="${adminAd.id}"]')`,"admin delete");
+  await evaluate('window.confirm=window.alert=window.prompt=()=>{throw new Error("Native browser dialog used")}');
+  await click(`[data-unblock="${block.id}"]`);await until(visible("#confirmActionDialog"),"unblock confirmation");
+  await click('#confirmActionDialog [data-confirm="cancel"]');assert.ok((await api("/api/admin/blocks")).blocks.some(item=>item.id===block.id));
+  await click(`[data-unblock="${block.id}"]`);await accept();await until(`!document.querySelector('[data-unblock="${block.id}"]')`,"admin unblock");
+  await click(`[data-ad-action=delete][data-id="${adminAd.id}"]`);await accept();await until(`!document.querySelector('[data-id="${adminAd.id}"]')`,"admin delete");
   assert.equal((await fetch(`${origin}/a/${adminAd.id}`)).status,404);
   await click("#adminLogout");await until(visible("#adminLogin"),"admin logout");
 

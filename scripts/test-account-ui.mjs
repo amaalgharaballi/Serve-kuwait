@@ -241,7 +241,7 @@ async function checkSignedInJobActions(hasProfile) {
       await until('!document.querySelector("#myAds").hidden', "signed-in account page");
       assert.equal(await evaluate('document.querySelector("#postFromMyAds").textContent'), expected);
       const empty = await evaluate('document.querySelector("#myAdsList .empty").textContent');
-      if (["en", "ar"].includes(code)) assert.ok(code === "ar" ? empty.includes("فرص عمل") && empty.includes("عمال") : empty.includes("job opening") && empty.includes("workers"));
+      if (["en", "ar"].includes(code)) assert.ok(code === "ar" ? /فرص(?:ة)? عمل|وظائف/.test(empty) && empty.includes("عمال") : empty.includes("job opening") && empty.includes("workers"));
       await click("#postFromMyAds");
       await until('document.querySelector("#employerDialog").open && document.querySelector("[data-employer-form=profile]")?.getClientRects().length', "account job CTA requires business profile");
       await click("#closeEmployerDialog");
@@ -490,6 +490,10 @@ try {
   await until('!!document.querySelector("#myBusiness [data-account-verified=whatsapp]")', "original verified business contact restored");
   const designJobId = await evaluate('document.querySelector("#myBusiness [data-employer-action=edit][data-ad-id]").dataset.adId');
   await pool.query("update ads set expires_at=now()-interval '1 minute' where id=$1", [designJobId]);
+  // The fixture changes server time/data out of band; reload rather than testing
+  // the dashboard's intentionally cached pre-mutation snapshot.
+  await send("Page.navigate", { url: `${origin}/?lang=en` });
+  await until('document.readyState==="complete" && document.querySelector("#accountBtn")?.textContent==="My account"', "reload expired fixture");
   await click("#accountBtn");
   await until('document.querySelector("#myBusiness .account-job-ticket")?.textContent.includes("Expired")', "expired job ticket");
   await menuAction("data-employer-action", "renew");

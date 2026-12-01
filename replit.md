@@ -42,7 +42,9 @@ Owner-managed secrets (names only): `SESSION_SECRET`, `RESEND_API_KEY`, `EMAIL_F
 
 Email is default without a WhatsApp token; WhatsApp becomes default when configured, with email secondary. Missing credentials show delivery unavailable in production, without crashing the app. OTPs are six digits, hashed, five-minute expiry, single-use, max five wrong attempts. Sends: one per identity per 60 seconds, five/hour, 20/IP/hour shared between methods. Normalize emails lowercase and phone numbers to supported international digits.
 
-`DEV_FIXED_OTP` defaults on in development only and still requires requesting a code. `000000` is refused in production regardless of settings. A WhatsApp token disables the phone shortcut; a Resend key disables the email shortcut. Never fall back to logging real codes. Samples are development-only, labelled with fake numbers/noindex, excluded from sitemap and forced off in production.
+`DEV_FIXED_OTP` defaults on in development only and still requires requesting a code. `000000` is refused in production regardless of settings. A WhatsApp token disables the phone shortcut; a Resend key disables the email shortcut. Never fall back to logging real codes.
+
+The owner explicitly approved sample job openings on production. Seed the dedicated `sample_jobs` table insert-only, with stable IDs and persistent 30-day dates; never create fake accounts, phone numbers or business profiles. Both development and production default to samples enabled. `SAMPLE_DATA=off` hides all sample API entries/direct pages and prevents further seeding; the owner must republish changed production settings. Worker samples stay development-only. Every sample must be clearly labelled in English/Arabic, carry a fictional-opening notice, have no WhatsApp contact/share/redirect, remain noindex/out of sitemap/JobPosting, and sort after real ads. Never renew samples on restart. Publish carries the development schema; startup may insert data but must never run DDL.
 
 ## Cleanup, security and presentation
 

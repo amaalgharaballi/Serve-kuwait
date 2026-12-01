@@ -1,11 +1,11 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=languages-1";
-import { STRINGS } from "./i18n.js?v=worker-flow-1";
+import { STRINGS } from "./i18n.js?v=samples-1";
 import { createEmployerUi } from "./employer.js?v=account-2";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=account-2";
 import { requestApi } from "./api.js?v=launch-2";
-import { categoryIcon, renderAdTicket, bilingualHeadingContent } from "./brand.js?v=worker-flow-1";
+import { categoryIcon, renderAdTicket, bilingualHeadingContent } from "./brand.js?v=samples-1";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=worker-flow-1";
 import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=worker-flow-2";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
@@ -465,7 +465,7 @@ function visible() {
   const q = state.q.trim().toLowerCase();
   return state.ads.filter(a => a.kind === state.kind && (!state.cat || a.category === state.cat) &&
     (!q || [a.title, a.job_title, jobLabel(a.job_title), a.residency_title, a.description, a.poster_name, a.area, areaLabel(a.area), catLabel(a.category)].join(" ").toLowerCase().includes(q)))
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    .sort((a, b) => Number(Boolean(a.is_sample)) - Number(Boolean(b.is_sample)) || new Date(b.created_at) - new Date(a.created_at));
 }
 
 // Each listing has its own server-rendered page for social previews and search indexing.
@@ -486,10 +486,12 @@ function render() {
     const share = t("shareMsg", { title: job, area: areaLabel(a.area), url: adUrl(a.id) });
     const ben = hiring && a.benefits?.length ? t("benefitsPlus", { list: benefitsText(a.benefits) }) : "";
     const xfer = !hiring && a.can_transfer ? `<span class="xfer xfer-${esc(a.can_transfer)}">${esc(sub("transferBadge", a.can_transfer))}</span>` : "";
-    const phoneFact = a.whatsapp
+    const phoneFact = !sample && a.whatsapp
       ? `<span class="num" dir="ltr">${esc(sample ? t("sampleNumber", { number: a.whatsapp }) : formatInternationalPhone(a.whatsapp))}</span>`
       : "";
-    const contactAction = !hiring && !a.whatsapp
+    const contactAction = sample
+      ? `<span class="btn sample-only" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
+      : !hiring && !a.whatsapp
       ? `<button class="btn" type="button" data-contact-login="${esc(a.id)}">${esc(t("loginToContact"))}</button>`
       : sample
         ? `<span class="btn sample-only" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
@@ -512,7 +514,7 @@ function render() {
         <div class="facts"><span dir="auto">${esc(a.poster_name)}</span>${a.age ? ` · ${esc(t("ageFact", { n: a.age }))}` : ""} · ${esc(areaLabel(a.area))}${a.salary ? ` · <span class="iso">${esc(t("payMonth", { n: a.salary }))}${ben ? " " + esc(ben) : ""}</span>` : ben ? ` · ${esc(ben)}` : ""}${a.residency_title ? ` · ${esc(t("residencyFact", { t: a.residency_title }))}` : ""}${phoneFact ? ` · ${phoneFact}` : ""}</div>
         <div class="acts">
           ${contactAction}
-          <a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">${esc(t("share"))}</a>
+          ${sample ? "" : `<a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">${esc(t("share"))}</a>`}
           ${sample ? "" : `<button class="link" data-report="${esc(a.id)}"${state.reported.has(String(a.id)) ? " disabled" : ""}>${esc(t(state.reported.has(String(a.id)) ? "reported" : "report"))}</button>`}
         </div>
       </div>` : ""}

@@ -85,7 +85,7 @@ try {
         chipIcon:document.querySelector(".category-chip svg").getBoundingClientRect().width
       })`);
       assert.ok(sizing.hero >= (width === 375 ? 44 : 64));
-      assert.ok(sizing.pay >= 32); assert.ok(sizing.title >= 18); assert.equal(sizing.chipIcon, 24);
+      assert.ok(sizing.pay >= 32); assert.ok(sizing.title >= 18); assert.equal(sizing.chipIcon, width === 375 ? 18 : 24);
       for (const category of categories) {
         await click(`[data-category="${category}"]`);
         assert.equal(await evaluate('document.querySelector("#catFilter").value'), category);
@@ -100,6 +100,20 @@ try {
       await click("#roleWorker");
       await until('document.querySelector("#roleWorker").getAttribute("aria-pressed")==="true"', "worker tab");
       await inspect("brand workers", language, width);
+      if (width === 375) {
+        for (const tab of ["#roleJob","#roleWorker"]) {
+        await click(tab);
+        const layout = await evaluate(`(() => {
+          const strip=document.querySelector("#categoryChips"), bounds=strip.getBoundingClientRect();
+          const chips=[...strip.querySelectorAll("button")], rects=chips.map(chip=>chip.getBoundingClientRect());
+          return {count:chips.length,rows:new Set(rects.map(rect=>Math.round(rect.top))).size,
+            fits:strip.scrollWidth<=strip.clientWidth+1&&rects.every(rect=>rect.left>=bounds.left-1&&rect.right<=bounds.right+1&&rect.height>=44),
+            overflow:getComputedStyle(strip).overflowX};
+        })()`);
+        assert.equal(layout.count,8);assert.equal(layout.rows,2);
+        assert.equal(layout.fits,true);assert.equal(layout.overflow,"visible");
+        }
+      }
       const heading = await evaluate('document.querySelector("#browse .bilingual-heading").textContent');
       assert.ok(heading.includes("Workers") && heading.includes("عمال"));
       assert.deepEqual(await evaluate("window.__brandWrites"), [], "Browsing/filtering must not send messages or mutate ads.");

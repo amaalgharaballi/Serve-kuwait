@@ -37,3 +37,7 @@ externalPort = 80
 [deployment]
 deploymentTarget = "autoscale"
 run = ["node", "server/index.js"]
+
+[postMerge]
+path = "scripts/post-merge.sh"
+timeoutMs = 180000

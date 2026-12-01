@@ -434,9 +434,9 @@ async function main() {
     assert.equal(publicSeeking.whatsapp, null, "Anonymous API responses must not include worker contact numbers.");
     const sampleJobs = listings.filter(row => row.is_sample && row.kind === "hiring");
     const sampleWorkers = listings.filter(row => row.is_sample && row.kind === "seeking");
-    assert.equal(sampleJobs.length, 8, "Development should include eight sample job openings.");
+    assert.equal(sampleJobs.length, 9, "Development should include nine persisted sample job openings.");
     assert.equal(sampleWorkers.length, 8, "Development should include eight sample worker listings.");
-    assert.ok(sampleJobs.every(row => row.whatsapp === "00000000"), "Sample job contacts must be obviously fake.");
+    assert.ok(sampleJobs.every(row => row.whatsapp === null), "Sample jobs must have no contact number.");
     assert.ok(sampleWorkers.every(row => row.whatsapp === null), "Anonymous sample worker responses must hide their fake contact.");
     assert.equal(publicHiring.poster_name, profile.name, "The full employer profile name must replace submitted values, including names longer than 60 characters.");
     assert.equal(publicHiring.area, "Salmiya");
@@ -447,7 +447,7 @@ async function main() {
     const employerListings = await fetch(`${origin}/api/ads`, { headers: { cookie } }).then(response => response.json());
     assert.ok(employerListings.some(row => row.id === seeking.id), "An employer with a business profile can browse worker ads.");
     assert.equal(employerListings.find(row => row.id === seeking.id).whatsapp, seeking.phone, "An employer can receive a worker's full international contact number.");
-    assert.equal(employerListings.find(row => row.id === sampleWorkers[0].id).whatsapp, "00000000", "An employer may see a sample's explicitly fake contact.");
+    assert.equal(employerListings.find(row => row.id === sampleWorkers[0].id).whatsapp, null, "Samples never expose a contact, even to employers.");
 
     const hiringPage = await requestWithHost(port, `/a/${hiring.id}`, "servekuwait.com");
     const hiringHtml = hiringPage.body;
@@ -484,11 +484,11 @@ async function main() {
     assert.match(sampleWorkerPage.body, /Sample/);
     assert.match(sampleWorkerPage.body, /name="robots" content="noindex"/);
     assert.doesNotMatch(sampleWorkerPage.body, /00000000/, "Anonymous sample worker pages must not expose their fake contact.");
-    assert.match(sampleWorkerPage.body, /Log in to contact/);
+    assert.match(sampleWorkerPage.body, /Sample ad/);
     const sampleJobPage = await requestWithHost(port, "/a/sample-job-01", "servekuwait.com");
     assert.equal(sampleJobPage.status, 200);
     assert.match(sampleJobPage.body, /Sample/);
-    assert.match(sampleJobPage.body, /00000000/);
+    assert.doesNotMatch(sampleJobPage.body, /wa\.me\/|00000000/);
     assert.match(sampleJobPage.body, /name="robots" content="noindex"/);
 
     const sitemap = await fetch(`${origin}/sitemap.xml`).then(response => response.text());
@@ -670,7 +670,8 @@ async function main() {
     assert.equal(productionStatus.loginAvailable, false);
     assert.equal(productionStatus.devFixedOtp, false, "Production must refuse fixed OTP even when DEV_FIXED_OTP is on.");
     const productionListings = await fetch(`${productionOrigin}/api/ads`).then(response => response.json());
-    assert.equal(productionListings.some(row => row.is_sample === true), false, "Production must suppress samples even if SAMPLE_DATA is on.");
+    assert.equal(productionListings.filter(row => row.is_sample && row.kind === "hiring").length, 9, "Production includes the persisted sample job catalog.");
+    assert.equal(productionListings.some(row => row.is_sample && row.kind === "seeking"), false, "Production never includes sample workers.");
     const productionOtp = await postJson(productionOrigin, "/api/account/otp/request", { phone: phone() });
     assert.equal(productionOtp.status, 503);
     assert.equal((await productionOtp.json()).error, "login_coming_soon");

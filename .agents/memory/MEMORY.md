@@ -2,5 +2,5 @@
 - [Worker contact access](worker-contact-access.md) — listings are public, but worker phone details and contact redirects require an employer with a business profile.
 - [Drizzle check constraints](drizzle-check-constraints.md) — verify installed expressions after schema push; expression-only changes under an unchanged check name may be ignored.
 - [Account presentation](account-presentation.md) — account management belongs on full screens; reserve pop-ups for short tasks.
-- [Browser navigation checks](browser-navigation-checks.md) — document navigation resets test dialog handling; visible old account content does not prove a refresh finished.
+- [Browser navigation checks](browser-navigation-checks.md) — exercise in-page confirmations and wait for account refresh; visible old content does not prove readiness.
 - [Readex font verification](readex-font-verification.md) — rendered-font inspection can report weight-specific internal family names, not the CSS family name.

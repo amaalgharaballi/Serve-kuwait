@@ -217,6 +217,7 @@ body:has(.public-ad-page){background:var(--gulf)}
  .worker-account-hero .post-opening-button{grid-column:1/-1}
  .account-danger-zone{align-items:flex-start}
 }
+.sample-card-notice{display:block;padding-bottom:12px;color:var(--muted);font-size:11px;line-height:1.5;font-weight:400;white-space:normal}
 html[dir=rtl] .business-detail-row>span:last-child,html[dir=rtl] .business-detail-row>a{text-align:start}
 html[dir=rtl] .heading-pair{direction:rtl}
 /* Worker posting: a calm sand welcome, clear one-question-at-a-time steps. */
@@ -306,5 +307,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .public-jobs{display:grid;gap:16px;list-style:none;padding:0;margin:16px 0 24px}
 .public-business-jobs>.bilingual-heading{display:flex;align-items:baseline;gap:16px}
 .ad-contact .sample-contact{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;padding:12px 16px;border:1px solid #fff;border-radius:14px;color:#fff}
+@media(max-width:600px){
+ .category-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;overflow:visible;margin-inline:0}
+ .category-chip{width:100%;min-width:0;min-height:44px;padding:6px 4px;gap:4px;font-size:11px;line-height:1.35;white-space:normal;justify-content:center}
+ .category-chip span{min-width:0}
+ .category-chip .category-icon{flex:none;width:18px;height:18px}
+}
+@media(max-width:359px){
+ .category-chip{display:grid;justify-items:center;align-content:center;gap:2px;min-height:58px;font-size:10px}
+}
 h1,h2,h3{overflow-wrap:anywhere}
 .ticket-copy .ticket-benefits{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;white-space:normal}

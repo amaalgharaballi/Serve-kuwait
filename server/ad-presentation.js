@@ -45,7 +45,9 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
     ...(!hiring && ad.can_transfer ? [`<span class="listing-chip">${esc(strings.transferBadge[ad.can_transfer] || ad.can_transfer)}</span>`] : [])
   ].join("");
   const message = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: ad.poster_name, cat: job });
-  const contact = !canContact
+  const contact = sample
+    ? `<span class="sample-contact" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
+    : !canContact
     ? `<a class="btn primary" href="/?contact=${encodeURIComponent(ad.id)}&amp;lang=${language}">${esc(t("loginToContact"))}</a>`
     : sample
       ? `<span class="sample-contact" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
@@ -63,7 +65,7 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
     <div class="ad-pay"><span>${esc(salaryLabel)}</span><strong>${salary}</strong></div>
     ${chips ? `<div class="listing-chips">${chips}</div>` : ""}
     ${ad.description ? `<section class="ad-description" aria-label="${esc(aboutLabel)}"><h2>${esc(aboutLabel)}</h2><p dir="auto">${esc(ad.description)}</p></section>` : ""}
-    <div class="ad-facts">${ad.age ? `<span>${esc(t("ageFact", { n: ad.age }))}</span>` : ""}${ad.residency_title ? `<span>${esc(t("residencyFact", { t: ad.residency_title }))}</span>` : ""}${canContact && ad.whatsapp ? `<span dir="ltr">${esc(sample ? t("sampleNumber", { number: ad.whatsapp }) : formatInternationalPhone(ad.whatsapp))}</span>` : ""}</div>
+    <div class="ad-facts">${ad.age ? `<span>${esc(t("ageFact", { n: ad.age }))}</span>` : ""}${ad.residency_title ? `<span>${esc(t("residencyFact", { t: ad.residency_title }))}</span>` : ""}${!sample && canContact && ad.whatsapp ? `<span dir="ltr">${esc(formatInternationalPhone(ad.whatsapp))}</span>` : ""}</div>
   </article>
   <div class="acts ad-contact">${contact}</div>
   <aside class="warning-box">${esc(warning)}${sample ? "" : ` <a href="/?lang=${encodeURIComponent(language)}#ad-${encodeURIComponent(ad.id)}" data-report-ad="${esc(ad.id)}" aria-live="polite">${esc(t("report"))}</a>`}</aside>

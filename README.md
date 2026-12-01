@@ -33,7 +33,7 @@ When WhatsApp is not configured, email is the default sign-in method. When confi
 ### Development-only settings
 
 - `DEV_FIXED_OTP`: defaults on in development. `000000` works only after requesting a code, only when that method's provider token/key is absent. A WhatsApp token disables its shortcut immediately; a Resend key disables the email shortcut immediately. Production refuses both shortcuts even if this setting is on.
-- `SAMPLE_DATA=off` hides sample listings in development. Samples are always off in production, regardless of this setting. They use fake contacts, are labelled, excluded from sitemap and noindex.
+- Sample jobs are enabled by default in development **and production**, as approved by the owner. Startup inserts nine fictional openings into `sample_jobs` once; repeated/concurrent starts never overwrite them or reset their 30-day expiry. `SAMPLE_DATA=off` hides all samples (including direct pages) and stops seeding without deleting any real ads. Update this setting and republish to hide them on the published site. Sample workers remain development-only. Samples have bilingual badges, explicit fictional notices, no phone/contact/share actions, noindex and no sitemap/JobPosting entries. Real ads appear first.
 - `GRAPH_VERSION`: optional Meta API version, default `v27.0`.
 - `PORT`: managed server port; defaults to 5000 locally.
 
@@ -44,7 +44,7 @@ npm run dev
 npm run db:push
 ```
 
-Run `db:push` only against the development database. Replit Publish applies its supported development-to-production **schema diff**. No startup/build-time DDL or custom production migration is used. The startup seed only inserts the `app_settings` singleton (`require_verification=false`) if absent. Do not overwrite production with development data or samples.
+Run `db:push` only against the development database. Replit Publish applies its supported development-to-production **schema diff**, including the new `sample_jobs` table. No startup/build-time DDL or custom production migration is used. Startup inserts the `app_settings` singleton (`require_verification=false`) if absent and, when enabled, the fixed sample catalog into the deployment's own database. It never copies development data. Do not choose overwrite-production-data when publishing. The development-only post-merge script applies schema changes noninteractively.
 
 The retired provider functions, webhook confirmation flow, private management links and migration script are gone. No data is copied from Supabase; no remote Supabase/Cloudflare deployment or data has been changed. Publishing and any domain/DNS cutover remain the owner's decision.
 
@@ -92,6 +92,7 @@ npm run test:fonts
 npm run test:brand
 npm run test:languages
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:api
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:samples
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:ui
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch-ui

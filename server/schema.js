@@ -96,6 +96,23 @@ export const ads = pgTable("ads", {
   check("ads_benefits_check", sql`${table.benefits} <@ array['accommodation','transport','food']::text[] and (${table.kind} = 'hiring' or cardinality(${table.benefits}) = 0)`)
 ]);
 
+// Fictional openings never need an account, business identity or contact number.
+export const sampleJobs = pgTable("sample_jobs", {
+  id: text("id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull().default(sql`now() + interval '30 days'`),
+  category: text("category").notNull(),
+  jobTitle: text("job_title").notNull(),
+  area: text("area").notNull(),
+  salary: integer("salary").notNull(),
+  benefits: text("benefits").array().notNull().default(sql`'{}'::text[]`),
+  posterName: text("poster_name").notNull(),
+  description: text("description").notNull()
+}, table => [
+  check("sample_jobs_salary_check", sql`${table.salary} between 120 and 350`),
+  check("sample_jobs_benefits_check", sql`${table.benefits} <@ array['accommodation','transport','food']::text[]`)
+]);
+
 export const reports = pgTable("reports", {
   id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

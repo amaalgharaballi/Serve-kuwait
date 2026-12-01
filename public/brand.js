@@ -37,7 +37,7 @@ export function ticketTop(ad, language = "en", overrides = {}) {
 
 export function renderAdTicket(ad, {
   language = "en", title = ad.job_title || ad.title, area = ad.area, business = ad.poster_name,
-  salaryLabel = "KD / month", salaryMissing = "Salary not specified", posted = "", sampleLabel = "Sample",
+  salaryLabel = "KD / month", salaryMissing = "Salary not specified", posted = "", sampleLabel = STRINGS[language]?.sampleBadge || STRINGS.en.sampleBadge,
   statusLabel = "", categoryLabel = ad.category || "", href = ""
 } = {}) {
   const top = ticketTop(ad, language, { categoryLabel, salaryLabel, salaryMissing });
@@ -48,7 +48,7 @@ export function renderAdTicket(ad, {
     .map(fact => `<span class="listing-chip worker-fact-chip">${esc(fact)}</span>`).join("") : "";
   const inner = `${top}
   <div class="ticket-bottom"><div class="ticket-copy"><strong>${esc(title)}</strong><span>${esc(business || "")}${business && area ? " · " : ""}${esc(area || "")}</span>${benefits ? `<span class="ticket-benefits">${benefits}</span>` : ""}${workerFacts ? `<span class="worker-ticket-facts">${workerFacts}</span>` : ""}</div>
-  <div class="ticket-flags">${ad.is_sample ? `<span class="sample-badge">${esc(sampleLabel)}</span>` : ""}${statusLabel ? `<span class="ticket-status">${esc(statusLabel)}</span>` : ""}${posted ? `<time>${esc(posted)}</time>` : ""}</div></div>`;
+   <div class="ticket-flags">${ad.is_sample ? `<span class="sample-badge">${esc(sampleLabel)}</span>` : ""}${statusLabel ? `<span class="ticket-status">${esc(statusLabel)}</span>` : ""}${posted ? `<time>${esc(posted)}</time>` : ""}</div></div>${ad.is_sample ? `<span class="sample-card-notice">${esc(strings.sampleOnly || STRINGS.en.sampleOnly)}</span>` : ""}`;
   return href ? `<a class="salary-ticket" href="${esc(href)}" lang="${esc(language)}">${inner}</a>` : `<div class="salary-ticket" lang="${esc(language)}">${inner}</div>`;
 }
 
