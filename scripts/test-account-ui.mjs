@@ -42,6 +42,7 @@ try {
 }
 const marker = `UI TEST ${randomUUID().slice(0, 8)}`;
 const phones = [0, 1, 2].map(() => `9651${randomInt(1_000_000, 9_999_999)}`);
+phones.push(`91${randomInt(1_000_000_000, 9_999_999_999)}`);
 const profile = await mkdtemp(`${tmpdir()}/account-ui-`);
 const screenshotsDir = "generated-artifacts/design-check";
 await mkdir(screenshotsDir, { recursive: true });
@@ -165,7 +166,7 @@ async function inspectLayout(label, language, width) {
       return issues;
     })()`);
   assert.deepEqual(problems, [], `${label}: ${language} must fit without overlap at ${width}px.`);
-  if (["home and header", "My business", "My ads", "job posting form", "business profile", "sign-in modal", "public job ad", "public business"].includes(label) && ["en", "ar"].includes(language)) {
+  if (["home and header", "My business", "empty My business", "My ads", "empty My ads", "job posting form", "business profile", "sign-in modal", "public job ad", "public business", "worker work tiles", "worker about and optional details", "worker form and inline sign-in", "live confirmation"].includes(label) && ["en", "ar"].includes(language)) {
     await evaluate("window.scrollTo(0,0)");
     const shot = await send("Page.captureScreenshot", { format: "png" });
     await writeFile(`${screenshotsDir}/${label.replaceAll(" ", "-")}-${language}-${width}.png`, Buffer.from(shot.data, "base64"));
@@ -206,10 +207,13 @@ async function checkPublicLayout(path, label) {
   await until('document.querySelector("#accountBtn")?.textContent === "My account"', "return to signed-in app");
 }
 async function menuAction(attribute, action) {
-  if (action === "remove") await evaluate("window.confirm = () => true");
   const selector = `[${attribute}="${action}"][data-ad-id]`;
   await until(`(() => {const el=document.querySelector(${JSON.stringify(selector)});return el && !el.closest("#myAds,#myBusiness").hidden;})()`, "account menu visible");
-  await evaluate(`(() => {const el=document.querySelector(${JSON.stringify(selector)});el.closest("details").open=true;el.click();})()`);
+  await click(selector);
+  if (action === "remove") {
+    await until('document.querySelector("#confirmActionDialog")?.open', "in-page ad removal confirmation");
+    await click('#confirmActionDialog [data-confirm="accept"]');
+  }
 }
 
 async function checkSignedInJobActions(hasProfile) {
@@ -252,24 +256,66 @@ try {
   await connect();
   await send("Runtime.enable");
   await send("Page.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.confirm = () => { throw new Error("Native confirmation must not be used by account screens"); };
+    window.alert = () => { throw new Error("Native alert must not be used by account screens"); };
+  ` });
   await send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: `${origin}/?lang=en` });
-  await until(`document.readyState==="complete" && document.querySelector("#lang")?.options.length===${LANGS.length} && document.querySelector("#postBtn")?.textContent.includes("looking")`, "home loaded");
+  await until(`document.readyState==="complete" && document.querySelector("#lang")?.options.length===${LANGS.length} && document.querySelector("#workerInviteBtn")?.getClientRects().length`, "home loaded");
+  for (const { code: language } of LANGS) {
+    await fill("#lang", language);
+    await evaluate(`(() => {
+      window.__confirmationResult = "waiting";
+      import("/confirmation.js?v=account-2").then(({confirmAction}) => {
+        confirmAction({title:"Confirm <test>",message:"Literal <img src=x> must stay text.",confirmLabel:"Remove",cancelLabel:"Cancel",lang:${JSON.stringify(language)},trigger:document.querySelector("#accountBtn")})
+          .then(value => window.__confirmationResult=value);
+      });
+    })()`);
+    await until('document.querySelector("#confirmActionDialog")?.open', "in-page confirmation opened");
+    assert.equal(await evaluate('document.activeElement.dataset.confirm'), "cancel");
+    assert.equal(await evaluate('document.querySelector("#confirmActionDialog img")'), null);
+    await evaluate('import("/confirmation.js?v=account-2").then(({confirmAction})=>confirmAction({})).then(value=>window.__duplicateConfirmation=value)');
+    assert.equal(await evaluate("window.__duplicateConfirmation"), false, "Repeated clicks must not open a second confirmation.");
+    await inspectLayout("account confirmation", language, 375);
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await until("window.__confirmationResult===false", "Escape cancels in-page confirmation");
+    assert.equal(await evaluate('document.activeElement.id'), "accountBtn");
+  }
+  await fill("#lang", "en");
   await checkLayout("home and header");
   await click("#roleWorker");
   await checkLayout("public worker listings");
   await click("#roleJob");
-  await click("#postBtn");
+  await click("#workerInviteBtn");
   await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "worker form ready");
-  for (const [name, value] of Object.entries({
-    category: "cafe", job_title: "Barista", area: "Salmiya",
-    description: `${marker} worker with cafe experience in Kuwait.`,
-    poster_name: "Test Worker", age: "30", salary_s: "220"
-  })) await fill(`[name=${name}]`, value);
+  await click("#workerStepNext");
+  assert.match(await evaluate('document.querySelector("#workerStepError").textContent'), /type of work/);
+  assert.equal(await evaluate('document.activeElement.dataset.workerCategory'), "kitchen");
+  await checkLayout("worker work tiles");
+  await click('[data-worker-category="cafe"]');
+  await click('[data-worker-job="Barista"]');
+  await click("#workerStepNext");
+  await until('!document.querySelector("[data-worker-step=\\"1\\"]").hidden', "about worker");
+  await click("#workerStepNext");
+  assert.equal(await evaluate('document.activeElement.id'), "workerNameInput");
+  await fill("#workerNameInput", "Test Worker");
+  await fill("#workerNoteInput", `${marker} worker with cafe experience in Kuwait.`);
+  await click('[data-experience="3-5"]');
+  await click('[data-language="en"]');
+  await click('[data-language="ar"]');
+  await click("#workerExtraSummary");
+  for (const [name, value] of Object.entries({ area: "Salmiya", age: "30", salary_s: "220" })) await fill(`[name=${name}]`, value);
   await click('[name=can_transfer][value=ready]');
-  await click("[name=inKuwait]");
-  await click("#submitBtn");
+  await checkLayout("worker about and optional details");
+  await click("#workerStepBack");
+  assert.equal(await evaluate('document.querySelector("[data-worker-job=Barista]").getAttribute("aria-pressed")'), "true");
+  await click("#workerStepNext");
+  assert.equal(await evaluate('document.querySelector("#workerNameInput").value'), "Test Worker");
+  await click("#workerStepNext");
   await until('!document.querySelector("#workerInlineAuth").hidden', "inline sign-in");
+  await click("#workerInKuwait");
   await checkLayout("worker form and inline sign-in");
   await fill("#workerLoginPhone", phones[0].slice(3));
   await fill("#workerLoginMethod", "phone");
@@ -279,16 +325,26 @@ try {
   await fill("#workerLoginCode", "000000");
   await click("#workerVerifyPublish");
   await until('!document.querySelector("#done").hidden', "worker published");
+  assert.match(await evaluate('document.querySelector("#doneTitle").textContent'), /You’re live!/);
+  assert.match(await evaluate('document.querySelector("#doneTitle").textContent'), /أنت الآن ظاهر/);
+  const shareText = await evaluate('new URL(document.querySelector("#workerLiveShare").href).searchParams.get("text")');
+  assert.match(shareText, /\/a\/[0-9a-f-]{36}/);
+  assert.ok(!shareText.includes(phones[0]) && !/token|session/i.test(shareText), "Sharing must use only the public ad URL.");
   assert.equal(await evaluate('document.querySelector("#accountBtn").textContent'), "My account");
   assert.equal(await evaluate('!!document.querySelector("#removeUrl,#copyLink,#sendToMe,#verify")'), false);
   await checkLayout("live confirmation");
+  await fill("#lang", "ar");
+  assert.match(await evaluate('document.querySelector("#doneTitle").textContent'), /You’re live!/);
+  assert.match(await evaluate('document.querySelector("#doneTitle").textContent'), /أنت الآن ظاهر/);
+  assert.equal(await evaluate('document.querySelector("#workerLiveShare").textContent'), "شارك عبر واتساب");
+  await fill("#lang", "en");
   await click("#viewAd");
   await checkLayout("expanded worker listing");
   await click("#accountBtn");
   await until('!document.querySelector("#myAds").hidden && document.querySelector("[data-my-ad-action=edit]")', "My ads");
   assert.equal(await evaluate('document.querySelector("#postFromMyAds").textContent'), "Post a job opening");
   await checkLayout("My ads");
-  await checkLayout("worker ad actions", "#myAds .ad-menu summary");
+  await checkLayout("worker ad actions");
   const workerAdId = await evaluate(`fetch("/api/account/ads").then(r=>r.json()).then(data=>data.ads.find(ad=>ad.description.startsWith(${JSON.stringify(marker)})).id)`);
   await checkPublicLayout(`/a/${workerAdId}`, "public worker ad");
   assert.equal(await evaluate('document.querySelector("#accountBtn").textContent'), "My account");
@@ -297,21 +353,71 @@ try {
   await menuAction("data-my-ad-action", "edit");
   await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "worker edit");
   assert.equal(await evaluate('document.querySelector("[name=salary_s]").value'), "220");
+  await click("#workerStepNext");
+  assert.equal(await evaluate('document.querySelector("[data-experience=\\"3-5\\"]").getAttribute("aria-pressed")'), "true");
+  assert.equal(await evaluate('document.querySelector("[data-language=en]").getAttribute("aria-pressed")'), "true");
+  await evaluate('document.querySelector(".worker-extra-details").open = true');
   await fill("[name=salary_s]", "230");
-  await fill("textarea[name=description]", `${marker} edited worker with more cafe experience.`);
-  await click("#submitBtn");
+  await fill("#workerNoteInput", `${marker} edited worker with more cafe experience.`);
+  await click("#workerStepNext");
+  await click("#workerStepNext");
   await until('!document.querySelector("#done").hidden', "worker updated");
   assert.equal(await evaluate('document.querySelector("#done h1").textContent'), "Your ad has been updated");
   await click("#manageAds");
   await until('document.querySelector("[data-my-ad-action=renew]")', "worker manager");
   await menuAction("data-my-ad-action", "renew");
   await wait(300);
-  await evaluate("window.confirm = () => true");
   await menuAction("data-my-ad-action", "remove");
   await until('!document.querySelector("[data-my-ad-action=edit]")', "worker removed");
   await click("#workerLogout");
   await until('document.querySelector("#accountBtn").textContent === "Sign in"', "worker logout");
   console.log("PASS worker inline OTP, publish, edit, renew, remove, logout.");
+
+  await click("#roleJob");
+  await fill("#lang", "ar");
+  await click("#workerInviteBtn");
+  await click('[data-worker-category="other"]');
+  await fill("#workerOtherInput", "سائق");
+  await click("#workerStepNext");
+  assert.match(await evaluate('document.querySelector("#workerStepError").textContent'), /لا يمكن/);
+  await click('[data-worker-category="cleaning"]');
+  await click('[data-worker-job="Cleaner (commercial)"]');
+  await click("#workerStepNext");
+  await fill("#workerNameInput", "باحث تجريبي");
+  await fill("#workerNoteInput", "123456789012");
+  await click("#workerStepNext");
+  assert.equal(await evaluate('document.activeElement.id'), "workerNoteInput", "Unsafe notes must be caught before requesting a code.");
+  assert.equal(await evaluate('document.querySelector("#workerNoteInput").getAttribute("aria-invalid")'), "true");
+  await fill("#workerNoteInput", "");
+  assert.equal(await evaluate('document.querySelector("#workerNoteInput").value'), "");
+  await click("#workerStepNext");
+  assert.equal(await evaluate('document.querySelector("[name=worker_phone_country]").value'), "965");
+  await fill("#workerLoginMethod", "phone");
+  await fill("[name=worker_phone_country]", "91");
+  await fill("#workerLoginPhone", phones[3].slice(2));
+  await click("#workerInKuwait");
+  await click("#workerSendCode");
+  await until('!document.querySelector("#workerCodeStep").hidden', "minimal Arabic worker code");
+  await fill("#workerLoginCode", "000000");
+  await click("#workerVerifyPublish");
+  await until('!document.querySelector("#done").hidden', "minimal worker published");
+  const minimal = await evaluate('fetch("/api/account/ads").then(r=>r.json()).then(data=>data.ads[0])');
+  assert.equal(minimal.lang, "ar");
+  assert.equal(minimal.description, "");
+  assert.equal(minimal.area, "");
+  assert.equal(minimal.age, null);
+  assert.equal(minimal.salary, null);
+  assert.equal(minimal.experience_band, null);
+  assert.deepEqual(minimal.languages_spoken, []);
+  assert.equal(minimal.whatsapp, phones[3]);
+  const publicMinimal = await evaluate(`fetch("/api/ads").then(r=>r.json()).then(ads=>ads.find(ad=>ad.id===${JSON.stringify(minimal.id)}))`);
+  assert.equal(publicMinimal.whatsapp, null, "A worker session must not unlock worker contacts.");
+  await click("#manageAds");
+  await until('!document.querySelector("#myAds").hidden', "minimal worker manager");
+  await click("#workerLogout");
+  await until(`document.querySelector("#accountBtn").textContent === ${JSON.stringify(STRINGS.ar.signIn)}`, "minimal worker logout");
+  await fill("#lang", "en");
+  console.log("PASS Arabic minimum-details worker posting, international contact, scope validation and unchanged code sign-in/contact privacy.");
 
   await click("#roleWorker");
   await click("#postBtn");
@@ -331,6 +437,11 @@ try {
   await fill("[data-employer-form=profile] [name=about]", "Test cafe business in Kuwait.");
   await click("[data-employer-form=profile] [type=submit]");
   await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden && !document.querySelector("#employerDialog").open', "profile to job form");
+  await click("#accountBtn");
+  await until('!document.querySelector("#myBusiness").hidden && document.querySelector("#myBusiness .empty")', "empty business account");
+  await checkLayout("empty My business");
+  await click("#myBusiness .empty [data-employer-action=post]");
+  await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "first-opening action");
   await checkLayout("job posting form");
   await click("#submitBtn");
   assert.equal(await evaluate('document.activeElement.name'), "category");
@@ -348,9 +459,44 @@ try {
   await click("#accountBtn");
   await until('document.querySelector("[data-employer-action=edit][data-ad-id]")', "My business");
   await checkLayout("My business");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#myBusiness .account-hero")).backgroundColor'), "rgb(14, 76, 146)");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#myBusiness [data-employer-action=post]")).backgroundColor'), "rgb(242, 179, 61)");
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness [data-account-verified=whatsapp]")'), true);
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness [data-account-verified=email]")'), false);
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness .account-verification-notice")'), false);
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness .ad-menu")'), false);
+  assert.match(await evaluate('document.querySelector("#businessJobsTitle").closest(".account-section-heading").querySelector(":scope > span").textContent'), /^1\b/);
+  assert.match(await evaluate('document.querySelector("#myBusiness .account-job-ticket").textContent'), /250/);
+  for (const action of ["edit", "renew", "remove"]) {
+    assert.equal(await evaluate(`document.querySelector("#myBusiness [data-employer-action=${action}][data-ad-id]").getClientRects().length>0`), true, `${action} must be visible without opening a menu.`);
+  }
+  await click("#myBusiness [data-employer-action=edit]:not([data-ad-id])");
+  await until('document.querySelector("[data-employer-form=profile]")?.getClientRects().length>0', "edit business contact");
+  await fill("[data-employer-form=profile] [name=whatsapp_country]", "91");
+  await fill("[data-employer-form=profile] [name=whatsapp_number]", phones[3].slice(2));
+  await click("[data-employer-form=profile] [type=submit]");
+  await until('!!document.querySelector("#myBusiness .account-verification-notice")', "different contact stays unverified");
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness [data-account-verified=whatsapp]")'), false, "A different verified login phone must not verify the business contact.");
+  await click("#myBusiness [data-employer-action=link-phone]");
+  await until('document.querySelector("[data-employer-form=link-phone]")?.getClientRects().length>0', "verify changed contact");
+  assert.equal(await evaluate('document.querySelector("[data-link-phone] [name=phone_country]").value'), "91");
+  assert.equal(await evaluate('document.querySelector("[data-link-phone] [name=phone]").value'), phones[3].slice(2));
+  await click("#closeEmployerDialog");
+  await click("#myBusiness [data-employer-action=edit]:not([data-ad-id])");
+  await until('document.querySelector("[data-employer-form=profile]")?.getClientRects().length>0', "restore business contact");
+  await fill("[data-employer-form=profile] [name=whatsapp_country]", "965");
+  await fill("[data-employer-form=profile] [name=whatsapp_number]", phones[1].slice(3));
+  await click("[data-employer-form=profile] [type=submit]");
+  await until('!!document.querySelector("#myBusiness [data-account-verified=whatsapp]")', "original verified business contact restored");
+  const designJobId = await evaluate('document.querySelector("#myBusiness [data-employer-action=edit][data-ad-id]").dataset.adId');
+  await pool.query("update ads set expires_at=now()-interval '1 minute' where id=$1", [designJobId]);
+  await click("#accountBtn");
+  await until('document.querySelector("#myBusiness .account-job-ticket")?.textContent.includes("Expired")', "expired job ticket");
+  await menuAction("data-employer-action", "renew");
+  await until('document.querySelector("#myBusiness .account-job-ticket")?.textContent.includes("Live")', "ticket renewed back to live");
   assert.equal(await evaluate('document.querySelector("#employerDialog").open'), false, "Business management must not be a popup.");
   assert.equal(await evaluate('document.querySelector("#myBusiness").hidden'), false);
-  await click("#myBusiness [data-employer-action=browse]");
+  await click("#home");
   await click("#roleWorker");
   await checkLayout("employer worker home");
   assert.equal(await evaluate(`(() => {
@@ -359,7 +505,7 @@ try {
   })()`), true, "Employer home actions should have matching dimensions.");
   await click("#myBusinessBtn");
   await until('!document.querySelector("#myBusiness").hidden', "return to business screen");
-  await checkLayout("employer job actions", "#myBusiness .ad-menu summary");
+  await checkLayout("employer job actions");
   const employerPageData = await evaluate(`Promise.all([fetch("/api/account/me").then(r=>r.json()),fetch("/api/employer/ads").then(r=>r.json())]).then(([me,data])=>({slug:me.business.slug,id:data.ads.find(ad=>ad.description.startsWith(${JSON.stringify(marker)})).id}))`);
   await checkPublicLayout(`/a/${employerPageData.id}`, "public job ad");
   await checkPublicLayout(`/b/${employerPageData.slug}`, "public business");

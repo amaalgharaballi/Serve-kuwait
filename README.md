@@ -1,6 +1,6 @@
 # Serve Kuwait
 
-A free, bilingual service-job board for people already in Kuwait. English and Arabic are enabled; Arabic uses a right-to-left layout. Urdu and Filipino translations are retained but disabled. Set `ENABLE_EXTRA_LANGUAGES=true` in `public/config.js` and restart to restore both with one setting. Disabled language links and saved preferences fall back to English. Signed-in account actions are employer-focused; employers need a business profile to post jobs or contact workers. Existing worker posting and inline verification are unchanged.
+A free, bilingual service-job board for people already in Kuwait. English and Arabic are enabled; Arabic uses a right-to-left layout. Urdu and Filipino translations are retained but disabled. Set `ENABLE_EXTRA_LANGUAGES=true` in `public/config.js` and restart to restore both with one setting. Disabled language links and saved preferences fall back to English. Signed-in account actions are employer-focused; employers need a business profile to post jobs or contact workers. Workers post through a short guided flow with the existing inline code verification.
 
 ## Replit setup
 
@@ -55,6 +55,14 @@ Accounts have immutable IDs and verified email and/or phone identities. Ads and 
 Signed-in email users can explicitly verify/link a phone. A link challenge is bound to their active session; an unverified contact is never sufficient to claim another account. Conflicting already-owned identities are rejected without silently merging accounts. Worker phone numbers and contact redirects require an employer account with a business profile. Public job contacts remain public.
 
 Owners can edit, renew or remove their own ads. Account deletion removes its sessions, ads, reports/stats for those ads, and business page. Minimal hashed block/rate-limit records may remain for abuse prevention. Admin authorization uses only **verified** identities in `ADMIN_IDS`, never unverified contact fields.
+
+## Worker posting
+
+The Jobs-tab worker invitation opens three steps: choose a category/job tile, add a name and optional experience/language details, then enter a supported international WhatsApp number and preview the ad. The country prefix defaults to Kuwait. Notes, age, area, salary and residency details are optional; supplied values still undergo the usual safety checks. Workers must explicitly confirm that they are already in Kuwait.
+
+Publishing still requires the existing inline sign-in code and creates a real account/session; workers do **not** need a business profile. The contact number is not automatically verified when signing in by email. Delivery uses the existing email fallback, provider availability, rate limits and development-only test-code rules. The new flow does not grant access to other workers' contact details.
+
+Experience bands and spoken languages are stored as optional structured ad fields and remain editable. Spoken-language choices do not enable additional interface languages. Skipped answers stay empty rather than becoming invented profile information. The success screen shares only the public ad URL, never a contact number, session or management token.
 
 ## Expiry and moderation
 

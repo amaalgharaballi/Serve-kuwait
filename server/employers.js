@@ -68,6 +68,7 @@ export function createEmployerService(pool) {
     const result = await pool.query(
       `select a.id,a.kind,a.lang,a.category,a.created_at,a.expires_at,a.job_title,a.title,a.area,a.salary,
         a.benefits,a.can_transfer,a.residency_title,a.description,a.poster_name,a.age,a.hidden,
+        a.experience_band,a.languages_spoken,
         a.whatsapp,a.whatsapp_verified,coalesce(s.views,0)::int as views,coalesce(s.contact_taps,0)::int as contact_taps
        from ads a left join ad_stats s on s.ad_id=a.id where a.account_id=$1 and a.kind=$2
        order by a.created_at desc`, [session.id, kind]
@@ -80,7 +81,7 @@ export function createEmployerService(pool) {
     if (!session) return sendJson(res, 401, { error: "login_required" });
     const result = await pool.query(
       `select id,kind,lang,category,job_title,title,area,salary,benefits,can_transfer,residency_title,
-       description,poster_name,age,hidden,created_at,expires_at,whatsapp,whatsapp_verified
+       description,poster_name,age,experience_band,languages_spoken,hidden,created_at,expires_at,whatsapp,whatsapp_verified
        from ads where id=$1 and account_id=$2`, [adId, session.id]
     );
     return result.rowCount ? sendJson(res, 200, { ad: result.rows[0] }) : sendJson(res, 404, { error: "not_found" });

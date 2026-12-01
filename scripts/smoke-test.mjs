@@ -233,7 +233,7 @@ async function assertMobilePostingForms(origin) {
         await delay(50);
       }
       assert.equal(ready, true, `${LOCALE_NAMES[code]} page should load in Chromium.`);
-      await client.evaluate("document.querySelector('#postBtn').click()");
+      await client.evaluate("document.querySelector('#workerInviteBtn').click()");
       await client.evaluate(`Promise.all([400,500,600].flatMap(weight => [
         document.fonts.load(weight+' 16px "Readex Pro"', 'Serve Kuwait'),
         ...(${["ar", "ur"].includes(code)} ? [document.fonts.load(weight+' 16px "Readex Pro"', 'سيرف الكويت اردو')] : [])

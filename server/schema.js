@@ -69,6 +69,8 @@ export const ads = pgTable("ads", {
   whatsapp: text("whatsapp").notNull(),
   whatsappVerified: boolean("whatsapp_verified").notNull().default(false),
   age: integer("age"),
+  experienceBand: text("experience_band"),
+  languagesSpoken: text("languages_spoken").array().notNull().default(sql`'{}'::text[]`),
   featured: boolean("featured").notNull().default(false),
   hidden: boolean("hidden").notNull().default(false)
 }, table => [
@@ -81,12 +83,14 @@ export const ads = pgTable("ads", {
   check("ads_title_length_check", sql`char_length(${table.title}) between 2 and 70`),
   check("ads_area_length_check", sql`char_length(${table.area}) <= 40`),
   check("ads_salary_check", sql`${table.salary} is null or ${table.salary} between 0 and 5000`),
-  check("ads_description_length_check", sql`char_length(${table.description}) between 10 and 800`),
+  check("ads_description_length_by_kind_check", sql`char_length(${table.description}) <= 800 and (${table.kind} = 'seeking' or char_length(${table.description}) >= 10)`),
   check("ads_poster_name_by_kind_check", sql`char_length(${table.posterName}) between 2 and (case when ${table.kind} = 'hiring' then 80 else 60 end)`),
   check("ads_whatsapp_kind_check", sql`${table.whatsapp} ~ '^(965[0-9]{8}|91[0-9]{10}|63[0-9]{10}|92[0-9]{10}|20[0-9]{10}|880[0-9]{10}|94[0-9]{9}|977[0-9]{10}|966[0-9]{9}|971[0-9]{9}|973[0-9]{8}|974[0-9]{8}|968[0-9]{8}|962[0-9]{9}|961[0-9]{8}|963[0-9]{9})$'`),
   check("ads_age_check", sql`${table.age} is null or ${table.age} between 18 and 75`),
   check("ads_business_ownership_check", sql`(${table.kind} = 'hiring' and ${table.businessId} is not null) or (${table.kind} = 'seeking' and ${table.businessId} is null)`),
-  check("ads_age_by_kind_check", sql`(${table.kind} = 'seeking' and ${table.age} is not null) or (${table.kind} = 'hiring' and ${table.age} is null)`),
+  check("ads_optional_worker_age_check", sql`${table.kind} = 'seeking' or ${table.age} is null`),
+  check("ads_experience_band_check", sql`${table.experienceBand} is null or (${table.kind} = 'seeking' and ${table.experienceBand} in ('0-1','1-3','3-5','5+'))`),
+  check("ads_languages_spoken_check", sql`${table.languagesSpoken} <@ array['en','ar','hi','ur','tl','ml','bn','ne','si','ta']::text[] and (${table.kind} = 'seeking' or cardinality(${table.languagesSpoken}) = 0)`),
   check("ads_can_transfer_check", sql`(${table.kind} = 'seeking' and ${table.canTransfer} in ('ready','needs_release','unknown')) or (${table.kind} = 'hiring' and ${table.canTransfer} is null)`),
   check("ads_residency_title_check", sql`${table.residencyTitle} is null or (${table.kind} = 'seeking' and char_length(${table.residencyTitle}) between 2 and 60 and ${table.residencyTitle} !~ '[0-9]{4,}')`),
   check("ads_benefits_check", sql`${table.benefits} <@ array['accommodation','transport','food']::text[] and (${table.kind} = 'hiring' or cardinality(${table.benefits}) = 0)`)

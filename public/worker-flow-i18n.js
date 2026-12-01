@@ -1,0 +1,42 @@
+export const WORKER_FLOW_STRINGS = {
+  en: {
+    inviteButton: "Post a worker ad", stepCount: "Step {n} of 3", progressLabel: "Posting progress", stepNames: ["The work", "About you", "Contact & preview"],
+    workHeading: "What work do you do?", workHint: "Choose a type, then the job that fits you.",
+    chooseJob: "Choose your job", otherLabel: "What work do you do?", otherPlaceholder: "For example, flower shop assistant",
+    aboutHeading: "About you", name: "Your name", experience: "Experience (optional)", languages: "Languages you speak (optional)",
+    note: "A short note (optional)", notePlaceholder: "For example: I can start soon and have experience in a busy café.",
+    optionalDetails: "Add optional details", area: "Preferred area (optional)", salary: "Expected salary (KD/month, optional)",
+    age: "Age (optional)", residency: "Residency job title (optional)", transfer: "Residency transfer (optional)",
+    contactHeading: "How can businesses reach you?", contactHint: "Your number is shown only to signed-in businesses with a business profile.",
+    previewTitle: "Your ad preview", previewName: "Your name", next: "Continue", back: "Back", publish: "Publish my ad",
+    eExperience: "Please choose one experience range or leave it blank.", eLanguages: "Please choose valid spoken languages.",
+    eCategory: "Choose the type of work to continue.", eJobTitle: "Choose the job that best fits.", eJobOther: "Enter a job title between 2 and 40 characters.",
+    eName: "Please enter your name (at least 2 letters).", eDetails: "Please keep your note under 800 characters.",
+    eAge: "If you add your age, it must be between 18 and 75.", ePhone: "Your WhatsApp number must have {digits} digits after +{code}.",
+    eInKuwait: "Please confirm that you live in Kuwait.", eScope: "This type of work cannot be posted here.",
+    liveTitle: "You’re live!", liveReminder: "This is free. Never pay anyone to get a job.",
+    shareWhatsApp: "Share on WhatsApp", noNamePreview: "Your name", noJobPreview: "Your job",
+    experienceBands: ["0–1 years", "1–3 years", "3–5 years", "5+ years"],
+    extraCountryName: "WhatsApp number", previewUnavailable: "Your ad preview will appear here."
+  },
+  ar: {
+    inviteButton: "انشر إعلان باحث عن عمل", stepCount: "الخطوة {n} من 3", progressLabel: "مراحل نشر الإعلان", stepNames: ["العمل", "نبذة عنك", "التواصل والمعاينة"],
+    workHeading: "ما العمل الذي تقوم به؟", workHint: "اختر نوع العمل، ثم الوظيفة المناسبة لك.",
+    chooseJob: "اختر وظيفتك", otherLabel: "ما العمل الذي تقوم به؟", otherPlaceholder: "مثال: مساعد محل زهور",
+    aboutHeading: "نبذة عنك", name: "اسمك", experience: "الخبرة (اختياري)", languages: "اللغات التي تتحدثها (اختياري)",
+    note: "ملاحظة قصيرة (اختياري)", notePlaceholder: "مثال: أستطيع البدء قريباً ولدي خبرة في مقهى مزدحم.",
+    optionalDetails: "أضف تفاصيل اختيارية", area: "المنطقة المفضلة (اختياري)", salary: "الراتب المتوقع (د.ك شهرياً، اختياري)",
+    age: "العمر (اختياري)", residency: "المسمى الوظيفي في الإقامة (اختياري)", transfer: "تحويل الإقامة (اختياري)",
+    contactHeading: "كيف تتواصل معك الشركات؟", contactHint: "لا يظهر رقمك إلا لأصحاب الأعمال المسجلين بعد تسجيل الدخول.",
+    previewTitle: "معاينة إعلانك", previewName: "اسمك", next: "متابعة", back: "رجوع", publish: "انشر إعلاني",
+    eExperience: "اختر نطاق خبرة واحداً أو اتركه فارغاً.", eLanguages: "اختر لغات صحيحة أو اتركها فارغة.",
+    eCategory: "اختر نوع العمل للمتابعة.", eJobTitle: "اختر الوظيفة الأقرب لعملك.", eJobOther: "أدخل مسمى وظيفياً من حرفين إلى 40 حرفاً.",
+    eName: "يرجى إدخال اسمك (حرفان على الأقل).", eDetails: "اجعل الملاحظة أقل من 800 حرف.",
+    eAge: "إذا أضفت عمرك، يجب أن يكون بين 18 و75 عاماً.", ePhone: "يجب أن يتكون رقم واتساب من {digits} أرقام بعد +{code}.",
+    eInKuwait: "يرجى تأكيد إقامتك في الكويت.", eScope: "لا يمكن نشر هذا النوع من العمل هنا.",
+    liveTitle: "أنت الآن ظاهر!", liveReminder: "النشر مجاني. لا تدفع لأي شخص للحصول على وظيفة.",
+    shareWhatsApp: "شارك عبر واتساب", noNamePreview: "اسمك", noJobPreview: "وظيفتك",
+    experienceBands: ["٠–١ سنة", "١–٣ سنوات", "٣–٥ سنوات", "٥ سنوات أو أكثر"],
+    extraCountryName: "رقم واتساب", previewUnavailable: "ستظهر معاينة إعلانك هنا."
+  }
+};

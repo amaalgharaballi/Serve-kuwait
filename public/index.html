@@ -22,7 +22,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="/brand.css?v=wave-single-1">
+<link rel="stylesheet" href="/brand.css?v=account-2">
 </head>
 <body>
 <header><div class="wrap">
@@ -48,9 +48,15 @@
       <h2 id="browseHeading" class="bilingual-heading"><span lang="en" dir="ltr">Jobs</span><span lang="ar" dir="rtl">وظائف</span></h2>
       <p id="intro" hidden>Jobs posted by businesses in Kuwait.</p>
       <div class="context-actions">
-        <button class="primary" id="postBtn">Post that I'm looking for work</button>
+        <button class="primary" id="postBtn">Post a job opening</button>
         <button id="myBusinessBtn" hidden>My business</button>
       </div>
+      <aside id="workerInvite" class="worker-invite" hidden aria-labelledby="workerInviteTitle">
+        <div class="worker-invite-copy"><span class="worker-invite-kicker">SERVE KUWAIT · FREE FOR WORKERS</span>
+          <h2 id="workerInviteTitle"><span lang="en">Looking for work? Post in 1 minute — free, always.</span><span lang="ar" dir="rtl">تبحث عن عمل؟ انشر خلال دقيقة — مجاناً دائماً.</span></h2>
+        </div>
+        <button type="button" class="primary worker-invite-button" id="workerInviteBtn"><span lang="en">Post your worker ad</span><span lang="ar" dir="rtl">انشر إعلانك كباحث عن عمل</span></button>
+      </aside>
     </div>
     <div class="filters">
       <div class="category-chips" id="categoryChips" role="group" aria-label="Filter by work type"></div>
@@ -69,22 +75,53 @@
   <section id="post" hidden>
     <form id="form" novalidate>
       <h1 id="fTitle"></h1>
+      <div id="workerFlow" class="worker-flow" hidden>
+        <div class="worker-progress" aria-label="Posting progress">
+          <div class="worker-progress-label"><span id="workerStepCount"></span><strong id="workerStepTitle"></strong></div>
+          <div class="worker-progress-track"><span id="workerProgressFill"></span></div>
+        </div>
+        <section class="worker-step" data-worker-step="0" aria-labelledby="workerStepHeading">
+          <h2 id="workerStepHeading"></h2><p class="worker-step-hint" id="workerStepHint"></p>
+          <div id="workerCategories" class="worker-category-grid" role="group" aria-label="Choose a work category"></div>
+          <div id="workerJobsWrap" class="worker-jobs-wrap" hidden><h3 id="workerJobsHeading"></h3>
+            <div id="workerJobs" class="worker-job-grid" role="group"></div>
+            <label id="workerOtherWrap" hidden><span id="workerOtherLabel"></span><input id="workerOtherInput" maxlength="40" autocomplete="off"></label>
+          </div>
+        </section>
+        <section class="worker-step" data-worker-step="1" aria-labelledby="workerAboutHeading" hidden>
+          <h2 id="workerAboutHeading"></h2>
+          <label class="worker-name-field"><span id="workerNameLabel"></span><input id="workerNameInput" maxlength="60" autocomplete="given-name"></label>
+          <fieldset class="worker-choice-group"><legend id="workerExperienceLegend"></legend><div id="workerExperienceChoices" class="worker-choice-grid"></div></fieldset>
+          <fieldset class="worker-choice-group"><legend id="workerLanguagesLegend"></legend><div id="workerLanguageChoices" class="worker-choice-grid"></div></fieldset>
+          <label class="worker-note-field"><span id="workerNoteLabel"></span><textarea id="workerNoteInput" maxlength="800"></textarea></label>
+          <details class="worker-extra-details"><summary id="workerExtraSummary"></summary><div class="worker-extra-grid" id="workerExtraFields"></div></details>
+        </section>
+        <section class="worker-step" data-worker-step="2" aria-labelledby="workerContactHeading" hidden>
+          <h2 id="workerContactHeading"></h2><p id="workerContactHint" class="worker-step-hint"></p>
+          <div id="workerAuthSlot"></div>
+          <div id="workerContactSlot"></div>
+          <div id="workerPreview" class="worker-preview" aria-live="polite"></div>
+          <div id="workerSafety" class="worker-safety"><label class="check"><input id="workerInKuwait" type="checkbox"><span id="workerInKuwaitText"></span></label></div>
+        </section>
+        <div id="workerStepError" class="err" role="alert" aria-live="polite"></div>
+        <div id="workerStepActions" class="worker-step-actions"><button type="button" id="workerStepBack" class="text-button"></button><button type="button" id="workerStepNext" class="primary"></button></div>
+      </div>
       <div id="hiringBusinessSummary" class="keep h-only" hidden></div>
-      <section class="form-section" aria-labelledby="workSectionTitle">
+      <section id="legacyWorkSection" class="form-section" aria-labelledby="workSectionTitle">
       <h2 id="workSectionTitle" data-i18n="sectionWork"></h2>
       <label><span data-i18n="fCategory"></span><select name="category" required></select></label>
       <label id="jobSelRow"><span data-i18n="fJob"></span><select name="job_title" required disabled></select></label>
       <label id="jobOtherRow" hidden><span data-i18n="fJobOther"></span><input name="job_other" maxlength="40" autocomplete="off"></label>
       <label id="areaField"><span id="lArea"></span><select name="area" required></select></label>
       </section>
-      <section class="form-section" aria-labelledby="detailsSectionTitle">
+      <section id="legacyDetailsSection" class="form-section" aria-labelledby="detailsSectionTitle">
       <h2 id="detailsSectionTitle" data-i18n="sectionDetails"></h2>
       <label class="h-only"><span><span data-i18n="fSalaryH"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_h" type="number" inputmode="numeric" min="0" max="5000"></label>
       <fieldset class="h-only ticks"><legend data-i18n="fProvided"></legend><div id="benefitBoxes"></div></fieldset>
       <label class="s-only"><span><span data-i18n="fSalaryS"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_s" type="number" inputmode="numeric" min="0" max="5000"></label>
       <label><span><span id="lDetails"></span> <small id="hDetails"></small></span><textarea name="description" maxlength="800" required></textarea></label>
       </section>
-      <section class="form-section s-only" aria-labelledby="youSectionTitle">
+      <section id="legacyWorkerSection" class="form-section s-only" aria-labelledby="youSectionTitle">
       <h2 id="youSectionTitle" data-i18n="sectionYou"></h2>
       <fieldset class="s-only radios"><legend data-i18n="fTransfer"></legend><div id="transferRadios"></div></fieldset>
       <label class="s-only"><span><span data-i18n="fResidency"></span> <small data-i18n="fResidencyHint"></small></span><input name="residency_title" maxlength="60" autocomplete="off"></label>
@@ -95,7 +132,7 @@
         <select name="contact_country" data-phone-country></select><input id="workerContactNumber" name="contact_number" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr" required>
       </div></label>
       </section>
-      <section class="form-section" aria-labelledby="confirmSectionTitle">
+      <section id="legacyConfirmSection" class="form-section" aria-labelledby="confirmSectionTitle">
       <h2 id="confirmSectionTitle" data-i18n="sectionConfirm"></h2>
       <div id="checksHiring" class="h-only">
         <label class="check"><input type="checkbox" name="isBusiness"><span data-i18n="cBusiness"></span></label>
@@ -133,8 +170,10 @@
     </form>
     <div class="ok" id="done" hidden>
       <div class="confirmation-mark" aria-hidden="true">✓</div>
-      <h1 data-i18n="doneTitle"></h1>
+      <h1 id="doneTitle" data-i18n="doneTitle"></h1>
       <p id="doneText"></p>
+      <p id="workerLiveReminder" class="worker-live-reminder" hidden></p>
+      <a id="workerLiveShare" class="btn wa worker-live-share" target="_blank" rel="noopener" hidden></a>
       <div class="acts"><button class="primary" id="viewAd" data-i18n="viewAd"></button><button id="manageAds"></button></div>
       <button class="text-button" id="back" data-i18n="backToList"></button>
     </div>
@@ -143,13 +182,14 @@
   <section id="myAds" class="account-screen" hidden>
     <div class="account-layout">
     <button type="button" class="text-button back-link" id="backFromMyAds" data-i18n="backToList"></button>
-    <div class="screen-heading">
-      <div><h1 tabindex="-1" data-i18n="myAdsTitle"></h1><p id="myAdsPhone" class="account-contact" dir="ltr"></p></div>
-      <button type="button" class="primary" id="postFromMyAds" data-i18n="postHiring"></button>
-    </div>
+    <div id="myAdsHero"></div>
+    <div id="myAdsDetails"></div>
+    <section class="account-section-heading" aria-labelledby="myAdsTitle" aria-describedby="myAdsCount"><h2 id="myAdsTitle" data-i18n="myAdsTitle"></h2><span id="myAdsCount"></span></section>
     <p class="err" id="myAdsError" role="status"></p>
     <ul class="management-list" id="myAdsList"></ul>
-    <div class="account-footer"><button type="button" class="text-button" id="workerLinkPhone" data-i18n="verifyWhatsApp" hidden></button><button type="button" class="text-button danger-button" id="workerDeleteAccount" data-i18n="deleteAccount"></button><button type="button" class="text-button quiet" id="workerLogout"></button></div>
+    <div id="workerPhoneButtonHome" hidden><button type="button" class="text-button" id="workerLinkPhone" hidden></button></div>
+    <div class="account-footer"><button type="button" class="text-button quiet" id="workerLogout"></button></div>
+    <section class="account-danger account-danger-zone"><h2 id="myAdsDangerTitle">Danger zone</h2><button type="button" class="text-button danger-button" id="workerDeleteAccount" data-i18n="deleteAccount"></button></section>
     </div>
   </section>
   <section id="myBusiness" class="account-screen" aria-label="My business" hidden><div id="businessContent"></div></section>
@@ -174,6 +214,6 @@
   <nav class="launch-footer-links" aria-label="Legal"><a id="privacyLink" href="/privacy?lang=en">Privacy and terms</a></nav>
 </div></div></footer>
 
-<script type="module" src="app.js?v=employer-actions-2"></script>
+<script type="module" src="app.js?v=account-3"></script>
 </body>
 </html>

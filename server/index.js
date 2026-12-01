@@ -11,6 +11,7 @@ import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
 import { SAMPLE_ADS } from "../public/sample.js";
+import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "../public/worker-fields.js";
 import { createAdminService } from "./admin.js";
 import { applySecurityHeaders, csrfFailure, getClientIp, isProduction, keyedHash } from "./security.js";
 import { errorPage, privacyPage } from "./public-pages.js";
@@ -37,7 +38,7 @@ const allowedCategories = new Map(CATEGORIES.filter(category => category.titles)
 const benefitLabel = { accommodation: "accommodation", transport: "transport", food: "food" };
 const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, title,
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
-  age, featured, hidden`;
+  age, experience_band, languages_spoken, featured, hidden`;
 const maxBodyBytes = 32 * 1024;
 
 function sampleDataEnabled() {
@@ -94,7 +95,10 @@ function validateAd(input) {
   const salary = input.salary == null || input.salary === "" ? null : Number(input.salary);
   const age = input.age == null || input.age === "" ? null : Number(input.age);
   const benefits = Array.isArray(input.benefits) ? [...new Set(input.benefits)] : [];
-  const canTransfer = input.can_transfer || null;
+  const canTransfer = input.can_transfer || (kind === "seeking" ? "unknown" : null);
+  const experienceBand = input.experience_band == null || input.experience_band === "" ? null : input.experience_band;
+  const languagesInput = input.languages_spoken ?? [];
+  const languagesSpoken = Array.isArray(languagesInput) ? [...new Set(languagesInput)] : [];
   const residencyTitle = String(input.residency_title || "").trim() || null;
   const categoryTitles = allowedCategories.get(category);
 
@@ -116,10 +120,13 @@ function validateAd(input) {
       (residencyTitle.length >= 2 && residencyTitle.length <= 60 && !/\d{4,}/.test(residencyTitle)),
     "eResidency", "residency_title");
     add(salary === null || (Number.isInteger(salary) && salary >= 0 && salary <= 5000), "eSalary", "salary");
-    add(area.length <= 40 && AREAS.includes(area), "eArea", "area");
-    add(description.length >= 10 && description.length <= 800, "eDetails", "description");
+    add(area.length <= 40 && (area === "" || AREAS.includes(area)), "eArea", "area");
+    add(description.length <= 800, "eDetails", "description");
     add(posterName.length >= 2 && posterName.length <= 60, "eName", "poster_name");
-    add(Number.isInteger(age) && age >= 18 && age <= 75, "eAge", "age");
+    add(age === null || (Number.isInteger(age) && age >= 18 && age <= 75), "eAge", "age");
+    add(experienceBand === null || EXPERIENCE_BANDS.includes(experienceBand), "eExperience", "experience_band");
+    add(Array.isArray(languagesInput) && languagesInput.length <= SPOKEN_LANGUAGES.length &&
+      languagesSpoken.every(code => SPOKEN_LANGUAGES.some(option => option.code === code)), "eLanguages", "languages_spoken");
     add(isValidInternationalPhone(whatsapp), "ePhone", "whatsapp");
     add(input.in_kuwait === true, "eInKuwait", "in_kuwait");
   } else {
@@ -133,6 +140,8 @@ function validateAd(input) {
     add(input.no_fees === true, "eNoFeesCheck", "no_fees");
     add(canTransfer === null, "eTransfer", "can_transfer");
     add(residencyTitle === null, "eResidency", "residency_title");
+    add(experienceBand === null, "eExperience", "experience_band");
+    add(Array.isArray(languagesInput) && languagesSpoken.length === 0, "eLanguages", "languages_spoken");
   }
   add(benefits.every(benefit => BENEFITS.includes(benefit)) && (kind === "hiring" || benefits.length === 0), "eBenefits", "benefits");
   const feeText = `${title} ${description}`;
@@ -146,7 +155,7 @@ function validateAd(input) {
     ad: {
       kind, lang: language, category, job_title: jobTitle, title, area, salary, benefits,
       can_transfer: canTransfer, residency_title: residencyTitle, description,
-      poster_name: posterName, whatsapp, age
+      poster_name: posterName, whatsapp, age, experience_band: experienceBand, languages_spoken: languagesSpoken
     }
   };
 }
@@ -344,12 +353,14 @@ async function handleApi(req, res, url) {
         validated.ad.job_title, validated.ad.title, validated.ad.area, validated.ad.salary,
         validated.ad.benefits, validated.ad.can_transfer, validated.ad.residency_title,
         validated.ad.description, validated.ad.poster_name, validated.ad.whatsapp,
-        validated.ad.age, account.id, validated.ad.whatsapp === account.phone
+        validated.ad.age, account.id, validated.ad.whatsapp === account.phone,
+        validated.ad.experience_band, validated.ad.languages_spoken
       ];
       await client.query(`insert into ads
         (id, business_id, kind, lang, category, job_title, title, area, salary, benefits, can_transfer,
-         residency_title, description, poster_name, whatsapp, age, account_id, whatsapp_verified)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, values);
+         residency_title, description, poster_name, whatsapp, age, account_id, whatsapp_verified,
+         experience_band, languages_spoken)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`, values);
       if (businessId) await client.query("insert into ad_stats (ad_id) values ($1) on conflict (ad_id) do nothing", [id]);
       await client.query("commit");
       return sendJson(res, 201, { id, status: "live" });
@@ -381,12 +392,13 @@ async function handleApi(req, res, url) {
     const result = await pool.query(
       `update ads set business_id = $2, lang = $3, category = $4, job_title = $5, title = $6,
         area = $7, salary = $8, benefits = $9, can_transfer = $10, residency_title = $11,
-        description = $12, poster_name = $13, whatsapp = $14, age = $15, whatsapp_verified = $17
+        description = $12, poster_name = $13, whatsapp = $14, age = $15, whatsapp_verified = $17,
+        experience_band = $18, languages_spoken = $19
        where id = $1 and account_id = $16 and hidden = false
        returning id`,
       [id, prepared.businessId, a.lang, a.category, a.job_title, a.title, a.area, a.salary,
         a.benefits, a.can_transfer, a.residency_title, a.description, a.poster_name, a.whatsapp, a.age,
-        account.id, a.whatsapp === account.phone]
+        account.id, a.whatsapp === account.phone, a.experience_band, a.languages_spoken]
     );
     if (!result.rowCount) return sendJson(res, 404, { error: "not_found" });
     return sendJson(res, 200, { id, updated: true });

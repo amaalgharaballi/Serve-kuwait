@@ -383,6 +383,49 @@ async function main() {
     assert.ok(hiring.id, "An employer with a profile should publish a job without resending the hidden business fields.");
     const seeking = await postAd(origin, "seeking");
 
+    const simpleWorker = {
+      kind: "seeking", lang: "en", category: "cafe", job_title: "Barista",
+      poster_name: "Worker Flow Test", whatsapp: seeking.phone, in_kuwait: true,
+      experience_band: "3-5", languages_spoken: ["en", "ar", "en"]
+    };
+    for (const [patch, error, field] of [
+      [{ experience_band: "20" }, "eExperience", "experience_band"],
+      [{ languages_spoken: ["<script>"] }, "eLanguages", "languages_spoken"],
+      [{ languages_spoken: "en" }, "eLanguages", "languages_spoken"],
+      [{ age: 17 }, "eAge", "age"],
+      [{ description: "a".repeat(801) }, "eDetails", "description"],
+      [{ in_kuwait: false }, "eInKuwait", "in_kuwait"],
+      [{ description: "Please provide your 123456789012 civil ID" }, "eId", "description"]
+    ]) {
+      const response = await postJson(origin, "/api/ads", { ...simpleWorker, ...patch }, { cookie: seeking.cookie });
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error, field });
+    }
+    const simplePost = await postJson(origin, "/api/ads", simpleWorker, { cookie: seeking.cookie });
+    assert.equal(simplePost.status, 201, "Worker posting must not require hidden age, area or note fields.");
+    const simpleId = (await simplePost.json()).id;
+    created.push({ id: simpleId, cookie: seeking.cookie, phone: seeking.phone });
+    const simpleOwned = await fetch(`${origin}/api/account/ads/${simpleId}`, { headers: { cookie: seeking.cookie } }).then(r => r.json());
+    assert.equal(simpleOwned.ad.description, "");
+    assert.equal(simpleOwned.ad.area, "");
+    assert.equal(simpleOwned.ad.age, null);
+    assert.equal(simpleOwned.ad.can_transfer, "unknown");
+    assert.equal(simpleOwned.ad.experience_band, "3-5");
+    assert.deepEqual(simpleOwned.ad.languages_spoken, ["en", "ar"]);
+    const simplePage = await requestWithHost(port, `/a/${simpleId}?lang=ar`, "servekuwait.com");
+    assert.match(simplePage.body, /الخبرة: 3–5 سنة/);
+    assert.match(simplePage.body, /الإنجليزية، العربية/);
+    assert.doesNotMatch(simplePage.body, new RegExp(seeking.phone), "Optional profile facts must not expose worker contact details.");
+    const simpleEdit = await fetch(`${origin}/api/ads/${simpleId}`, {
+      method: "PUT", headers: { cookie: seeking.cookie, "content-type": "application/json" },
+      body: JSON.stringify({ ...simpleWorker, experience_band: null, languages_spoken: [], description: "Ready" })
+    });
+    assert.equal(simpleEdit.status, 200, "Workers can save short notes and clear optional facts.");
+    const simpleSaved = await fetch(`${origin}/api/account/ads/${simpleId}`, { headers: { cookie: seeking.cookie } }).then(r => r.json());
+    assert.equal(simpleSaved.ad.description, "Ready");
+    assert.equal(simpleSaved.ad.experience_band, null);
+    assert.deepEqual(simpleSaved.ad.languages_spoken, []);
+
     const listings = await fetch(`${origin}/api/ads`).then(response => response.json());
     const publicHiring = listings.find(row => row.id === hiring.id);
     const publicSeeking = listings.find(row => row.id === seeking.id);
@@ -528,7 +571,7 @@ async function main() {
       const originalOwner = (await pool.query("select account_id from ads where id=$1", [ad.id])).rows[0].account_id;
       const invalid = await fetch(`${origin}/api/ads/${ad.id}`, {
         method: "PUT", headers: { cookie: ownerCookie, "content-type": "application/json" },
-        body: JSON.stringify({ ...input, description: "short" })
+        body: JSON.stringify({ ...input, description: "a".repeat(801) })
       });
       assert.equal(invalid.status, 400);
       assert.deepEqual(await invalid.json(), { error: "eDetails", field: "description" });

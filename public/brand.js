@@ -1,5 +1,6 @@
 // Shared Serve Kuwait visual primitives. Safe to use from browser and Node SSR.
 import { STRINGS } from "./i18n.js";
+import { workerProfileFacts } from "./worker-fields.js?v=worker-flow-1";
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[char]));
@@ -12,11 +13,12 @@ const iconPaths = {
   cleaning: '<path d="M8 8h8v13H8zM10 8V5h4v3M12 5V3h6l2 2-3 3M10 12h4M10 16h4"/>',
   salon: '<path d="M5 5l14 14M19 5 5 19M5 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/>',
   shops: '<path d="M5 5h14l1 16H4L5 5zM9 5V3h6v2M9 10h6M9 14h6M9 18h6"/>',
-  other: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>'
+  other: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/>',
+  service_crew: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20M16 5.5a3 3 0 0 1 0 5.8M17 14a4 4 0 0 1 3.5 4v2"/>'
 };
 
 export function categoryIcon(category = "other", className = "") {
-  const key = ({ shop_sales: "shops", service_crew: "other" })[category] || category;
+  const key = ({ shop_sales: "shops" })[category] || category;
   return `<svg class="category-icon ${esc(className)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[key] || iconPaths.other}</svg>`;
 }
 
@@ -42,8 +44,10 @@ export function renderAdTicket(ad, {
   const strings = STRINGS[language] || STRINGS.en;
   const benefits = ad.kind === "hiring" ? (ad.benefits || [])
     .map(key => `<span class="listing-chip">${esc(strings.benefits[key] || key)}</span>`).join("") : "";
+  const workerFacts = ad.kind === "seeking" ? workerProfileFacts(ad, language)
+    .map(fact => `<span class="listing-chip worker-fact-chip">${esc(fact)}</span>`).join("") : "";
   const inner = `${top}
-  <div class="ticket-bottom"><div class="ticket-copy"><strong>${esc(title)}</strong><span>${esc(business || "")}${business && area ? " · " : ""}${esc(area || "")}</span>${benefits ? `<span class="ticket-benefits">${benefits}</span>` : ""}</div>
+  <div class="ticket-bottom"><div class="ticket-copy"><strong>${esc(title)}</strong><span>${esc(business || "")}${business && area ? " · " : ""}${esc(area || "")}</span>${benefits ? `<span class="ticket-benefits">${benefits}</span>` : ""}${workerFacts ? `<span class="worker-ticket-facts">${workerFacts}</span>` : ""}</div>
   <div class="ticket-flags">${ad.is_sample ? `<span class="sample-badge">${esc(sampleLabel)}</span>` : ""}${statusLabel ? `<span class="ticket-status">${esc(statusLabel)}</span>` : ""}${posted ? `<time>${esc(posted)}</time>` : ""}</div></div>`;
   return href ? `<a class="salary-ticket" href="${esc(href)}" lang="${esc(language)}">${inner}</a>` : `<div class="salary-ticket" lang="${esc(language)}">${inner}</div>`;
 }

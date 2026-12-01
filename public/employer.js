@@ -1,7 +1,9 @@
 import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=employer-actions-1";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
-import { adActions, showInlineError } from "./presentation.js?v=calm-design-1";
+import { showInlineError } from "./presentation.js?v=calm-design-1";
 import { bilingualHeadingContent } from "./brand.js?v=wave-single-1";
+import { renderBusinessAccount, accountText } from "./account-view.js?v=account-2";
+import { confirmAction } from "./confirmation.js?v=account-2";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -46,7 +48,6 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
   const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[char]));
-  const bilingual = (english, arabic, localized) => `${bilingualHeadingContent(english, arabic)}${["en", "ar"].includes(getLanguage()) ? "" : `<span class="heading-localized" lang="${esc(getLanguage())}">${esc(localized)}</span>`}`;
 
   function applyInvalidField() {
     const form = root.querySelector("form");
@@ -123,7 +124,11 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       <p class="err" role="alert">${esc(model.notice)}</p>
       <div class="acts"><button class="primary" type="submit">${esc(text("sendCode"))}</button><button type="button" data-employer-action="back">${esc(text("back"))}</button></div>
     </form>`;
-    initializePhoneControl(root.querySelector("[data-link-phone]"));
+    const existing = splitInternationalPhone(model.business?.whatsapp || model.phone);
+    initializePhoneControl(root.querySelector("[data-link-phone]"), {
+      dialCode: existing?.dialCode || DEFAULT_PHONE_COUNTRY.dialCode,
+      number: existing?.nationalNumber || ""
+    });
   }
 
   function renderLinkCode() {
@@ -161,61 +166,13 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     });
   }
 
-  function jobState(job) {
-    if (job.hidden) return text("jobHidden");
-    if (new Date(job.expires_at).getTime() <= Date.now()) return text("jobExpired");
-    return text("jobLive");
-  }
-
   function renderDashboard() {
     const business = model.business;
     if (!business) { screenRoot.innerHTML = ""; return; }
-    const jobs = model.jobs.map(job => `<li class="management-row">
-      <div class="row-main">
-        <h3><a href="/a/${encodeURIComponent(job.id)}?lang=${encodeURIComponent(getLanguage())}">${esc(jobLabel(job.job_title))}</a></h3>
-        <p><span class="ad-status ${job.hidden || new Date(job.expires_at).getTime() <= Date.now() ? "inactive" : ""}">${esc(jobState(job))}</span><span aria-hidden="true"> · </span>${esc(areaLabel(job.area))}</p>
-        <p class="inline-stats">${esc(text("viewsShort", { n: Number(job.views) || 0 }))}<span aria-hidden="true"> · </span>${esc(text("tapsShort", { n: Number(job.contact_taps) || 0 }))}</p>
-      </div>
-      <div class="row-tools">${adActions({
-        id: job.id, label: text("actionsFor", { title: jobLabel(job.job_title) }), attribute: "data-employer-action",
-        actions: [
-          { value: "edit", label: text("editAd") },
-          ...(!job.hidden ? [{ value: "renew", label: text("renew") }] : []),
-          { value: "remove", label: text("remove") }
-        ]
-      })}</div>
-    </li>`).join("");
-    screenRoot.innerHTML = `<div class="account-layout">
-      <button type="button" class="text-button back-link" data-employer-action="browse">${esc(text("backToListings"))}</button>
-      <div class="screen-heading">
-        <h1 tabindex="-1">${bilingual("My business", "نشاطي التجاري", text("dashboardTitle"))}</h1>
-        <button type="button" class="primary" data-employer-action="post">${esc(text("postOpening"))}</button>
-      </div>
-      <section class="account-card business-summary" aria-label="${esc(text("profileTitle"))}">
-        <div class="account-heading">
-          <div><h2 dir="auto">${esc(business.name)}</h2><p>${esc(areaLabel(business.area))}</p></div>
-          <button type="button" class="text-button" data-employer-action="edit">${esc(text("editShort"))}</button>
-        </div>
-        <p dir="auto">${esc(business.about)}</p>
-        <div class="account-identities">${model.email ? `<span dir="ltr">${esc(text("email"))}: ${esc(model.email)} · ${esc(text("verified"))}</span>` : ""}${model.phone ? `<span dir="ltr">${esc(text("phone"))}: ${esc(formatInternationalPhone(model.phone))} · ${esc(text("verified"))}</span>` : ""}</div>
-        ${!model.phone ? `<button type="button" class="text-button" data-employer-action="link-phone">${esc(text("verifyWhatsApp"))}</button>` : ""}
-        <p class="account-contact" dir="ltr">${esc(formatInternationalPhone(business.whatsapp))}</p>
-        <div class="profile-links">
-          <a href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(getLanguage())}">${esc(text("businessPage"))}</a>
-          ${business.instagram ? `<a href="https://www.instagram.com/${encodeURIComponent(business.instagram)}/" rel="nofollow">@${esc(business.instagram)}</a>` : ""}
-        </div>
-      </section>
-      <section class="account-jobs" aria-labelledby="businessJobsTitle">
-        <h2 id="businessJobsTitle">${bilingual("Jobs", "الوظائف", text("jobs"))}</h2>
-        <ul class="management-list">${jobs || `<li class="empty"><h3>${esc(text("noJobsTitle"))}</h3><p>${esc(text("noJobs"))}</p></li>`}</ul>
-      </section>
-      <p class="err" role="status">${esc(model.notice)}</p>
-      <div class="account-footer">
-        <button type="button" class="text-button" data-employer-action="worker-ads">${esc(text("workerAds"))}</button>
-        <button type="button" class="text-button danger-button" data-employer-action="delete-account">${esc(text("deleteAccount"))}</button>
-        <button type="button" class="text-button quiet" data-employer-action="logout">${esc(text("logout"))}</button>
-      </div>
-    </div>`;
+    screenRoot.innerHTML = renderBusinessAccount({
+      business, jobs: model.jobs, lang: getLanguage(), phone: model.phone, email: model.email, notice: model.notice,
+      labels: text, areaLabel, jobLabel, phoneFormat: formatInternationalPhone
+    });
   }
 
   function render() {
@@ -574,6 +531,13 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       onBrowse?.();
       return;
     }
+    if (action === "retry-jobs") {
+      button.disabled = true;
+      try { await loadJobs(); model.notice = ""; }
+      catch { model.notice = text("genericError"); }
+      render();
+      return;
+    }
     if (action === "worker-ads") {
       dialog.close();
       await onWorkerAds?.();
@@ -620,7 +584,14 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       return;
     }
     if (action === "delete-account") {
-      if (!window.confirm(text("deleteAccountConfirm"))) return;
+      button.disabled = true;
+      const accepted = await confirmAction({
+        title: accountText(getLanguage(), "deleteTitle"),
+        message: accountText(getLanguage(), "deleteMessage"),
+        confirmLabel: accountText(getLanguage(), "deleteConfirm"),
+        cancelLabel: accountText(getLanguage(), "keepAccount"), lang: getLanguage(), trigger: button
+      });
+      if (!accepted) { button.disabled = false; return; }
       try {
         await api("/api/account", "DELETE", { confirm: true });
         model.authenticated = false; model.business = null; model.jobs = []; model.phone = ""; model.email = "";
@@ -630,8 +601,15 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     }
     const adId = button.dataset.adId;
     if (!adId) return;
-    if (action === "remove" && !window.confirm(text("removeConfirm"))) return;
     button.disabled = true;
+    if (action === "remove") {
+      const accepted = await confirmAction({
+        title: accountText(getLanguage(), "removeTitle"), message: accountText(getLanguage(), "removeMessage"),
+        confirmLabel: accountText(getLanguage(), "removeConfirm"), cancelLabel: accountText(getLanguage(), "cancel"),
+        lang: getLanguage(), trigger: button
+      });
+      if (!accepted) { button.disabled = false; return; }
+    }
     try {
       if (action === "edit") {
         const data = await api(`/api/account/ads/${encodeURIComponent(adId)}`);

@@ -24,6 +24,18 @@ Only the owner may edit/renew/remove ads or delete the account. Deletion cascade
 
 Only English and Arabic are enabled for now, with Arabic RTL. Keep Urdu and Filipino translation dictionaries unused, not deleted. `ENABLE_EXTRA_LANGUAGES` in `public/config.js` is the single setting to restore them. Disabled `ur`/`tl`/`fil` links and saved preferences fall back to English, not 404. Keep supported phone countries/lengths, approved categories/job titles, scope, no-fee/no-ID validation, 30-day ad duration and per-number posting limits. Keep field-specific localized errors and focus the first invalid field. Account management belongs on full screens; dialogs are for short sign-in/profile tasks.
 
+## Worker posting
+
+Many workers use cheap phones, may have limited English and are posting for the first time. Keep worker posting lightweight and reassuring: a bilingual Jobs-tab invitation, three short steps with large category/job tiles and tap-friendly controls, a real preview and a celebratory free/no-fees reminder. Keep “Post a job opening” primary for signed-in businesses.
+
+Worker experience and spoken-language choices are optional ad details, not interface languages. Age, area, salary, residency details and the short note are optional too; never invent answers or filler text for skipped fields. Validate anything supplied, including the existing 18–75 age range, approved job scope, no fees/no civil IDs and supported international phone lengths. Keep explicit confirmation that the worker is already in Kuwait. Preserve inline code verification/session creation and the current email/WhatsApp availability rules; this redesign does not remove worker verification or employer contact gating.
+
+## Account presentation
+
+My account/My business stay full screens, with a short blue identity hero and a sand “Post a job opening” action. Group contact/profile details into aligned icon rows and keep verification notices within that card. Show job-management actions visibly rather than hiding Edit/Remove behind an ellipsis; retain renewal. Keep logout quiet and separate account deletion into a danger zone with an in-page confirmation, never a browser-blocking popup.
+
+Verification badges must describe actual verified identities. An email login does not verify the entered business WhatsApp contact, and a different verified phone must not give that contact a verified badge. Accounts without a business profile must not be presented as if they already have one.
+
 ## Secrets and sign-in delivery
 
 Owner-managed secrets (names only): `SESSION_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_IDS`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, optional `WHATSAPP_OTP_TEMPLATE` (default `serve_login`) and `WHATSAPP_OTP_LANG` (default `en`). Replit supplies `DATABASE_URL`. Required sender/provider approval is the owner's external setup; do not block implementation waiting for credentials.

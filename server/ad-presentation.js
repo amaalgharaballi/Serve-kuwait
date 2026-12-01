@@ -1,3 +1,4 @@
+import { workerProfileFacts } from "../public/worker-fields.js";
 import { STRINGS } from "../public/i18n.js";
 import { formatInternationalPhone } from "../public/phone.js";
 import { brandFontHead } from "../public/font-assets.js";
@@ -39,6 +40,7 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
   const categoryLabel = strings.cats?.[ad.category] || ad.category;
   const posted = ad.created_at ? new Date(ad.created_at).toLocaleDateString(({en:"en-GB",ar:"ar-KW",ur:"ur-PK",tl:"fil-PH"})[language] || "en-GB", { day:"numeric", month:"short" }) : "";
   const chips = [
+    ...workerProfileFacts(ad, language).map(fact => `<span class="listing-chip" dir="auto">${esc(fact)}</span>`),
     ...(hiring ? (ad.benefits || []).map(benefit => `<span class="listing-chip">${esc(strings.benefits[benefit] || benefit)}</span>`) : []),
     ...(!hiring && ad.can_transfer ? [`<span class="listing-chip">${esc(strings.transferBadge[ad.can_transfer] || ad.can_transfer)}</span>`] : [])
   ].join("");
@@ -60,7 +62,7 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
     <div class="ad-tear" aria-hidden="true"></div>
     <div class="ad-pay"><span>${esc(salaryLabel)}</span><strong>${salary}</strong></div>
     ${chips ? `<div class="listing-chips">${chips}</div>` : ""}
-    <section class="ad-description" aria-label="${esc(aboutLabel)}"><h2>${esc(aboutLabel)}</h2><p dir="auto">${esc(ad.description)}</p></section>
+    ${ad.description ? `<section class="ad-description" aria-label="${esc(aboutLabel)}"><h2>${esc(aboutLabel)}</h2><p dir="auto">${esc(ad.description)}</p></section>` : ""}
     <div class="ad-facts">${ad.age ? `<span>${esc(t("ageFact", { n: ad.age }))}</span>` : ""}${ad.residency_title ? `<span>${esc(t("residencyFact", { t: ad.residency_title }))}</span>` : ""}${canContact && ad.whatsapp ? `<span dir="ltr">${esc(sample ? t("sampleNumber", { number: ad.whatsapp }) : formatInternationalPhone(ad.whatsapp))}</span>` : ""}</div>
   </article>
   <div class="acts ad-contact">${contact}</div>

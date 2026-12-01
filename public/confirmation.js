@@ -1,0 +1,79 @@
+// In-page confirmation only: no browser-blocking confirm/alert and no API access.
+let pending = false;
+let stylesReady;
+
+function loadStyles() {
+  if (!stylesReady) {
+    stylesReady = new Promise(resolve => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/confirmation.css?v=account-2";
+      link.onload = () => resolve(true);
+      link.onerror = () => { link.remove(); stylesReady = null; resolve(false); };
+      document.head.append(link);
+    });
+  }
+  return stylesReady;
+}
+
+export async function confirmAction({
+  title, message, confirmLabel, cancelLabel, lang = "en", trigger = document.activeElement
+}) {
+  if (pending) return false;
+  pending = true;
+  if (!await loadStyles()) { pending = false; return false; }
+  return new Promise(resolve => {
+    const dialog = document.createElement("dialog");
+    dialog.id = "confirmActionDialog";
+    dialog.className = "serve-confirmation";
+    dialog.lang = lang;
+    dialog.dir = lang === "ar" ? "rtl" : "ltr";
+    dialog.setAttribute("role", "alertdialog");
+    dialog.setAttribute("aria-labelledby", "confirmationTitle");
+    dialog.setAttribute("aria-describedby", "confirmationMessage");
+    const heading = document.createElement("h2");
+    heading.id = "confirmationTitle";
+    heading.textContent = title;
+    const description = document.createElement("p");
+    description.id = "confirmationMessage";
+    description.textContent = message;
+    const actions = document.createElement("div");
+    actions.className = "confirmation-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.dataset.confirm = "cancel";
+    cancel.textContent = cancelLabel;
+    cancel.autofocus = true;
+    const accept = document.createElement("button");
+    accept.type = "button";
+    accept.dataset.confirm = "accept";
+    accept.className = "confirmation-destructive";
+    accept.textContent = confirmLabel;
+    actions.append(cancel, accept);
+    dialog.append(heading, description, actions);
+    let settled = false;
+    const finish = accepted => {
+      if (settled) return;
+      settled = true;
+      accept.disabled = cancel.disabled = true;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      pending = false;
+      resolve(accepted);
+      queueMicrotask(() => {
+        if (trigger?.isConnected && !trigger.disabled) trigger.focus({ preventScroll: true });
+      });
+    };
+    cancel.addEventListener("click", () => finish(false));
+    accept.addEventListener("click", () => finish(true));
+    dialog.addEventListener("cancel", event => { event.preventDefault(); finish(false); });
+    dialog.addEventListener("close", () => finish(false));
+    document.body.append(dialog);
+    try {
+      dialog.showModal();
+      cancel.focus({ preventScroll: true });
+    } catch {
+      finish(false); // Never fall back to a blocking popup or implicit approval.
+    }
+  });
+}

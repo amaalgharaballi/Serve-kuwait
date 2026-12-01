@@ -34,10 +34,13 @@ try {
     await until('!document.querySelector("#employerDialog").open',"verified email");
   }
   await navigate(`${origin}/?lang=en`);
-  await until('document.querySelector("#postBtn")?.textContent.includes("looking")',"home");
-  await click("#postBtn");await until(visible("#form"),"worker form");
-  for(const [name,value]of Object.entries({category:"cafe",job_title:"Barista",area:"Salmiya",description:`${marker} worker with cafe experience in Kuwait.`,poster_name:"Launch Worker",age:"28",salary_s:"240"}))await fill(`[name=${name}]`,value);
-  await click("[name=can_transfer][value=ready]");await click("[name=inKuwait]");await click("#submitBtn");
+  await until(visible("#workerInviteBtn"),"home");
+  await click("#workerInviteBtn");await until(visible("#form"),"worker form");
+  await click('[data-worker-category="cafe"]');await click('[data-worker-job="Barista"]');await click("#workerStepNext");
+  await fill("#workerNameInput","Launch Worker");await fill("#workerNoteInput",`${marker} worker with cafe experience in Kuwait.`);
+  await click("#workerExtraSummary");
+  for(const [name,value]of Object.entries({area:"Salmiya",age:"28",salary_s:"240"}))await fill(`[name=${name}]`,value);
+  await click("[name=can_transfer][value=ready]");await click("#workerStepNext");await click("#workerInKuwait");
   await until(visible("#workerInlineAuth"),"inline email entry");
   assert.equal(await evaluate('document.querySelector("#workerLoginMethod").value'),"email");
   await matrix("inline email sign-in");await fill("#workerLoginEmail",emails[0]);await click("#workerSendCode");
@@ -45,14 +48,15 @@ try {
   await fill("#workerLoginCode","000000");await click("#workerVerifyPublish");
   await until(visible("#workerContactField"),"required separate WhatsApp contact after email sign-in");
   await matrix("email worker contact form");
-  await fill("#workerContactNumber",phones[0].slice(3));await click("#submitBtn");
+  await fill("#workerContactNumber",phones[0].slice(3));await click("#workerStepNext");
   await until(visible("#done"),"email worker published");await click("#manageAds");
   await until(visible("[data-my-ad-action=edit]"),"email My ads");await matrix("email My ads");
   const worker=(await api("/api/account/me")),workerAd=(await api("/api/account/ads")).ads.find(ad=>ad.description.startsWith(marker));
-  await evaluate('document.querySelector("#myAds .ad-menu").open=true');await click("[data-my-ad-action=edit]");
+  await click("[data-my-ad-action=edit]");
   await until('!document.querySelector("#post").hidden&&document.querySelector("[name=salary_s]").value==="240"',"worker edit populated");
   assert.equal(await evaluate('document.querySelector("#workerContactNumber").value'),phones[0].slice(3));
-  await fill("[name=salary_s]","250");await click("#submitBtn");await until(visible("#done"),"worker edit saved");
+  await click("#workerStepNext");await evaluate('document.querySelector(".worker-extra-details").open=true');
+  await fill("[name=salary_s]","250");await click("#workerStepNext");await click("#workerStepNext");await until(visible("#done"),"worker edit saved");
   await click("#manageAds");await until(visible("#workerLinkPhone"),"phone linking action");
   await click("#workerLinkPhone");await until(visible("[data-employer-form=link-phone]"),"phone linking dialog");await matrix("phone linking dialog");
   await fill("[data-link-phone] [name=phone]",phones[0].slice(3));await click("[data-employer-form=link-phone] [type=submit]");
@@ -61,8 +65,11 @@ try {
   await until('!document.querySelector("#employerDialog").open',"link succeeded");
   const linked=await api("/api/account/me");assert.equal(linked.id,worker.id);assert.equal(linked.phone,phones[0]);
   assert.equal((await pool.query("select whatsapp_verified from ads where id=$1",[workerAd.id])).rows[0].whatsapp_verified,true);
-  await evaluate("window.confirm=()=>false");await click("#workerDeleteAccount");assert.equal((await api("/api/account/me")).authenticated,true);
-  await accept();await click("#workerDeleteAccount");await until('document.querySelector("#accountBtn")?.textContent==="Sign in"',"worker deleted");
+  await click("#workerDeleteAccount");await until(visible("#confirmActionDialog"),"worker delete confirmation");
+  await matrix("account delete confirmation");
+  await click('#confirmActionDialog [data-confirm="cancel"]');assert.equal((await api("/api/account/me")).authenticated,true);
+  await click("#workerDeleteAccount");await until(visible("#confirmActionDialog"),"worker delete confirmation reopened");
+  await click('#confirmActionDialog [data-confirm="accept"]');await until('document.querySelector("#accountBtn")?.textContent==="Sign in"',"worker deleted");
   assert.equal((await fetch(`${origin}/a/${workerAd.id}`)).status,404);
 
   await login(emails[1]);await until(visible("#myAds"),"new email account without profile");
@@ -78,7 +85,15 @@ try {
   await click("[name=isBusiness]");await click("[name=noFees]");await click("#submitBtn");await until(visible("#done"),"email employer job published");
   const job=(await api("/api/employer/ads")).ads.find(ad=>ad.description.startsWith(marker));
   await click("#manageAds");await until(visible("[data-employer-action=delete-account]"),"email My business");await matrix("email My business");
-  await accept();await click("[data-employer-action=delete-account]");await until('document.querySelector("#accountBtn")?.textContent==="Sign in"',"employer account deleted");
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness [data-account-verified=email]")'),true);
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness [data-account-verified=whatsapp]")'),false);
+  assert.equal(await evaluate('!!document.querySelector("#myBusiness .account-verification-notice")'),true);
+  await click("#myBusiness [data-employer-action=link-phone]");
+  await until(visible("[data-employer-form=link-phone]"),"verify displayed business contact");
+  assert.equal(await evaluate('document.querySelector("[data-link-phone] [name=phone]").value'),phones[1].slice(3));
+  await click("#closeEmployerDialog");
+  await click("[data-employer-action=delete-account]");await until(visible("#confirmActionDialog"),"business delete confirmation");
+  await click('#confirmActionDialog [data-confirm="accept"]');await until('document.querySelector("#accountBtn")?.textContent==="Sign in"',"employer account deleted");
   assert.equal((await fetch(`${origin}/b/${employer.business.slug}`)).status,404);assert.equal((await fetch(`${origin}/a/${job.id}`)).status,404);
 
   await navigate(`${origin}/admin?lang=en`);await until(visible("#adminLogin"),"admin sign-in shell");await login(emails[2]);
