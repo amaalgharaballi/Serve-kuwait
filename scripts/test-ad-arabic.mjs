@@ -6,7 +6,6 @@ import { SPOKEN_LANGUAGES, workerProfileFacts } from "../public/worker-fields.js
 import { renderAdTicket } from "../public/brand.js";
 import { localizedAdTitle, localizedAdArea, adPostedTime, adPageMetadata } from "../public/ad-labels.js";
 import { adCard } from "../server/ad-presentation.js";
-import { SAMPLE_ADS } from "../public/sample.js";
 import { launchBrowser } from "./test-browser.mjs";
 
 const forbidden = [...new Set([
@@ -47,10 +46,6 @@ for (const area of AREAS) assert.match(localizedAdArea(area, "ar"), /[\u0600-\u0
 assert.ok(workerProfileFacts(base, "ar").includes("خبرة +5 سنوات"));
 assert.ok(workerProfileFacts(base, "ar")[1].includes("إنجليزي، عربي، هندي"));
 assert.equal(adPostedTime(base.created_at, "ar"), "قبل ساعة");
-for (const sample of SAMPLE_ADS) {
-  noEnglish(localizedAdTitle(sample, "ar"), "Sample title");
-  noEnglish(adPageMetadata(sample, "ar").title, "Sample page title");
-}
 const manual = { ...base, job_title_custom: true, job_title: "Cook", description: "My original English note." };
 assert.equal(localizedAdTitle(manual, "ar"), "Cook", "Custom text is not a fixed label.");
 assert.ok(adCard(manual, { language: "ar" }).includes(manual.description), "Poster-written notes remain unchanged without an approved translation provider.");
@@ -60,7 +55,6 @@ const fixtures = [
   { ...base, id: "22222222-2222-4222-8222-222222222222", category: "service_crew", job_title: "Waiter", can_transfer: "ready", salary: 220 },
   { ...base, id: "33333333-3333-4333-8333-333333333333", category: "service_crew", job_title: "Captain / head waiter", can_transfer: "needs_release", salary: 300 },
   { ...base, id: "44444444-4444-4444-8444-444444444444", kind: "hiring", salary: 250, benefits: ["accommodation", "transport", "food"], whatsapp: "96500000000" },
-  ...SAMPLE_ADS.map(ad => ({ ...ad, poster_name: "نشاط تجريبي", description: "تفاصيل تجريبية." }))
 ];
 const origin = process.env.TEST_BASE_URL || `https://${process.env.REPLIT_DEV_DOMAIN}`;
 const browser = await launchBrowser("generated-artifacts/ad-arabic");
@@ -94,19 +88,10 @@ try {
       assert.ok(new URL(share).searchParams.get("text").includes(`?lang=ar`), "Shared ad keeps the viewer's language.");
       await inspect(`Arabic ${tab} expanded card`, "ar", width);
     }
-    for (const id of ["sample-job-03", "sample-worker-02"]) {
-      await navigate(`${origin}/a/${id}?lang=ar`);
-      await until('!!document.querySelector(".ad-page-card")', "SSR ad page");
-      const fixed = await evaluate(`[...document.querySelectorAll(".ad-eyebrow,h1,.ad-pay,.listing-chips,.ad-facts,.ad-contact,.back-link,[data-report-ad]")].map(el=>el.innerText).join(" ")`);
-      noEnglish(fixed, `SSR ${id} fixed labels`);
-      noEnglish(await evaluate("document.title"), "Actual server page title");
-      assert.equal(await evaluate("document.documentElement.dir"), "rtl");
-      await inspect(`Arabic ${id} page`, "ar", width);
-    }
   }
   assert.deepEqual(browser.errors, []);
   assert.deepEqual(browser.cspErrors, []);
-  console.log("PASS Arabic fixed labels for every preset/category/area, salary, experience/languages, residency, benefits, relative time, samples, contact/actions and page titles; both tabs, expanded cards and real SSR pages at 375/390/1280px. Original free text preserved. No data writes.");
+   console.log("PASS Arabic fixed labels for every preset/category/area, salary, experience/languages, residency, benefits, relative time, contact/actions and shared SSR page rendering; both tabs and expanded cards at 375/390/1280px. Original free text preserved. No data writes.");
 } finally {
   await browser.close();
 }

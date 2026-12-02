@@ -1,5 +1,5 @@
-import { categoryIcon } from "./brand.js?v=worker-flow-1";
-import { localizedAdTitle } from "./ad-labels.js?v=manual-bilingual-1";
+import { categoryIcon } from "./brand.js?v=retired-samples-1";
+import { localizedAdTitle } from "./ad-labels.js?v=retired-samples-1";
 import { ACCOUNT_STRINGS } from "./account-i18n.js?v=account-2";
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));

@@ -424,7 +424,7 @@ h1,h2,h3{overflow-wrap:anywhere}
 #transferRadios label{
   box-sizing:border-box;
   display:flex;
-  align-items:flex-start;
+  align-items:center;
   gap:0;
   width:100%;
   min-width:0;
@@ -437,7 +437,7 @@ h1,h2,h3{overflow-wrap:anywhere}
   width:20px;
   height:20px;
   min-height:20px;
-  margin-block-start:2px;
+  margin-block-start:0;
   margin-inline-start:0;
   margin-inline-end:10px;
   margin-block-end:0;
@@ -553,4 +553,170 @@ html[dir=rtl] .ad .detail-description{text-align:right}
 }
 @media(min-width:760px){
   .ad{--ad-ticket-padding:24px}
+}
+
+/* Small-screen control clarity: stable dimensions, centered labels, and
+   visible inline icons without changing the existing posting interactions. */
+.roles{
+  display:flex;
+  width:min(100%,480px);
+  margin-inline:auto;
+  justify-content:center;
+  gap:8px;
+}
+.role{
+  flex:1 1 0;
+  min-width:0;
+  min-height:48px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:10px 14px;
+  text-align:center;
+  line-height:1.3;
+}
+.role[aria-pressed=true]{font-weight:600}
+
+.category-chips{
+  justify-content:center;
+  flex-wrap:wrap;
+  overflow:visible;
+  scrollbar-width:none;
+}
+.category-chip{
+  display:inline-flex;
+  flex:0 1 auto;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  height:44px;
+  min-height:44px;
+  padding:6px 12px;
+  text-align:center;
+  line-height:1.25;
+}
+.category-chip .category-icon{flex:none;width:24px;height:24px}
+.category-chip span{
+  min-width:0;
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+.category-chip[aria-pressed=true]{
+  border-width:1px;
+  box-shadow:none;
+}
+
+.ticket-copy strong,
+.ad-page-card h1{
+  color:#0E4C92;
+  font-weight:600;
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+.ticket-copy strong{font-size:19px;line-height:1.35}
+.empty [data-empty-post-job]{margin-block-start:16px;max-width:100%;white-space:normal}
+.business-ticket-copy h3,.business-ticket-copy h3 a,.account-ticket-title a{color:#0E4C92;font-size:19px;line-height:1.35;font-weight:600}
+.ad-page-card h1{font-size:36px;line-height:1.16}
+.ad-detail-ticket .ticket-copy strong{
+  color:#0E4C92;
+  font-size:clamp(32px,5vw,40px);
+  line-height:1.16;
+  font-weight:600;
+}
+.ticket-copy>span{color:var(--muted)}
+
+.worker-choice-grid{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:stretch;
+  gap:8px;
+}
+.worker-choice{
+  box-sizing:border-box;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  min-height:48px;
+  padding:9px 12px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  line-height:1.3;
+  text-align:center;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  box-shadow:none;
+}
+.worker-choice::before{
+  content:"";
+  display:block;
+  flex:0 0 16px;
+  width:16px;
+  height:16px;
+  background:currentColor;
+  -webkit-mask:center/contain no-repeat;
+  mask:center/contain no-repeat;
+}
+#workerExperienceChoices .worker-choice::before{
+  -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+}
+#workerLanguageChoices .worker-choice::before{
+  -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3c2.3 2.5 3.3 5.5 3.3 9s-1 6.5-3.3 9c-2.3-2.5-3.3-5.5-3.3-9s1-6.5 3.3-9Z'/%3E%3C/svg%3E");
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3c2.3 2.5 3.3 5.5 3.3 9s-1 6.5-3.3 9c-2.3-2.5-3.3-5.5-3.3-9s1-6.5 3.3-9Z'/%3E%3C/svg%3E");
+}
+.worker-choice[aria-pressed=true]{
+  border-width:1px;
+  background:#EAF0F6;
+  color:var(--gulf);
+  box-shadow:none;
+}
+.worker-extra-grid label:has(input[name="residency_title"])>span::before{
+  content:"";
+  display:inline-block;
+  width:16px;
+  height:16px;
+  margin-inline-end:7px;
+  vertical-align:-3px;
+  background:var(--gulf);
+  -webkit-mask:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Ccircle cx='9' cy='11' r='2'/%3E%3Cpath d='M6 16c.7-1.5 1.7-2 3-2s2.3.5 3 2m2-5h4m-4 3h4'/%3E%3C/svg%3E");
+  mask:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Ccircle cx='9' cy='11' r='2'/%3E%3Cpath d='M6 16c.7-1.5 1.7-2 3-2s2.3.5 3 2m2-5h4m-4 3h4'/%3E%3C/svg%3E");
+}
+
+@media(max-width:600px){
+  .roles{width:min(100%,440px);gap:7px}
+  .role{min-height:48px;padding:9px 10px}
+  .category-chips{
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:6px;
+    margin-inline:0;
+    overflow:visible;
+  }
+  .category-chip{
+    display:inline-flex;
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    height:52px;
+    min-height:52px;
+    padding:5px 4px;
+    gap:4px;
+    font-size:11px;
+    line-height:1.2;
+    white-space:normal;
+  }
+  .category-chip .category-icon{width:18px;height:18px}
+  .category-chip span{
+    flex:0 1 auto;
+    max-width:100%;
+    text-align:center;
+  }
+  .ticket-copy strong{font-size:19px}
+  .ad-page-card h1{font-size:35px}
+  .ad-detail-ticket .ticket-copy strong{font-size:clamp(32px,8vw,38px)}
+}
+@media(max-width:359px){
+  .category-chip{display:inline-flex;height:52px;min-height:52px;font-size:10px}
+  .category-chip .category-icon{width:15px;height:15px}
 }

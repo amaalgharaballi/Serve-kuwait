@@ -5,6 +5,7 @@ import { STRINGS } from "../public/i18n.js";
 import { CUSTOM_JOB_TITLE, displayJobTitle } from "../public/job-titles.js";
 import { adCard } from "../server/ad-presentation.js";
 import { launchBrowser } from "./test-browser.mjs";
+import { assertNoSelectionJump } from "./brand-browser-assertions.mjs";
 
 const required={
   kitchen:["Kitchen supervisor","Food prep / commis","Steward / dishwasher","Steward supervisor","Butcher","Juice maker"],
@@ -92,6 +93,34 @@ try{
       assert.deepEqual((await evaluate("window.__titleWrites")).map(ad=>ad.method),["POST","PUT"]);
       await fill("#lang","ar");await click("#viewAd");
       assert.equal(await evaluate('document.querySelector("#list .ticket-copy strong").textContent'),"Cook","Manual titles remain literal even when a preset translation exists.");
+      await fill("#lang",lang);await click("#accountBtn");
+      await until('!!document.querySelector("#myAds").getClientRects().length&&!!document.querySelector("[data-my-ad-action=edit]:not(:disabled)")',"bilingual edit account");
+      await click("[data-my-ad-action=edit]");await until('!!document.querySelector("#workerOtherInput").getClientRects().length',"bilingual editor");
+      assert.equal(await evaluate('document.querySelector("#workerOtherWrap + .bilingual-add").textContent'),lang==="ar"?"+ أضف النسخة الإنجليزية":"+ Add Arabic version");
+      await click("#workerOtherWrap + .bilingual-add");
+      const titles={en:"Food prep supervisor",ar:"مشرف تحضير طعام"},notes={en:"Experienced in a busy kitchen.",ar:"لدي خبرة في مطبخ مزدحم."};
+      await fill("#workerOtherInput",titles[lang]);await fill("#workerOtherInput-translation",titles[lang==="ar"?"en":"ar"]);
+      await inspect("manual bilingual job titles",lang,width);
+      await click("#workerStepNext");
+      await click(".worker-note-field + .bilingual-add");
+      await fill("#workerNoteInput",notes[lang]);await fill("#workerNoteInput-translation",notes[lang==="ar"?"en":"ar"]);
+      await inspect("manual bilingual notes",lang,width);
+      await assertNoSelectionJump(evaluate,click,'[data-experience="3-5"]');
+      await assertNoSelectionJump(evaluate,click,'[data-language="en"]');
+      await evaluate('document.querySelector(".worker-extra-details").open=true');
+      await assertNoSelectionJump(evaluate,click,'#transferRadios label:has([value="ready"])');
+      await inspect("centered selectable worker options",lang,width);
+      await click("#workerStepNext");await click("#workerStepNext");
+      await until('!!document.querySelector("#done").getClientRects().length',"bilingual save");
+      const bilingual=(await evaluate("window.__titleAds"))[0];
+      assert.equal(bilingual.id,original.id);
+      for(const language of ["en","ar"]){assert.equal(bilingual[`title_${language}`],titles[language]);assert.equal(bilingual[`note_${language}`],notes[language]);}
+      await click("#viewAd");
+      for(const language of ["en","ar"]){
+        await fill("#lang",language);
+        assert.equal(await evaluate('document.querySelector("#list .ticket-copy strong").textContent'),titles[language]);
+        assert.equal(await evaluate('document.querySelector("#list .detail-description").textContent'),notes[language]);
+      }
     }
   }
   assert.deepEqual(browser.errors,[]);assert.deepEqual(browser.cspErrors,[]);

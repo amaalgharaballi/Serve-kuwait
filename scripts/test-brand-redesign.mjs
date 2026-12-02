@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { LANGS } from "../public/config.js";
 import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./test-browser.mjs";
-import { assertBrandPage } from "./brand-browser-assertions.mjs";
+import { assertBrandPage, assertNoSelectionJump } from "./brand-browser-assertions.mjs";
 import { adCard, detailPage } from "../server/ad-presentation.js";
 import { renderAdTicket } from "../public/brand.js";
 
@@ -92,6 +92,10 @@ try {
         }
       }
       await click("#roleJob");
+      await assertNoSelectionJump(evaluate,click,"#roleWorker");
+      await assertNoSelectionJump(evaluate,click,"#roleJob");
+      await assertNoSelectionJump(evaluate,click,'.category-chip[data-category="cafe"]');
+      await assertNoSelectionJump(evaluate,click,'.category-chip[data-category=""]');
       await until(`!!document.querySelector('[data-id="${fixtureId}"]')`, "fixture listings");
       for (const tab of ["#roleWorker", "#roleJob"]) {
         await click(tab);

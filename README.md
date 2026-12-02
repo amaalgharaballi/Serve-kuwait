@@ -33,7 +33,7 @@ Email is the only visible sign-in/verification method. `WHATSAPP_LOGIN_ENABLED` 
 ### Development-only settings
 
 - `DEV_FIXED_OTP`: defaults on in development. `000000` works only after requesting a code, only when that method's provider token/key is absent. A WhatsApp token disables its shortcut immediately; a Resend key disables the email shortcut immediately. Production refuses both shortcuts even if this setting is on.
-- Sample jobs are enabled by default in development **and production**, as approved by the owner. Startup inserts nine fictional openings into `sample_jobs` once; repeated/concurrent starts never overwrite them or reset their 30-day expiry. `SAMPLE_DATA=off` hides all samples (including direct pages) and stops seeding without deleting any real ads. Update this setting and republish to hide them on the published site. Sample workers remain development-only. Samples have bilingual badges, explicit fictional notices, no phone/contact/share actions, noindex and no sitemap/JobPosting entries. Real ads appear first.
+- Sample listings are retired. No sample catalog or seeder is shipped, and `SAMPLE_DATA` no longer enables anything. Startup and scheduled cleanup empty only the dedicated `sample_jobs` table; real `ads`, accounts and businesses are not deleted or changed. Retired sample pages return 404. Republish to apply this data-only cleanup to the live database. No new schema change is needed.
 - `GRAPH_VERSION`: optional Meta API version, default `v27.0`.
 - `PORT`: managed server port; defaults to 5000 locally.
 
@@ -44,13 +44,15 @@ npm run dev
 npm run db:push
 ```
 
-Run `db:push` only against the development database. Replit Publish applies its supported development-to-production **schema diff**, including the new `sample_jobs` table. No startup/build-time DDL or custom production migration is used. Startup inserts the `app_settings` singleton (`require_verification=false`) if absent and, when enabled, the fixed sample catalog into the deployment's own database. It never copies development data. Do not choose overwrite-production-data when publishing. The development-only post-merge script applies schema changes noninteractively.
+Run `db:push` only against the development database. Replit Publish applies its supported development-to-production **schema diff**. No startup/build-time DDL or custom production schema migration is used. Startup inserts the `app_settings` singleton (`require_verification=false`) if absent, removes retired fictional rows from the samples-only table, and classifies legacy bilingual text. It never copies development data. Do not choose overwrite-production-data when publishing. The development-only post-merge script applies schema changes noninteractively.
 
 The retired provider functions, webhook confirmation flow, private management links and migration script are gone. No data is copied from Supabase; no remote Supabase/Cloudflare deployment or data has been changed. Publishing and any domain/DNS cutover remain the owner's decision.
 
 ## Ownership and contact privacy
 
 Manual worker job titles stay in their chosen category and retain their exact wording. The `ads.job_title_custom` column (default `false`) distinguishes manual titles from presets, including when editing. The development schema includes this additive field and its validation constraint; Publish carries that schema change to production without replacing ads or changing their IDs/links.
+
+Custom titles and notes support optional manual English/Arabic versions in `title_en`, `title_ar`, `note_en`, and `note_ar`. There is no AI translation, integration, or AI-credit use. Public cards, ad pages, account lists and business pages choose the viewer's version, then fall back to the sole available version or legacy text. Posting/editing validates both versions and preserves ad IDs. Publish adds these four nullable columns; startup performs a repeat-safe data-only classification of existing text by Arabic script without changing original text or replacing supplied versions.
 
 Accounts have immutable IDs and verified email and/or phone identities. Ads and businesses belong to an account, not merely to a contact number. Email users must enter a supported international WhatsApp contact in their ad/business profile. Such contacts stay internally unverified until that account verifies the matching phone by code.
 
@@ -84,7 +86,7 @@ All mutations, including sign-in and reporting, require a signed-cookie CSRF tok
 
 Every response has CSP, nosniff, a referrer policy, HSTS and a permissions policy. Production forbids framing; development allows only Replit preview embedding. Scripts, styles and fonts are self-hosted. HTML/API responses are not shared-cacheable; fonts and versioned assets have long immutable caching.
 
-Canonical and social URLs use `https://servekuwait.com`. Home, live job and business pages have metadata; workers/samples/admin are noindex. `/sitemap.xml` lists live job ads, business pages, home and `/privacy`; `/robots.txt` points to it. Preview responses are noindex. Privacy/terms and friendly error pages follow the enabled languages.
+Canonical and social URLs use `https://servekuwait.com`. Home, live job and business pages have metadata; workers/admin are noindex and retired sample pages return 404. `/sitemap.xml` lists live job ads, business pages, home and `/privacy`; `/robots.txt` points to it. Preview responses are noindex. Privacy/terms and friendly error pages follow the enabled languages.
 
 ## In-page confirmations
 

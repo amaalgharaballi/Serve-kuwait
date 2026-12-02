@@ -1,20 +1,20 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=custom-title-1";
-import { STRINGS } from "./i18n.js?v=ad-arabic-1";
+import { STRINGS } from "./i18n.js?v=retired-samples-1";
 import { CUSTOM_JOB_TITLE, hasCustomJobTitle } from "./job-titles.js?v=custom-title-1";
-import { createEmployerUi } from "./employer.js?v=manual-bilingual-1";
+import { createEmployerUi } from "./employer.js?v=retired-samples-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=account-2";
 import { requestApi } from "./api.js?v=launch-2";
-import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=manual-bilingual-1";
-import { localizedAdTitle, localizedAdResidency, localizedAdNote, adPostedTime } from "./ad-labels.js?v=manual-bilingual-1";
-import { createBilingualEditor } from "./bilingual-editor.js?v=manual-bilingual-1";
-import { bilingualIssue } from "./bilingual-text.js?v=manual-bilingual-1";
+import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=retired-samples-1";
+import { localizedAdTitle, localizedAdResidency, localizedAdNote, adPostedTime } from "./ad-labels.js?v=retired-samples-1";
+import { createBilingualEditor } from "./bilingual-editor.js?v=manual-bilingual-2";
+import { bilingualIssue } from "./bilingual-text.js?v=manual-bilingual-2";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=ad-arabic-1";
 import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=custom-title-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
-import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=manual-bilingual-1";
+import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=retired-samples-1";
 import { confirmAction } from "./confirmation.js?v=centered-modal-1";
 import {
   composeInternationalPhone,
@@ -81,7 +81,11 @@ function markInvalidField(form, fieldName, message = "") {
 function showBilingualError(field, message) {
   if (!/^(title|note)_(en|ar)$/.test(field || "")) return false;
   const worker = state.formKind === "seeking";
-  if (worker) { state.workerStep = field.startsWith("title_") ? 0 : 1; renderWorkerFlow(); }
+  if (worker) {
+    state.workerStep = field.startsWith("title_") ? 0 : 1;
+    renderWorkerFlow();
+    $("workerStepError").textContent = message;
+  }
   const input = bilingualEditor.target(field, worker);
   if (!input) return false;
   input.setAttribute("aria-invalid", "true");
@@ -485,13 +489,13 @@ function renderSide() {
 
 function visible() {
   const q = state.q.trim().toLowerCase();
-  return state.ads.filter(a => a.kind === state.kind && (!state.cat || a.category === state.cat) &&
+  return state.ads.filter(a => !a.is_sample && a.kind === state.kind && (!state.cat || a.category === state.cat) &&
     (!q || [a.title, a.job_title, a.title_en, a.title_ar, adJobLabel(a), a.residency_title, a.description, a.note_en, a.note_ar, a.poster_name, a.area, areaLabel(a.area), catLabel(a.category)].join(" ").toLowerCase().includes(q)))
-    .sort((a, b) => Number(Boolean(a.is_sample)) - Number(Boolean(b.is_sample)) || new Date(b.created_at) - new Date(a.created_at));
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 }
 
 // Each listing has its own server-rendered page for social previews and search indexing.
-const adUrl = id => /^[0-9a-f-]{36}$/i.test(String(id)) || /^sample-(?:job|worker)-\d{2}$/.test(String(id))
+const adUrl = id => /^[0-9a-f-]{36}$/i.test(String(id))
   ? `${location.origin}/a/${encodeURIComponent(id)}?lang=${encodeURIComponent(state.lang)}`
   : baseUrl() + "#ad-" + id;
 
@@ -502,20 +506,15 @@ function render() {
   $("list").innerHTML = rows.length ? rows.map(a => {
     const open = state.open === a.id;
     const hiring = a.kind === "hiring";
-    const sample = a.is_sample === true;
     const job = adJobLabel(a);
     const msg = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: a.poster_name, cat: job });
     const share = t("shareMsg", { title: job, area: areaLabel(a.area), url: adUrl(a.id) });
-    const phoneFact = !sample && a.whatsapp
-      ? `<span class="num" dir="ltr">${esc(sample ? t("sampleNumber", { number: a.whatsapp }) : formatInternationalPhone(a.whatsapp))}</span>`
+    const phoneFact = a.whatsapp
+      ? `<span class="num" dir="ltr">${esc(formatInternationalPhone(a.whatsapp))}</span>`
       : "";
-    const contactAction = sample
-      ? `<span class="btn sample-only" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
-      : !hiring && !a.whatsapp
+    const contactAction = !hiring && !a.whatsapp
       ? `<button class="btn" type="button" data-contact-login="${esc(a.id)}">${esc(t("loginToContact"))}</button>`
-      : sample
-        ? `<span class="btn sample-only" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
-        : hiring
+      : hiring
           ? `<a class="btn wa" href="https://wa.me/${esc(a.whatsapp)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${esc(t("waHiring"))}</a>`
           : `<a class="btn wa" href="/contact/${encodeURIComponent(a.id)}?text=${encodeURIComponent(msg)}">${esc(t("waSeeking"))}</a>`;
     const categoryNames = { cafe: "Cafe", kitchen: "Kitchen", cleaning: "Cleaning", salon: "Salon", shop_sales: "Shops", service_crew: "Service crew", other: "Other" };
@@ -523,7 +522,7 @@ function render() {
     const ticket = renderAdTicket(a, { language: state.lang, title: job, area: areaLabel(a.area), business: a.poster_name,
       posted: ago(a.created_at), categoryLabel: catLabel(a.category) || categoryNames[a.category] || a.category,
       salaryLabel: state.lang === "ar" ? "د.ك / شهرياً" : state.lang === "ur" ? "د.ک / ماہ" : state.lang === "tl" ? "KD / buwan" : "KD / month",
-      salaryMissing, sampleLabel: t("sampleBadge") });
+      salaryMissing });
     const detailFacts = [
       `<span class="detail-fact" dir="auto">${esc(a.poster_name)}</span>`,
       a.age ? `<span class="detail-fact">${esc(t("ageFact", { n: a.age }))}</span>` : "",
@@ -544,13 +543,15 @@ function render() {
         <div class="facts detail-meta">${detailFacts}</div>
         <div class="acts">
           ${contactAction}
-          ${sample ? "" : `<a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">${esc(t("share"))}</a>`}
-          ${sample ? "" : `<button class="link" data-report="${esc(a.id)}"${state.reported.has(String(a.id)) ? " disabled" : ""}>${esc(t(state.reported.has(String(a.id)) ? "reported" : "report"))}</button>`}
+          <a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">${esc(t("share"))}</a>
+          <button class="link" data-report="${esc(a.id)}"${state.reported.has(String(a.id)) ? " disabled" : ""}>${esc(t(state.reported.has(String(a.id)) ? "reported" : "report"))}</button>
         </div>
         </div>
       </div>` : ""}
     </li>`;
-  }).join("") : `<li class="empty">${esc(t("noMatch"))}</li>`;
+  }).join("") : state.kind === "hiring" && !state.ads.some(ad => !ad.is_sample && ad.kind === "hiring")
+    ? `<li class="empty"><p>${esc(t("jobsEmpty"))}</p><button class="btn primary" type="button" data-empty-post-job>${esc(t("postHiring"))}</button></li>`
+    : `<li class="empty">${esc(t("noMatch"))}</li>`;
 }
 
 let loadSequence = 0;
@@ -1260,6 +1261,7 @@ $("catFilter").addEventListener("change", e => { state.cat = e.target.value; sta
 $("q").addEventListener("input", e => { state.q = e.target.value; render(); });
 $("clear").addEventListener("click", () => { state.cat = state.q = ""; $("q").value = ""; renderSide(); render(); });
 $("list").addEventListener("click", e => {
+  if (e.target.closest("[data-empty-post-job]")) { $("postBtn").click(); return; }
   const loginToContact = e.target.closest("[data-contact-login]");
   if (loginToContact) {
     state.pendingContactId = loginToContact.dataset.contactLogin;
@@ -1459,7 +1461,7 @@ async function startApp() {
   const params = new URLSearchParams(location.search);
   state.kind = browseKindFromLocation();
   const contactId = params.get("contact");
-  if (/^(?:[0-9a-f-]{36}|sample-worker-\d{2})$/i.test(contactId || "")) {
+  if (/^[0-9a-f-]{36}$/i.test(contactId || "")) {
     state.kind = "seeking";
     state.open = contactId;
     state.pendingContactId = contactId;

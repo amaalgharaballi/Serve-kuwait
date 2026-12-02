@@ -1,20 +1,9 @@
 // Fixed ad copy only. Never translate or replace poster-written text here.
-import { STRINGS } from "./i18n.js?v=ad-arabic-1";
+import { STRINGS } from "./i18n.js?v=retired-samples-1";
 import { displayJobTitle } from "./job-titles.js?v=custom-title-1";
-import { translatedText } from "./bilingual-text.js?v=manual-bilingual-1";
-
-const sampleTitles = {
-  "Line cook": "طباخ",
-  "Shop sales assistant": "مساعد مبيعات",
-  "Pet groomer": "مختص عناية بالحيوانات الأليفة",
-  "Restaurant server": "ويتر",
-  "Sales assistant": "مساعد مبيعات",
-  "Cleaner": "عامل نظافة",
-  "Server": "ويتر"
-};
+import { translatedText } from "./bilingual-text.js?v=manual-bilingual-2";
 
 export function localizedAdTitle(ad, language = "en") {
-  if (language === "ar" && ad.is_sample && sampleTitles[ad.job_title]) return sampleTitles[ad.job_title];
   if (ad.job_title_custom || ad.category === "other") return translatedText(ad, "title", language, "job_title");
   return displayJobTitle(ad, (STRINGS[language] || STRINGS.en).jobs);
 }
@@ -23,10 +12,7 @@ export const localizedAdNote = (ad, language = "en") => translatedText(ad, "note
 export const localizedAdArea = (area, language = "en") =>
   (STRINGS[language] || STRINGS.en).areas?.[area] || area || "";
 
-export const localizedAdResidency = (ad, language = "en") =>
-  ad.is_sample && ad.residency_title
-    ? localizedAdTitle({ ...ad, job_title: ad.residency_title }, language)
-    : ad.residency_title;
+export const localizedAdResidency = ad => ad.residency_title;
 
 export function adSalaryLabels(language = "en") {
   return ({
@@ -53,15 +39,13 @@ export function adPostedTime(date, language = "en", now = Date.now()) {
     : value.toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
-export function adPageMetadata(ad, language = "en", { sample = Boolean(ad.is_sample) } = {}) {
+export function adPageMetadata(ad, language = "en") {
   const strings = STRINGS[language] || STRINGS.en;
   const title = localizedAdTitle(ad, language);
   const area = localizedAdArea(ad.area, language);
   const arabic = language === "ar";
   const brand = arabic ? "سيرف الكويت" : "Serve Kuwait";
-  const heading = sample
-    ? `${title} · ${arabic ? "إعلان نموذجي" : strings.sampleBadge}`
-    : arabic
+  const heading = arabic
       ? `${title}${ad.kind === "hiring" ? " — فرصة عمل" : " — يبحث عن عمل"}${area ? ` في ${area}` : ""}`
       : `${title} ${ad.kind === "hiring" ? "job" : "looking for work"}${area ? ` in ${area}` : ""}`;
   const benefits = (ad.benefits || []).map(key => strings.benefits[key] || key).join(arabic ? "، " : ", ");
@@ -69,6 +53,6 @@ export function adPageMetadata(ad, language = "en", { sample = Boolean(ad.is_sam
     ? adSalaryLabels(language).salaryMissing : `${ad.salary} ${adSalaryLabels(language).salaryLabel}`;
   return {
     title: `${heading} · ${brand}`,
-    description: [sample ? strings.sampleOnly : ad.poster_name, salary, benefits, localizedAdNote(ad, language).slice(0, 140)].filter(Boolean).join(". ")
+    description: [ad.poster_name, salary, benefits, localizedAdNote(ad, language).slice(0, 140)].filter(Boolean).join(". ")
   };
 }

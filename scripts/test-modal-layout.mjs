@@ -37,7 +37,7 @@ try{
     await viewport(width);
     for(const {code:lang} of LANGS){
       await navigate(`${origin}/?lang=${lang}`);
-      await until('document.querySelector("#lang")?.options.length===2&&!!document.querySelector("#list .ad")',"home ready");
+      await until('document.querySelector("#lang")?.options.length===2&&!!document.querySelector("#list .ad,#list .empty")',"home ready");
       await evaluate('window.scrollTo(0,500);document.querySelector("#accountBtn").click()');
       await centered("#employerDialog","sign-in "+width+" "+lang);
       await screenshot(`sign-in-${lang}-${width}`);
@@ -59,7 +59,7 @@ try{
   }
   await viewport(390);
   await navigate(`${origin}/?lang=en`);
-  await until('document.querySelector("#lang")?.options.length===2&&!!document.querySelector("#list .ad")',"keyboard fixture ready");
+   await until('document.querySelector("#lang")?.options.length===2&&!!document.querySelector("#list .ad,#list .empty")',"keyboard fixture ready");
   await evaluate(`(() => {
     window.__originalVisualViewport=Object.getOwnPropertyDescriptor(window,"visualViewport");
     window.__keyboardViewport=Object.assign(new EventTarget(),{width:390,height:330,offsetTop:120,offsetLeft:0});

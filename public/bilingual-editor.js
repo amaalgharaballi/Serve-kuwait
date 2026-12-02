@@ -1,4 +1,4 @@
-import { bilingualVersions, textLanguage } from "./bilingual-text.js?v=manual-bilingual-1";
+import { bilingualVersions, textLanguage } from "./bilingual-text.js?v=manual-bilingual-2";
 
 export function createBilingualEditor({ form, getLanguage }) {
   let values = {}, expanded = { title: false, note: false };
@@ -68,7 +68,12 @@ export function createBilingualEditor({ form, getLanguage }) {
     render,
     load(ad) {
       values = bilingualVersions(ad);
+      if (!ad.job_title_custom && ad.category !== "other") { values.title_en = null; values.title_ar = null; }
       expanded = { title: Boolean(values.title_en && values.title_ar), note: Boolean(values.note_en && values.note_ar) };
+      for (const control of controls) {
+        const language = getLanguage(), prefix = control.prefix;
+        control.input.value = values[`${prefix}_${language}`] || values[`${prefix}_${language === "ar" ? "en" : "ar"}`] || "";
+      }
       render();
     },
     collect(custom) {
@@ -83,7 +88,11 @@ export function createBilingualEditor({ form, getLanguage }) {
       const [prefix, language] = field.split("_");
       const control = controls.find(control => control.prefix === prefix && (control.input.id.startsWith("worker") === worker));
       if (!control) return null;
-      if (!expanded[prefix]) { capture(prefix); expanded[prefix] = true; render(); }
+      if (!expanded[prefix]) {
+        capture(prefix);
+        if (!control.input.value || language === textLanguage(control.input.value)) return control.input;
+        expanded[prefix] = true; render();
+      }
       return language === getLanguage() ? control.input : control.secondary;
     }
   };

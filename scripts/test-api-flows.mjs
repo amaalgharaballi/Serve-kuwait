@@ -4,6 +4,7 @@ import { request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import pg from "pg";
+import { backfillBilingualText } from "../server/bilingual-backfill.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -416,6 +417,40 @@ async function main() {
     assert.match(simplePage.body, /خبرة 3–5 سنوات/);
     assert.match(simplePage.body, /إنجليزي، عربي/);
     assert.doesNotMatch(simplePage.body, new RegExp(seeking.phone), "Optional profile facts must not expose worker contact details.");
+    const bilingualBody = {
+      ...simpleWorker, category:"kitchen",job_title_custom:true,job_title:"Food prep supervisor",
+      title_en:"Food prep supervisor",title_ar:"مشرف تحضير طعام",
+      description:"Experienced in a busy kitchen.",note_en:"Experienced in a busy kitchen.",note_ar:"لدي خبرة في مطبخ مزدحم."
+    };
+    const bilingualEdit=await fetch(`${origin}/api/ads/${simpleId}`,{
+      method:"PUT",headers:{cookie:seeking.cookie,"content-type":"application/json"},body:JSON.stringify(bilingualBody)
+    });
+    assert.equal(bilingualEdit.status,200);assert.equal((await bilingualEdit.json()).id,simpleId);
+    const bilingualOwned=await fetch(`${origin}/api/account/ads/${simpleId}`,{headers:{cookie:seeking.cookie}}).then(r=>r.json());
+    for(const field of ["title_en","title_ar","note_en","note_ar"])assert.equal(bilingualOwned.ad[field],bilingualBody[field]);
+    for(const language of ["en","ar"]){
+      const page=await requestWithHost(port,`/a/${simpleId}?lang=${language}`,"servekuwait.com");
+      assert.ok(page.body.includes(bilingualBody[`title_${language}`]));
+      assert.ok(page.body.includes(bilingualBody[`note_${language}`]));
+      assert.doesNotMatch(page.body,new RegExp(seeking.phone));
+    }
+    for(const [field,value,error] of [["title_ar","Driver","eScope"],["note_ar","deposit required","eFees"],["note_ar","x".repeat(801),"eDetails"]]){
+      const invalid=await fetch(`${origin}/api/ads/${simpleId}`,{
+        method:"PUT",headers:{cookie:seeking.cookie,"content-type":"application/json"},
+        body:JSON.stringify({...bilingualBody,[field]:value})
+      });
+      assert.equal(invalid.status,400);assert.deepEqual(await invalid.json(),{error,field});
+    }
+    const resetBilingual=await fetch(`${origin}/api/ads/${simpleId}`,{
+      method:"PUT",headers:{cookie:seeking.cookie,"content-type":"application/json"},
+      body:JSON.stringify({...simpleWorker,title_en:null,title_ar:null,note_en:null,note_ar:null})
+    });
+    assert.equal(resetBilingual.status,200);
+    await pool.query(`update ads set job_title='مشرف تحضير طعام',job_title_custom=true,category='kitchen',
+      description='Legacy English note',title_en=null,title_ar=null,note_en=null,note_ar=null where id=$1`,[simpleId]);
+    await backfillBilingualText(pool);await backfillBilingualText(pool);
+    const migrated=(await pool.query("select title_en,title_ar,note_en,note_ar from ads where id=$1",[simpleId])).rows[0];
+    assert.deepEqual(migrated,{title_en:null,title_ar:"مشرف تحضير طعام",note_en:"Legacy English note",note_ar:null});
     const simpleEdit = await fetch(`${origin}/api/ads/${simpleId}`, {
       method: "PUT", headers: { cookie: seeking.cookie, "content-type": "application/json" },
       body: JSON.stringify({ ...simpleWorker, experience_band: null, languages_spoken: [], description: "Ready" })
@@ -434,8 +469,8 @@ async function main() {
     assert.equal(publicSeeking.whatsapp, null, "Anonymous API responses must not include worker contact numbers.");
     const sampleJobs = listings.filter(row => row.is_sample && row.kind === "hiring");
     const sampleWorkers = listings.filter(row => row.is_sample && row.kind === "seeking");
-    assert.equal(sampleJobs.length, 9, "Development should include nine persisted sample job openings.");
-    assert.equal(sampleWorkers.length, 8, "Development should include eight sample worker listings.");
+    assert.equal(sampleJobs.length, 0, "Sample job openings have been retired.");
+    assert.equal(sampleWorkers.length, 0, "Fictional workers must not appear as unlabelled real people.");
     assert.ok(sampleJobs.every(row => row.whatsapp === null), "Sample jobs must have no contact number.");
     assert.ok(sampleWorkers.every(row => row.whatsapp === null), "Anonymous sample worker responses must hide their fake contact.");
     assert.equal(publicHiring.poster_name, profile.name, "The full employer profile name must replace submitted values, including names longer than 60 characters.");
@@ -447,7 +482,6 @@ async function main() {
     const employerListings = await fetch(`${origin}/api/ads`, { headers: { cookie } }).then(response => response.json());
     assert.ok(employerListings.some(row => row.id === seeking.id), "An employer with a business profile can browse worker ads.");
     assert.equal(employerListings.find(row => row.id === seeking.id).whatsapp, seeking.phone, "An employer can receive a worker's full international contact number.");
-    assert.equal(employerListings.find(row => row.id === sampleWorkers[0].id).whatsapp, null, "Samples never expose a contact, even to employers.");
 
     const hiringPage = await requestWithHost(port, `/a/${hiring.id}`, "servekuwait.com");
     const hiringHtml = hiringPage.body;
@@ -480,14 +514,11 @@ async function main() {
     assert.match(employerWorkerContact.headers.get("location"), new RegExp(`wa\\.me/${seeking.phone}`));
 
     const sampleWorkerPage = await requestWithHost(port, "/a/sample-worker-01", "servekuwait.com");
-    assert.equal(sampleWorkerPage.status, 200);
-    assert.match(sampleWorkerPage.body, /Sample/);
+    assert.equal(sampleWorkerPage.status, 404);
     assert.match(sampleWorkerPage.body, /name="robots" content="noindex"/);
     assert.doesNotMatch(sampleWorkerPage.body, /00000000/, "Anonymous sample worker pages must not expose their fake contact.");
-    assert.match(sampleWorkerPage.body, /Sample ad/);
     const sampleJobPage = await requestWithHost(port, "/a/sample-job-01", "servekuwait.com");
-    assert.equal(sampleJobPage.status, 200);
-    assert.match(sampleJobPage.body, /Sample/);
+    assert.equal(sampleJobPage.status, 404);
     assert.doesNotMatch(sampleJobPage.body, /wa\.me\/|00000000/);
     assert.match(sampleJobPage.body, /name="robots" content="noindex"/);
 
@@ -671,7 +702,7 @@ async function main() {
     assert.equal(productionStatus.loginAvailable, false);
     assert.equal(productionStatus.devFixedOtp, false, "Production must refuse fixed OTP even when DEV_FIXED_OTP is on.");
     const productionListings = await fetch(`${productionOrigin}/api/ads`).then(response => response.json());
-    assert.equal(productionListings.filter(row => row.is_sample && row.kind === "hiring").length, 9, "Production includes the persisted sample job catalog.");
+    assert.equal(productionListings.filter(row => row.is_sample && row.kind === "hiring").length, 0, "Production must never include retired sample jobs.");
     assert.equal(productionListings.some(row => row.is_sample && row.kind === "seeking"), false, "Production never includes sample workers.");
     const productionOtp = await postJson(productionOrigin, "/api/account/otp/request", { phone: phone() });
     assert.equal(productionOtp.status, 503);

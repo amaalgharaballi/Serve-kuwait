@@ -29,7 +29,7 @@ export function siteHeader(language, path = "/") {
   return `<header><div class="wrap"><a class="logo" href="/?lang=${language}" aria-label="Serve Kuwait"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> <span>kuwait</span></span></a><div class="header-actions"><a class="account-link" href="/?account=1&amp;lang=${language}" data-ssr-account>${esc(translate(language, "signIn"))}</a><details class="language-control"><summary>EN · ع</summary>${languageNavigation(path, language)}</details></div></div></header>${domeBand()}`;
 }
 
-export function adCard(ad, { language = "en", canContact = false, sample = false } = {}) {
+export function adCard(ad, { language = "en", canContact = false } = {}) {
   language = normalizeLanguage(language);
   ad = { ...ad, description: localizedAdNote(ad, language) };
   const strings = STRINGS[language] || STRINGS.en;
@@ -47,19 +47,15 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
     ...(!hiring && ad.can_transfer ? [renderTransferBadge(ad.can_transfer, language)] : [])
   ].join("");
   const message = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: ad.poster_name, cat: job });
-  const contact = sample
-    ? `<span class="sample-contact" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
-    : !canContact
+  const contact = !canContact
     ? `<a class="btn primary" href="/?contact=${encodeURIComponent(ad.id)}&amp;lang=${language}">${esc(t("loginToContact"))}</a>`
-    : sample
-      ? `<span class="sample-contact" aria-disabled="true">${esc(t("sampleOnly"))}</span>`
-      : `<a class="btn wa" href="https://wa.me/${esc(ad.whatsapp)}?text=${encodeURIComponent(message)}" rel="nofollow">${esc(t(hiring ? "waHiring" : "waSeeking"))}</a>`;
+    : `<a class="btn wa" href="https://wa.me/${esc(ad.whatsapp)}?text=${encodeURIComponent(message)}" rel="nofollow">${esc(t(hiring ? "waHiring" : "waSeeking"))}</a>`;
   const warning = ({ en: "Never pay anyone for a job, visa or transfer. Report suspicious ads.", ar: "لا تدفع لأي شخص مقابل وظيفة أو تأشيرة أو تحويل. أبلغ عن الإعلانات المشبوهة.", ur: "نوکری، ویزا یا ٹرانسفر کے لیے کسی کو رقم نہ دیں۔ مشکوک اشتہار کی اطلاع دیں۔", tl: "Huwag magbayad para sa trabaho, visa o transfer. I-report ang kahina-hinalang anunsyo." })[language] || "Never pay anyone to get a job.";
   const aboutLabel = t(hiring ? "fDetailsH" : "fDetailsS");
   const salary = ad.salary === null || ad.salary === undefined ? esc(salaryMissing) : esc(ad.salary);
   const localizedBusiness = `<span class="ad-business-slot" dir="auto">${esc(ad.poster_name)}</span>${area ? `<span class="ad-area">${esc(area)}</span>` : ""}`;
   return `<article class="ad-page-card card">
-    <div class="ad-eyebrow">${categoryIcon(ad.category)}<span>${esc(categoryLabel)}</span>${posted ? `<time>${esc(posted)}</time>` : ""}${sample ? `<span class="sample-badge">${esc(t("sampleBadge"))}</span>` : ""}</div>
+    <div class="ad-eyebrow">${categoryIcon(ad.category)}<span>${esc(categoryLabel)}</span>${posted ? `<time>${esc(posted)}</time>` : ""}</div>
     <h1 dir="auto">${esc(job)}</h1>
     ${alternate && alternate !== job ? `<p class="ad-alternate" lang="${language === "ar" ? "en" : "ar"}" dir="${language === "ar" ? "ltr" : "rtl"}">${esc(alternate)}</p>` : ""}
     <div class="ad-business-line">${localizedBusiness}<span class="ad-business-slot"></span></div>
@@ -67,10 +63,10 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
     <div class="ad-pay"><span>${esc(salaryLabel)}</span><strong>${salary}</strong></div>
     ${chips ? `<div class="listing-chips">${chips}</div>` : ""}
     ${ad.description ? `<section class="ad-description" aria-label="${esc(aboutLabel)}"><h2>${esc(aboutLabel)}</h2><p dir="auto">${esc(ad.description)}</p></section>` : ""}
-    <div class="ad-facts">${ad.age ? `<span>${esc(t("ageFact", { n: ad.age }))}</span>` : ""}${ad.residency_title ? `<span>${esc(t("residencyFact", { t: localizedAdResidency(ad, language) }))}</span>` : ""}${!sample && canContact && ad.whatsapp ? `<span dir="ltr">${esc(formatInternationalPhone(ad.whatsapp))}</span>` : ""}</div>
+    <div class="ad-facts">${ad.age ? `<span>${esc(t("ageFact", { n: ad.age }))}</span>` : ""}${ad.residency_title ? `<span>${esc(t("residencyFact", { t: localizedAdResidency(ad, language) }))}</span>` : ""}${canContact && ad.whatsapp ? `<span dir="ltr">${esc(formatInternationalPhone(ad.whatsapp))}</span>` : ""}</div>
   </article>
   <div class="acts ad-contact">${contact}</div>
-  <aside class="warning-box">${esc(warning)}${sample ? "" : ` <a href="/?lang=${encodeURIComponent(language)}#ad-${encodeURIComponent(ad.id)}" data-report-ad="${esc(ad.id)}" aria-live="polite">${esc(t("report"))}</a>`}</aside>
+  <aside class="warning-box">${esc(warning)} <a href="/?lang=${encodeURIComponent(language)}#ad-${encodeURIComponent(ad.id)}" data-report-ad="${esc(ad.id)}" aria-live="polite">${esc(t("report"))}</a></aside>
   <a class="text-button back-link" href="/?lang=${language}#ad-${esc(ad.id)}">${esc(t("backToList"))}</a>`;
 }
 

@@ -10,7 +10,7 @@ const fixtures=["hiring","seeking"].flatMap((kind,index)=>["cafe","cleaning"].ma
   kind,category,job_title:category==="cafe"?"Barista":"Cleaner (commercial)",
   poster_name:kind==="hiring"?"Fixture business":"Fixture worker",area:"Salmiya",salary:220,
   description:"Shared filter match for browsing.",created_at:date,expires_at:"2099-01-01T00:00:00.000Z",
-  is_sample:true,whatsapp:null,benefits:[],can_transfer:kind==="seeking"?"ready":null
+  is_sample:false,whatsapp:null,benefits:[],can_transfer:kind==="seeking"?"ready":null
 })));
 const browser=await launchBrowser("generated-artifacts/browse-filtering");
 const {send,evaluate,navigate,until,click,fill,viewport}=browser;
@@ -26,7 +26,7 @@ async function assertTab(kind,{category="",query=""}={}){
   })`);
   assert.deepEqual(actual.ids,expected.map(ad=>ad.id).sort(),"Never mix worker and business-job ads.");
   assert.ok(actual.classes.every(Boolean));assert.equal(actual.count,expected.length);
-  assert.equal(actual.notice,false,"Remove the general sample-listings notice, not the sample ads.");
+  assert.equal(actual.notice,false,"Retired sample-listing notices must not reappear.");
 }
 async function releaseRead(){
   const completed=await evaluate("window.__browseCompleted");
@@ -107,5 +107,5 @@ try{
     assert.deepEqual(await evaluate("window.__unexpectedWrites"),[]);
   }
   assert.deepEqual(browser.errors,[]);assert.deepEqual(browser.cspErrors,[]);
-  console.log("PASS isolated Jobs/Workers and counts: defaults, deep links, tab clicks, categories, search/clear, Back/Forward, delayed refreshes and both posting flows in EN/AR; sample ads retained without the general notice. No database writes.");
+  console.log("PASS isolated Jobs/Workers and counts: defaults, deep links, tab clicks, categories, search/clear, Back/Forward, delayed refreshes and both posting flows in EN/AR; retired notices absent. No database writes.");
 }finally{await browser.close();}

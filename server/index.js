@@ -13,7 +13,7 @@ import { localizedAdTitle, localizedAdNote, adPageMetadata } from "../public/ad-
 import { bilingualVersions, bilingualIssue } from "../public/bilingual-text.js";
 import { backfillBilingualText } from "./bilingual-backfill.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
-import { findSample, listSampleJobs, sampleWorkers, seedSampleJobs } from "./sample-jobs.js";
+import { retireSampleJobs } from "./sample-jobs.js";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "../public/worker-fields.js";
 import { createAdminService } from "./admin.js";
 import { applySecurityHeaders, csrfFailure, getClientIp, isProduction, keyedHash } from "./security.js";
@@ -88,7 +88,11 @@ function validateAd(input, existing = {}) {
     versions.title_ar = input.title_ar ?? null;
   }
   const versionError = bilingualIssue({ ...input, ...versions }, { custom: customJobTitle, feePattern: FEE_PATTERN, scopePattern: OUT_OF_SCOPE });
-  if (versionError) return versionError;
+  if (versionError) {
+    const prefix = versionError.field.split("_")[0];
+    const explicit = ["en", "ar"].some(language => Object.prototype.hasOwnProperty.call(input, `${prefix}_${language}`));
+    return explicit ? versionError : { ...versionError, field: prefix === "title" ? "job_other" : "description" };
+  }
   const title = String(input.title || jobTitle).trim();
   const description = String(input.description || "").trim();
   const posterName = String(input.poster_name || "").trim();
@@ -184,28 +188,7 @@ function gonePage(req) {
   return errorPage(404, pageLanguage(req));
 }
 
-async function handleSampleAdPage(req, res, id) {
-  const ad = await findSample(pool, id);
-  if (!ad) {
-    const page = gonePage(req);
-    res.writeHead(page.status, Object.fromEntries(page.headers));
-    return res.end(await page.text());
-  }
-  const language = pageLanguage(req);
-  const body = adCard(ad, { language, canContact: false, sample: true });
-  const page = detailPage({
-    ...adPageMetadata(ad, language, { sample: true }),
-    url: `${siteUrl}/a/${encodeURIComponent(ad.id)}`,
-    index: false,
-    language,
-    body
-  });
-  res.writeHead(page.status, Object.fromEntries(page.headers));
-  res.end(await page.text());
-}
-
 async function handleAdPage(req, res, id) {
-  if (/^sample-(?:job|worker)-\d{2}$/.test(id)) return handleSampleAdPage(req, res, id);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     const page = gonePage(req);
     res.writeHead(page.status, Object.fromEntries(page.headers)); return res.end(await page.text());
@@ -306,9 +289,7 @@ async function handleApi(req, res, url) {
       from ads
       where hidden = false and expires_at > now()
       order by created_at desc limit 1000`, [canSeeWorkers]);
-    const listings = [...rows.rows, ...await listSampleJobs(pool), ...sampleWorkers()];
-    listings.sort((a, b) => Number(Boolean(a.is_sample)) - Number(Boolean(b.is_sample)) || new Date(b.created_at) - new Date(a.created_at));
-    return sendJson(res, 200, listings.slice(0, 1000));
+    return sendJson(res, 200, rows.rows);
   }
   if (req.method === "POST" && url.pathname === "/api/ads") {
     const input = await readJson(req);
@@ -546,7 +527,7 @@ async function start() {
   await pool.query(
     "insert into app_settings (id, require_verification) values (1, false) on conflict (id) do nothing"
   );
-  await seedSampleJobs(pool);
+  await retireSampleJobs(pool);
   await backfillBilingualText(pool);
   server.listen(port, "0.0.0.0", () => console.log(`Serve Kuwait listening on port ${port}`));
   stopCleanup = startCleanup(pool);

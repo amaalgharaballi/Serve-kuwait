@@ -550,6 +550,9 @@ try {
   await fill("[name=job_title]", "Barista");
   await fill("[name=salary_h]", "250");
   await fill("textarea[name=description]", `${marker} hiring experienced barista for a cafe.`);
+  await click('label:has(textarea[name=description]) + .bilingual-add');
+  await fill("#description-translation", "نبحث عن باريستا ذي خبرة للعمل في مقهى.");
+  await checkLayout("bilingual employer job details");
   await click("[name=isBusiness]");
   await click("[name=noFees]");
   await click("#submitBtn");
@@ -624,8 +627,18 @@ try {
   await until('!document.querySelector("#employerDialog").open && !document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "job edit");
   await fill("[name=salary_h]", "260");
   await fill("textarea[name=description]", `${marker} edited job for experienced cafe staff.`);
+  await fill("[name=category]", "other");
+  await fill("[name=job_other]", "Dining captain & barista");
+  await click("#jobOtherRow + .bilingual-add");
+  await fill("#job_other-translation", "كابتن صالة وباريستا");
+  await fill("#description-translation", "فرصة عمل محدثة لموظف مقهى ذي خبرة.");
+  await checkLayout("bilingual employer custom title and note");
   await click("#submitBtn");
   await until('!document.querySelector("#done").hidden', "job updated");
+  const bilingualJob=(await pool.query("select id,title_en,title_ar,note_en,note_ar from ads where id=$1",[designJobId])).rows[0];
+  assert.equal(bilingualJob.title_en,"Dining captain & barista");
+  assert.equal(bilingualJob.title_ar,"كابتن صالة وباريستا");
+  assert.equal(bilingualJob.note_ar,"فرصة عمل محدثة لموظف مقهى ذي خبرة.");
   await click("#manageAds");
   await until('!document.querySelector("#myBusiness").hidden && document.querySelector("[data-employer-action=remove][data-ad-id]")', "job manager");
   await menuAction("data-employer-action", "renew");

@@ -371,7 +371,7 @@ try {
   assert.equal((await api(productionVisitor,"/api/account/me")).result.emailLoginAvailable,false);
   await api(productionVisitor,"/api/account/otp/request","POST",{method:"email",email:email("unavailable")},503);
   await api(productionVisitor,"/api/account/otp/verify","POST",{method:"email",email:email("production-fixed"),code:"000000"},400);
-   assert.equal((await api(productionVisitor,"/api/ads")).result.filter(ad=>ad.is_sample&&ad.kind==="hiring").length,9);
+   assert.equal((await api(productionVisitor,"/api/ads")).result.filter(ad=>ad.is_sample&&ad.kind==="hiring").length,0);
    assert.equal((await api(productionVisitor,"/api/ads")).result.some(ad=>ad.is_sample&&ad.kind==="seeking"),false);
   for(const server of children) assert.ok(!/Request failed|Account request failed/.test(server.output),"No unexpected server errors should be logged.");
   console.log("PASS launch: email/Meta mocked delivery, dev/production guards, identity linking, account ownership, posting/edit/renew/remove, contact privacy, admin moderation/blocks, distinct reports, expiry/cleanup, deletion, CSRF/security/cache, enabled-language public pages and SEO.");

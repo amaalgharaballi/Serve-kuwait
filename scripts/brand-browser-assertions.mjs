@@ -40,10 +40,30 @@ function inspectBrandPage() {
   for (const heading of document.querySelectorAll("h1,h2,h3,strong,b")) {
     if (visible(heading) && Number(getComputedStyle(heading).fontWeight) > 600) issues.push("Headings must use a shipped font weight.");
   }
+  for (const title of document.querySelectorAll(".ticket-copy strong,.ad-page-card h1,.business-ticket-copy h3,.account-ticket-title a")) {
+    if (!visible(title)) continue;
+    const style=getComputedStyle(title);
+    if(style.color!=="rgb(14, 76, 146)"||style.fontWeight!=="600"||parseFloat(style.fontSize)<19)issues.push("Ad titles must be prominent brand blue at shipped bold weight.");
+  }
+  for(const control of document.querySelectorAll(".role,.category-chip,.worker-choice,#transferRadios label")){
+    if(!visible(control))continue;
+    const style=getComputedStyle(control),rect=control.getBoundingClientRect();
+    if(style.alignItems!=="center")issues.push("Selectable controls must vertically center their content.");
+    if(Math.abs(parseFloat(style.paddingLeft)-parseFloat(style.paddingRight))>.5)issues.push("Selectable controls need equal inline padding.");
+    if(control.scrollWidth>control.clientWidth+1||control.scrollHeight>control.clientHeight+1)issues.push("Selectable controls must not clip their text.");
+    const icon=control.querySelector("svg,input[type=radio]");
+    if(icon){const box=icon.getBoundingClientRect();if(Math.abs(box.top+box.height/2-rect.top-rect.height/2)>2)issues.push("Control icons must share the control's vertical center.");}
+  }
   return [...new Set(issues)];
 }
 
 export async function assertBrandPage(evaluate, label) {
   const issues = await evaluate(`(${inspectBrandPage.toString()})()`);
   assert.deepEqual(issues, [], `${label}: the approved shared brand system must be present.`);
+}
+
+export async function assertNoSelectionJump(evaluate, click, selector) {
+  const measure=()=>evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.width,r.height]})()`);
+  const before=await measure();await click(selector);const after=await measure();
+  assert.ok(before.every((value,index)=>Math.abs(value-after[index])<1),`${selector}: selection must not resize the control.`);
 }

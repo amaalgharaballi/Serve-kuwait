@@ -1,3 +1,5 @@
+import { retireSampleJobs } from "./sample-jobs.js";
+
 export async function cleanupExpiredAuth(pool) {
   const client = await pool.connect();
   try {
@@ -10,6 +12,7 @@ export async function cleanupExpiredAuth(pool) {
     const challenges = await client.query("delete from employer_otp_challenges where expires_at<=now() or consumed_at is not null");
     const events = await client.query("delete from employer_otp_send_events where created_at<now()-interval '2 hours'");
     const sessions = await client.query("delete from employer_sessions where expires_at<=now()");
+    await retireSampleJobs(client);
     await client.query("commit");
     // Expired ads are retained for owners to renew. Every public read filters expires_at.
     return { challenges: challenges.rowCount, events: events.rowCount, sessions: sessions.rowCount };

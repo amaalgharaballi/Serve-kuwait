@@ -24,7 +24,7 @@ Only the owner may edit/renew/remove ads or delete the account. Deletion cascade
 
 Only English and Arabic are enabled for now, with Arabic RTL. Keep Urdu and Filipino translation dictionaries unused, not deleted. `ENABLE_EXTRA_LANGUAGES` in `public/config.js` is the single setting to restore them. Disabled `ur`/`tl`/`fil` links and saved preferences fall back to English, not 404. Keep supported phone countries/lengths, approved categories/job titles, scope, no-fee/no-ID validation, 30-day ad duration and per-number posting limits. Keep field-specific localized errors and focus the first invalid field. Account management belongs on full screens; dialogs are for short sign-in/profile tasks.
 
-Fixed ad labels, shared card defaults and ad-page metadata follow the viewer's language, not the ad's original language. Arabic pages must not add an English preset-title subtitle. Keep deliberate bilingual branding and Sample badges. Poster-written text is not a fixed label: do not translate it by dictionary replacement. The owner chose “I write both languages”: no AI integration or AI credits for translation. Offer optional manually entered English/Arabic titles and notes, use the viewer's version with a single-version fallback, and classify existing text by Arabic script without translating it.
+Fixed ad labels, shared card defaults and ad-page metadata follow the viewer's language, not the ad's original language. Arabic pages must not add an English preset-title subtitle. Keep deliberate bilingual branding. Poster-written text is not a fixed label: do not translate it by dictionary replacement. The owner chose “I write both languages”: no AI integration or AI credits for translation. Offer optional manually entered English/Arabic titles and notes, use the viewer's version with a single-version fallback, and classify existing text by Arabic script without translating it.
 
 ## Worker posting
 
@@ -42,7 +42,7 @@ Jobs shows only business job openings; Workers shows only people looking for wor
 
 Both tabs show the compact worker and business posting cards to everyone, signed in or out. Hiring leads on Workers; worker posting leads on Jobs. Stack on phones, use two equal columns on desktop, and keep account management in the header.
 
-Do not show a site-wide sample-listings disclaimer. Keep the sample ads themselves, their individual Sample badges and non-contactable fictional-opening notices.
+The owner retired sample jobs and their Sample badges/fictional-opening notices. Never seed or serve sample listings, including unlabelled fictional workers. An empty Jobs tab says “No job openings yet. Hiring? Post one free.” / “لا توجد وظائف حالياً. تبي توظف؟ أعلن مجاناً.” with the job-posting button.
 
 Expanded public ads stay within one continuous ticket, with matching header/body edges and inner padding, a dashed separator, and wrapping metadata/actions. Never put the expanded copy in a narrower nested card.
 
@@ -60,7 +60,7 @@ Email is the only visible authentication/verification method while Meta is not l
 
 `DEV_FIXED_OTP` defaults on in development only and still requires requesting a code. `000000` is refused in production regardless of settings. A WhatsApp token disables the phone shortcut; a Resend key disables the email shortcut. Never fall back to logging real codes.
 
-The owner explicitly approved sample job openings on production. Seed the dedicated `sample_jobs` table insert-only, with stable IDs and persistent 30-day dates; never create fake accounts, phone numbers or business profiles. Both development and production default to samples enabled. `SAMPLE_DATA=off` hides all sample API entries/direct pages and prevents further seeding; the owner must republish changed production settings. Worker samples stay development-only. Every sample must be clearly labelled in English/Arabic, carry a fictional-opening notice, have no WhatsApp contact/share/redirect, remain noindex/out of sitemap/JobPosting, and sort after real ads. Never renew samples on restart. Publish carries the development schema; startup may insert data but must never run DDL.
+Sample jobs are permanently retired; `SAMPLE_DATA` cannot restore them. Startup and hourly cleanup may delete only the dedicated `sample_jobs` rows. Never identify real listings/accounts for deletion by a name containing “Sample”; do not alter real ads, workers, businesses or accounts. Keep the empty legacy table in the schema to avoid an unnecessary schema drop. The data-only retirement runs on the live database after the owner republishes; never run startup DDL.
 
 ## Cleanup, security and presentation
 

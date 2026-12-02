@@ -1,5 +1,5 @@
 // Keep the server-rendered heads and in-app language changes on the same font files.
-export const BRAND_STYLESHEET = "/brand.css?v=centered-modal-1";
+export const BRAND_STYLESHEET = "/brand.css?v=retired-samples-1";
 export const BRAND_FONT_WEIGHTS = [400, 500, 600];
 
 export function brandFontUrls(language = "en", { includeLatin = true } = {}) {
