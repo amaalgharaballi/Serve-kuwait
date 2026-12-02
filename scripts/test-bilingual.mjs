@@ -4,6 +4,13 @@ import { localizedAdTitle, localizedAdNote, adPageMetadata } from "../public/ad-
 import { FEE_PATTERN, OUT_OF_SCOPE } from "../public/config.js";
 import { adCard } from "../server/ad-presentation.js";
 import { backfillBilingualText } from "../server/bilingual-backfill.js";
+import { legacyCustomTitleFlag, customTitleExpression } from "../server/ad-columns.js";
+
+assert.equal(legacyCustomTitleFlag({kind:"hiring",category:"kitchen",job_title_custom:true}),false);
+assert.equal(legacyCustomTitleFlag({kind:"hiring",category:"other",job_title_custom:true}),true);
+assert.equal(legacyCustomTitleFlag({kind:"seeking",category:"kitchen",job_title_custom:true}),true);
+assert.equal(legacyCustomTitleFlag({kind:"seeking",category:"kitchen",job_title_custom:false}),false);
+assert.throws(()=>customTitleExpression("untrusted input"),/Unsupported internal ad alias/);
 
 const ad = { kind:"seeking",category:"kitchen",job_title_custom:true,job_title:"Food prep supervisor",
   description:"Experienced in a busy kitchen.",title_en:"Food prep supervisor",title_ar:"مشرف تحضير طعام",

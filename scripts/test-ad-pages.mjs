@@ -8,7 +8,7 @@ import pg from "pg";
 import { unusedPort } from "./test-browser.mjs";
 import { safeRequestFailure } from "../server/request-error.js";
 import { adDetailPage } from "../server/ad-detail-page.js";
-import { BILINGUAL_AD_COLUMNS } from "../server/ad-columns.js";
+import { BILINGUAL_AD_COLUMNS, customTitleExpression } from "../server/ad-columns.js";
 import { backfillBilingualText } from "../server/bilingual-backfill.js";
 
 const synthetic = new ReferenceError("private@example.invalid secret-code-123456");
@@ -47,6 +47,18 @@ try {
   assert.deepEqual(partialColumns.rows[0],{title_en:"English title",title_ar:null,note_en:null,note_ar:null},
     "A partly upgraded schema must preserve available versions and return null for absent columns.");
   console.log("PASS absent bilingual SQL columns return null; startup backfill safely defers without DDL or writes.");
+  for(const [projection,expected] of [
+    ["true as job_title_custom",true],
+    ["false as job_title_custom",false],
+    ["false as job_title_custom, true as job_title_manual",true],
+    ["true as job_title_custom, null::boolean as job_title_manual",true],
+    ["true as job_title_custom, false as job_title_manual",true],
+    ["false as job_title_custom, false as job_title_manual",false]
+  ]){
+    const compatibility=await pool.query(`with ads as (select ${projection})
+      select ${customTitleExpression()} as custom from ads`);
+    assert.equal(compatibility.rows[0].custom,expected,"Nullable manual flags must preserve old and new custom-title semantics.");
+  }
   let ready=false;
   for(let i=0;i<150;i++){
     if(server.exitCode!==null)throw new Error("Isolated production-mode server exited.");

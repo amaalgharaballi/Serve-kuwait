@@ -118,6 +118,9 @@ try{
       assert.equal(own.length,1);
       let ad=own[0];const id=ad.id,link=`/a/${id}`;
       assert.equal(ad.category,custom?"kitchen":"cafe");assert.equal(ad.job_title_custom,custom);
+      const stored=(await pool.query("select job_title_custom,job_title_manual from ads where id=$1",[id])).rows[0];
+      assert.equal(stored.job_title_custom,false,"Hiring titles must satisfy the unchanged production legacy CHECK.");
+      assert.equal(stored.job_title_manual,custom,"The additive flag preserves custom titles without migrating old rows.");
       assert.equal(ad.area,"Hawalli");assert.equal(ad.salary,custom?320:250);
       assert.deepEqual([...ad.benefits].sort(),["accommodation","transport"]);
       if(custom){assert.equal(ad.title_en,"Food prep supervisor");assert.equal(ad.title_ar,"مشرف تحضير الطعام");}

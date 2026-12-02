@@ -8,6 +8,7 @@ import { createAccountService, isAdmin, methodAvailable } from "./accounts.js";
 import { detailPage, escapeHtml } from "./ad-presentation.js";
 import { errorPage } from "./public-pages.js";
 import { ticketTop } from "../public/brand.js";
+import { customTitleExpression } from "./ad-columns.js";
 
 const OBVIOUS_BOT = /bot|crawler|spider|slurp|headless|preview|facebookexternalhit|whatsapp|twitterbot|linkedinbot/i;
 const fields = "id, phone, slug, name, area, about, instagram, plan, created_at, updated_at";
@@ -67,7 +68,7 @@ export function createEmployerService(pool) {
     if (!session) return sendJson(res, 401, { error: "login_required" });
     if (kind === "hiring" && !session.business) return sendJson(res, 409, { error: "business_profile_required" });
     const result = await pool.query(
-      `select a.id,a.kind,a.lang,a.category,a.created_at,a.expires_at,a.job_title,a.job_title_custom,a.title,a.area,a.salary,
+      `select a.id,a.kind,a.lang,a.category,a.created_at,a.expires_at,a.job_title,${customTitleExpression("a")} as job_title_custom,a.title,a.area,a.salary,
         a.benefits,a.can_transfer,a.residency_title,a.description,a.poster_name,a.age,a.hidden,
          a.experience_band,a.languages_spoken,a.title_en,a.title_ar,a.note_en,a.note_ar,
         a.whatsapp,a.whatsapp_verified,coalesce(s.views,0)::int as views,coalesce(s.contact_taps,0)::int as contact_taps
@@ -81,7 +82,7 @@ export function createEmployerService(pool) {
     const session = await resolveSession(req);
     if (!session) return sendJson(res, 401, { error: "login_required" });
     const result = await pool.query(
-      `select id,kind,lang,category,job_title,job_title_custom,title,area,salary,benefits,can_transfer,residency_title,
+      `select id,kind,lang,category,job_title,${customTitleExpression()} as job_title_custom,title,area,salary,benefits,can_transfer,residency_title,
         description,poster_name,age,experience_band,languages_spoken,hidden,created_at,expires_at,whatsapp,whatsapp_verified,title_en,title_ar,note_en,note_ar
        from ads where id=$1 and account_id=$2`, [adId, session.id]
     );
@@ -146,7 +147,7 @@ export function createEmployerService(pool) {
     if (!business) return sendPage(res, errorPage(404, lang));
     const strings = STRINGS[lang] || STRINGS.en, text = EMPLOYER_STRINGS[lang] || EMPLOYER_STRINGS.en;
     const jobs = await pool.query(
-      `select id,category,job_title,job_title_custom,title,area,salary,benefits,description,created_at,title_en,title_ar,note_en,note_ar from ads
+      `select id,category,job_title,${customTitleExpression()} as job_title_custom,title,area,salary,benefits,description,created_at,title_en,title_ar,note_en,note_ar from ads
        where business_id=$1 and kind='hiring' and hidden=false and expires_at>now() order by created_at desc`, [business.id]
     );
     const cards = jobs.rows.map(job => {

@@ -32,7 +32,7 @@ The employer form has no worker “About you” section. Its business identity i
 
 Use category/job choices consistent with the worker flow, including “Something else…” in every category, manual English/Arabic titles (2–40 characters), and optional second-language details. Job details and any supplied second-language version require 10–800 characters; salary is optional. Mark required fields, show all field errors together in the selected language, focus the first, and keep employer confirmations bilingual. Publish/Cancel must not cover content. Editing preserves the ad ID/link and selected branch.
 
-The shared custom-title database constraint allows both ad kinds; the API still checks category/preset membership, custom-title length, scope, no fees, IDs and ownership. Apply this constraint change to development via schema push and production via the owner's Publish flow only.
+Keep the existing production custom-title CHECK unchanged. The nullable manual-title flag extends its legacy storage representation so both ad kinds support custom titles without a constraint replacement. The API still checks category/preset membership, custom-title length, scope, no fees, IDs and ownership.
 
 ## Worker posting
 
@@ -83,5 +83,13 @@ The owner chose the Instagram launch identity: salary-first noticeboard tickets,
 The owner likes the moving bands but wants exactly one alternating up/down row in the Dome S rhythm, not two rows: 36px on phones and 44px on desktop, with matching alignment under the header and at the footer.
 
 ## Verification
+
+### Production database changes
+
+Production contains live ads and accounts. Publishing changes must be additive only: new nullable columns or new tables. Never drop, truncate or rename existing production tables/columns, change existing production checks, or copy development data into production. Inspect the actual development-to-production SQL diff before telling the owner to approve it. Production schema changes belong only to the owner's Publish flow.
+
+Keep `ads_custom_job_title_check` exactly as installed in production. `job_title_custom` is its legacy storage flag; nullable `job_title_manual` extends custom-title support without replacing that check. All API and public-page reads expose their logical OR under the existing `job_title_custom` API name; a missing/null new flag is false, and an existing true legacy flag always stays effective. New writes derive both flags server-side; title length and category validation remain enforced. Do not migrate existing rows to populate the new flag.
+
+Retain the `sample_jobs` table in the schema. Fictional rows are retired by app logic in that dedicated table, never by dropping a table/column and never by deleting ads/accounts/businesses based on a name containing “Sample”.
 
 See README for secrets/settings and test commands. `npm test` and `npm run test:fonts` are smoke/font checks; `npm run test:languages` checks enabled locales, legacy-link fallbacks and single-setting restoration. API, launch and browser tests require `REPLIT_DEV_DATABASE_OID` matching the confirmed development database, clean up only their unique fixtures, and mock provider delivery. Check 375px/desktop in all enabled languages for changed screens. Never claim real WhatsApp/email delivery was tested without configured providers.

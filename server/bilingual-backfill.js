@@ -1,5 +1,5 @@
 import { bilingualVersions } from "../public/bilingual-text.js";
-import { BILINGUAL_COLUMN_NAMES } from "./ad-columns.js";
+import { BILINGUAL_COLUMN_NAMES, customTitleExpression } from "./ad-columns.js";
 
 // Data-only, repeat-safe classification. Publish owns schema changes.
 export async function backfillBilingualText(pool) {
@@ -8,9 +8,9 @@ export async function backfillBilingualText(pool) {
   [BILINGUAL_COLUMN_NAMES]);
   if (columns.rows[0].count !== BILINGUAL_COLUMN_NAMES.length) return { schemaPending: true };
   for (;;) {
-    const { rows } = await pool.query(`select id,job_title,description,job_title_custom,category
+    const { rows } = await pool.query(`select id,job_title,description,${customTitleExpression()} as job_title_custom,category
       from ads where
-      ((job_title_custom or category='other') and title_en is null and title_ar is null and job_title<>'')
+      ((${customTitleExpression()} or category='other') and title_en is null and title_ar is null and job_title<>'')
       or (note_en is null and note_ar is null and description<>'')
       limit 100`);
     if (!rows.length) return;
