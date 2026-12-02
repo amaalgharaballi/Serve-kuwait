@@ -42,6 +42,57 @@ body:has(.public-ad-page){background:var(--gulf)}
 .ad-detail-ticket .ticket-perf{margin-inline:0}
 @keyframes wave-slide{from{transform:translateX(0)}to{transform:translateX(-64px)}}
 @media(prefers-reduced-motion:reduce){.dome-band::before{animation:none}}
+
+/* Shared centered native-dialog treatment for the employer and confirmation flows. */
+dialog.serve-modal{
+  box-sizing:border-box;
+  display:none;
+  position:fixed;
+  inset:auto;
+  top:var(--modal-viewport-top,0px);
+  left:var(--modal-viewport-left,0px);
+  width:var(--modal-viewport-width,100vw);
+  height:var(--modal-viewport-height,100vh);
+  height:var(--modal-viewport-height,100dvh);
+  max-width:none;
+  max-height:none;
+  margin:0;
+  padding:
+    calc(16px + env(safe-area-inset-top,0px))
+    calc(16px + env(safe-area-inset-right,0px))
+    calc(16px + env(safe-area-inset-bottom,0px))
+    calc(16px + env(safe-area-inset-left,0px));
+  border:0;
+  border-radius:0;
+  background:transparent;
+  color:var(--ink);
+  box-shadow:none;
+  overflow:visible;
+  align-items:center;
+  justify-content:center;
+}
+dialog.serve-modal[open]{display:flex}
+.serve-modal>.serve-modal-panel{
+  box-sizing:border-box;
+  width:100%;
+  max-width:420px;
+  max-height:100%;
+  min-width:0;
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  border:0;
+  border-radius:18px;
+  background:var(--white);
+  color:var(--ink);
+  box-shadow:0 24px 80px rgba(20,33,61,.2);
+  font-family:inherit;
+}
+.serve-modal .serve-modal-panel input,.serve-modal .serve-modal-panel select,.serve-modal .serve-modal-panel textarea{
+  font-size:16px;
+}
+.serve-modal .employer-dialog-head{position:sticky;top:0}
 .language-mark{color:var(--muted);font-size:11px;white-space:nowrap}
 :root{--font:"Readex Pro","Noto Sans Arabic",system-ui,sans-serif}
 h1,h2,h3,h4,h5,h6,b,strong,th,optgroup{font-weight:600}
@@ -220,13 +271,16 @@ body:has(.public-ad-page){background:var(--gulf)}
 .sample-card-notice{display:block;padding-bottom:12px;color:var(--muted);font-size:11px;line-height:1.5;font-weight:400;white-space:normal}
 html[dir=rtl] .business-detail-row>span:last-child,html[dir=rtl] .business-detail-row>a{text-align:start}
 html[dir=rtl] .heading-pair{direction:rtl}
-/* Worker posting: a calm sand welcome, clear one-question-at-a-time steps. */
-.worker-invite{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:22px;margin:8px 0 22px;padding:clamp(20px,4vw,30px);border:1px solid #E6D7B8;border-radius:20px;background:#F7EEDB}
-.worker-invite-copy{display:grid;gap:6px}
-.worker-invite-kicker{color:#7B6340;font-size:10px;font-weight:600;letter-spacing:.11em}
-.worker-invite h2{display:grid;gap:3px;margin:0;color:#263451;font-size:clamp(19px,2.4vw,25px);line-height:1.45}
-.worker-invite h2 span[lang=ar]{font-size:.88em}
-.worker-invite-button{min-height:58px;padding-inline:22px;white-space:nowrap}
+/* Compact dual-path posting cards. */
+.posting-options{display:grid;flex:0 0 100%;width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 4px}
+.posting-card{display:grid;grid-template-columns:22px minmax(0,1fr) 16px;align-items:center;gap:11px;min-width:0;min-height:56px;padding:10px 12px;border:0;border-radius:13px;background:var(--sand);color:var(--ink);text-align:start;font:inherit;font-size:14px;font-weight:600;line-height:1.4;cursor:pointer;transition:transform .16s ease}
+.posting-card:hover{transform:translateY(-1px)}
+.posting-card:focus-visible{outline:3px solid rgba(44,105,153,.3);outline-offset:2px}
+.posting-card-icon{width:21px;height:21px}
+.posting-card-arrow{width:16px;height:16px}
+.posting-card-hiring{border:0;background:var(--gulf);color:var(--white)}
+.posting-card-hiring:hover{background:var(--gulf);color:var(--white)}
+html[dir=rtl] .posting-card-arrow{transform:scaleX(-1)}
 .worker-flow{display:grid;gap:22px}
 .worker-progress{display:grid;gap:10px}
 .worker-progress-label{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--muted);font-size:12px}
@@ -277,7 +331,8 @@ html[dir=rtl] .heading-pair{direction:rtl}
 .worker-live-share{width:100%;min-height:56px;margin:6px 0 18px}
 #workerInlineAuth{margin-top:4px}
 @media(min-width:640px){.worker-category-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.worker-extra-grid{grid-template-columns:1fr 1fr}.worker-extra-grid>label:nth-child(3),.worker-extra-grid>fieldset{grid-column:1/-1}}
-@media(max-width:600px){.worker-invite{grid-template-columns:1fr;gap:14px;margin-top:12px;padding:18px}.worker-invite-button{width:100%;white-space:normal}.worker-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.worker-step{min-height:0}.worker-step-actions{margin-inline:-8px}}
+@media(max-width:600px){.worker-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.worker-step{min-height:0}.worker-step-actions{margin-inline:-8px}}
+@media(max-width:600px){.posting-options{grid-template-columns:1fr;gap:8px}.posting-card{min-height:56px;padding:9px 11px;font-size:13px}}
 @media(max-width:375px){.worker-category-grid{gap:7px}.worker-category-tile{min-height:62px;gap:8px;padding:9px;font-size:12px}.worker-job-grid{grid-template-columns:1fr}.worker-step h2{font-size:21px}}
 @media(prefers-reduced-motion:reduce){.worker-progress-track span{transition:none}}
 @media(prefers-reduced-motion:reduce){.dome-success-burst{animation:none;opacity:1}.dome-band::before{animation:none}}
@@ -318,3 +373,184 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 }
 h1,h2,h3{overflow-wrap:anywhere}
 .ticket-copy .ticket-benefits{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;white-space:normal}
+
+/* Transfer status: compact, single-line ticket badges that remain legible on
+   narrow screens and in either writing direction. */
+.transfer-pill{
+  display:inline-block;
+  flex:none;
+  max-width:100%;
+  padding:3px 8px;
+  border:1px solid transparent;
+  border-radius:999px;
+  font-size:11px;
+  font-weight:600;
+  line-height:1.35;
+  white-space:nowrap;
+  word-break:normal;
+  overflow-wrap:normal;
+  vertical-align:middle;
+}
+.transfer-pill-ready{background:#E2F2E8;border-color:#B9DCC6;color:#185A36}
+.transfer-pill-needs_release{background:#FFF0C2;border-color:#E7CE83;color:#674600}
+.transfer-pill-unknown{background:#ECEFF2;border-color:#D5DBE1;color:#3F4B5A}
+
+/* The ticket meta row sits below the main ticket content, spanning its full
+   inner width so status and date wrap as complete items rather than collide. */
+.ticket-meta{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  width:100%;
+  min-width:0;
+  margin:0;
+  padding:0 0 14px;
+  padding-inline-end:24px;
+  color:var(--muted);
+  font-size:11px;
+  line-height:1.4;
+}
+.ticket-meta>*{
+  flex:none;
+  min-width:0;
+  margin-inline-end:7px;
+  margin-block-end:4px;
+}
+.ticket-meta time{white-space:nowrap}
+
+/* Keep the transfer choices isolated from the site's other form controls. */
+.transfer-options{min-width:0}
+#transferRadios{width:100%;min-width:0}
+#transferRadios label{
+  box-sizing:border-box;
+  display:flex;
+  align-items:flex-start;
+  gap:0;
+  width:100%;
+  min-width:0;
+  min-height:48px;
+  padding:10px 12px;
+  cursor:pointer;
+}
+#transferRadios label input{
+  flex:0 0 20px;
+  width:20px;
+  height:20px;
+  min-height:20px;
+  margin-block-start:2px;
+  margin-inline-start:0;
+  margin-inline-end:10px;
+  margin-block-end:0;
+  accent-color:var(--gulf);
+}
+#transferRadios .transfer-option-copy{
+  flex:1 1 auto;
+  min-width:0;
+  white-space:normal;
+  word-break:normal;
+  overflow-wrap:break-word;
+}
+
+/* Public listings: the listing item is one continuous ticket. Keep all inner
+   content on a shared edge, including the expanded details and collapse ghost. */
+.ad{
+  --ad-ticket-padding:18px;
+  overflow:hidden;
+  border:0;
+  border-radius:18px;
+  background:var(--white);
+  box-shadow:0 4px 16px rgba(20,33,61,.045);
+}
+.ad>.head .salary-ticket{
+  padding:0 var(--ad-ticket-padding);
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.ad>.head .ticket-perf{
+  margin-inline:calc(-1 * var(--ad-ticket-padding));
+}
+.ad>:is(.detail,.ticket-collapse-ghost){
+  display:grid;
+  gap:11px;
+  width:100%;
+  margin:0;
+  padding:0 var(--ad-ticket-padding) 18px;
+  border:0;
+  border-radius:0;
+  background:var(--white);
+  box-shadow:none;
+  color:var(--muted);
+  text-align:start;
+}
+.ad>:is(.detail,.ticket-collapse-ghost)>.ticket-perf{
+  margin-inline:calc(-1 * var(--ad-ticket-padding));
+}
+.ad .detail-content{display:grid;gap:12px;min-width:0}
+html[dir=ltr] .ad .detail-description{text-align:left}
+html[dir=rtl] .ad .detail-description{text-align:right}
+.ad>.head:focus-visible{outline-offset:-3px}
+.ad>:is(.detail,.ticket-collapse-ghost) .detail-description,
+.ad>:is(.detail,.ticket-collapse-ghost)>p{
+  max-width:none;
+  margin:0;
+  color:var(--ink);
+  font-size:14px;
+  line-height:1.65;
+  text-align:start;
+  white-space:pre-line;
+  overflow-wrap:anywhere;
+}
+.ad .detail-meta{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  min-width:0;
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.5;
+}
+.ad .detail-meta>*{
+  flex:none;
+  max-width:100%;
+  margin-inline-end:9px;
+  margin-block-end:5px;
+}
+.ad .detail-meta>.detail-fact+.detail-fact::before{content:"·";margin-inline-end:9px}
+.ad .detail-meta>span:last-child{
+  margin-inline-end:0;
+}
+.ad .detail-meta>[class*="residen"]{
+  padding:3px 9px;
+  border:0;
+  border-radius:999px;
+  background:var(--sand-soft,#F3E8D1);
+  color:#6E541D;
+}
+.ad .detail-meta>.transfer-pill{
+  flex:none;
+  margin-inline-end:9px;
+  padding:3px 8px;
+  border:1px solid transparent;
+  border-radius:999px;
+}
+.ad>:is(.detail,.ticket-collapse-ghost) .acts{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:0;
+}
+.ad>:is(.detail,.ticket-collapse-ghost) .acts>*{
+  flex:0 0 auto;
+  min-width:0;
+  min-height:44px;
+  margin-inline-end:8px;
+  margin-block-end:8px;
+}
+.ad>:is(.detail,.ticket-collapse-ghost) .acts>*:last-child{
+  margin-inline-end:0;
+}
+@media(min-width:760px){
+  .ad{--ad-ticket-padding:24px}
+}

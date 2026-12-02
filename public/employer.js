@@ -2,8 +2,9 @@ import { EMPLOYER_STRINGS } from "./employer-i18n.js?v=employer-actions-1";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { showInlineError } from "./presentation.js?v=calm-design-1";
 import { bilingualHeadingContent } from "./brand.js?v=wave-single-1";
-import { renderBusinessAccount, accountText } from "./account-view.js?v=account-2";
-import { confirmAction } from "./confirmation.js?v=confirmations-2";
+import { renderBusinessAccount, accountText } from "./account-view.js?v=email-only-1";
+import { confirmAction } from "./confirmation.js?v=centered-modal-1";
+import { showCenteredDialog } from "./modal-viewport.js?v=centered-modal-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -25,10 +26,11 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     devFixedEmailOtp: false,
     phone: "",
     email: "",
-    defaultMethod: "phone",
-    phoneLoginAvailable: true,
+    defaultMethod: "email",
+    whatsappLoginEnabled: false,
+    phoneLoginAvailable: false,
     emailLoginAvailable: false,
-    method: "phone",
+    method: "email",
     view: "login",
     notice: "",
     invalidField: ""
@@ -68,12 +70,13 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
 
   function renderLogin() {
     const parsedPhone = splitInternationalPhone(model.phone);
+    if (!model.whatsappLoginEnabled) model.method = "email";
     if (!model.method) model.method = model.defaultMethod;
     root.innerHTML = `<form data-employer-form="identity" class="employer-panel" novalidate>
       ${(model.method === "email" ? model.devFixedEmailOtp : model.devFixedOtp) ? `<p class="test-hint">${esc(text("devFixedOtpHint"))}</p>` : ""}
       <p class="sub" data-login-intro>${esc(text(model.method === "email" ? "signInIntroEmail" : "signInIntroPhone"))}</p>
-      <label>${esc(text("signInMethod"))}<select name="method" data-login-method><option value="email"${model.method === "email" ? " selected" : ""}${!model.emailLoginAvailable ? " disabled" : ""}>${esc(text("methodEmail"))}</option><option value="phone"${model.method === "phone" ? " selected" : ""}${!model.phoneLoginAvailable ? " disabled" : ""}>${esc(text("methodPhone"))}</option></select></label>
-      <button type="button" class="text-button" data-method-toggle>${esc(text(model.method === "email" ? "usePhone" : "useEmail"))}</button>
+      <label${model.whatsappLoginEnabled ? "" : " hidden"}>${esc(text("signInMethod"))}<select name="method" data-login-method><option value="email"${model.method === "email" ? " selected" : ""}${!model.emailLoginAvailable ? " disabled" : ""}>${esc(text("methodEmail"))}</option><option value="phone"${model.method === "phone" ? " selected" : ""}${!model.phoneLoginAvailable ? " disabled" : ""}>${esc(text("methodPhone"))}</option></select></label>
+      <button type="button" class="text-button" data-method-toggle${model.whatsappLoginEnabled ? "" : " hidden"}>${esc(text(model.method === "email" ? "usePhone" : "useEmail"))}</button>
       <p class="small" data-login-availability${(model.method === "email" ? model.emailLoginAvailable : model.phoneLoginAvailable) ? " hidden" : ""}>${esc(text(model.method === "email" ? "emailUnavailable" : "phoneUnavailable"))}</p>
       <label data-login-email${model.method !== "email" ? " hidden" : ""}>${esc(text("email"))}<input name="email" type="email" autocomplete="email" value="${esc(model.email)}" dir="ltr"></label>
       <label data-login-phone${model.method !== "phone" ? " hidden" : ""}>${esc(text("phone"))}<div class="phone-control" data-phone-control dir="ltr">
@@ -88,6 +91,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       number: parsedPhone?.nationalNumber || ""
     });
     root.querySelector("[data-login-method]").addEventListener("change", event => {
+      if (!model.whatsappLoginEnabled) { event.target.value = "email"; return; }
       model.method = event.target.value;
       root.querySelector("[data-login-email]").hidden = model.method !== "email";
       root.querySelector("[data-login-phone]").hidden = model.method !== "phone";
@@ -170,7 +174,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     const business = model.business;
     if (!business) { screenRoot.innerHTML = ""; return; }
     screenRoot.innerHTML = renderBusinessAccount({
-      business, jobs: model.jobs, lang: getLanguage(), phone: model.phone, email: model.email, notice: model.notice,
+      business, jobs: model.jobs, lang: getLanguage(), phone: model.phone, email: model.email, notice: model.notice, whatsappLoginEnabled: model.whatsappLoginEnabled,
       labels: text, areaLabel, jobLabel, phoneFormat: formatInternationalPhone
     });
   }
@@ -204,8 +208,9 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     model.devFixedOtp = data.devFixedOtp === true;
     model.devFixedEmailOtp = data.devFixedEmailOtp === true;
     model.email = data.email || "";
-    model.defaultMethod = data.defaultMethod || (data.whatsappConfigured ? "phone" : "email");
-    model.phoneLoginAvailable = data.phoneLoginAvailable !== false;
+    model.whatsappLoginEnabled = data.whatsappLoginEnabled === true;
+    model.defaultMethod = model.whatsappLoginEnabled ? (data.defaultMethod || "email") : "email";
+    model.phoneLoginAvailable = model.whatsappLoginEnabled && data.phoneLoginAvailable === true;
     model.emailLoginAvailable = data.emailLoginAvailable === true;
     if (!model.authenticated) model.method = model.defaultMethod;
     model.business = data.business || null;
@@ -258,7 +263,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         await onReady?.(intent);
         return;
       }
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) showCenteredDialog(dialog);
     } catch {
       model.authenticated = false;
       model.business = null;
@@ -266,7 +271,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       model.view = "login";
       model.notice = text("genericError");
       render();
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) showCenteredDialog(dialog);
     }
   }
 
@@ -299,9 +304,10 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
   }
 
   function linkPhone() {
+    if (!model.whatsappLoginEnabled) return;
     if (!model.authenticated) return open("account");
     intent="account"; model.view="link-phone"; model.notice=""; model.invalidField="";
-    render(); if (!dialog.open) dialog.showModal();
+    render(); if (!dialog.open) showCenteredDialog(dialog);
   }
 
   async function completeLogin() {
@@ -340,7 +346,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
         model.notice = "";
         model.invalidField = "";
       } else if (form.dataset.employerForm === "identity") {
-        model.method = values.method;
+        model.method = model.whatsappLoginEnabled ? values.method : "email";
         if (model.method === "email") {
           model.email = String(values.email || "").trim();
           if (!model.emailLoginAvailable) { model.notice=""; return; }
@@ -548,12 +554,12 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
       model.notice = "";
       model.invalidField = "";
       render();
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) showCenteredDialog(dialog);
       return;
     }
     if (action === "link-phone") {
       model.view="link-phone"; model.notice=""; model.invalidField=""; render();
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) showCenteredDialog(dialog);
       return;
     }
     if (action === "post") {
@@ -651,6 +657,7 @@ export function createEmployerUi({ root, screenRoot, dialog, dialogTitle, api, g
     get phone() { return model.phone; },
     get email() { return model.email; },
     get defaultMethod() { return model.defaultMethod; },
+    get whatsappLoginEnabled() { return model.whatsappLoginEnabled; },
     get phoneLoginAvailable() { return model.phoneLoginAvailable; },
     get emailLoginAvailable() { return model.emailLoginAvailable; },
     get authenticated() { return model.authenticated; }

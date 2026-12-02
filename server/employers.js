@@ -191,5 +191,5 @@ export function createEmployerService(pool) {
     return result.rows;
   }
   return { handleApi, resolveSession, renderBusinessPage, renderAdBusinessLink, recordView, contactRedirect,
-    listBusinessSlugs, loginAvailable: () => methodAvailable("phone"), blocked: accounts.blocked, isAdmin };
+    listBusinessSlugs, loginAvailable: () => methodAvailable("email") || methodAvailable("phone"), blocked: accounts.blocked, isAdmin };
 }

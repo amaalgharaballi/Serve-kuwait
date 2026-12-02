@@ -37,7 +37,7 @@ function jobCard(ad, { lang, labels, actionAttr, jobLabel, areaLabel }) {
   </li>`;
 }
 
-export function renderBusinessAccount({ business, jobs = [], lang = "en", phone = "", email = "", notice = "", labels, areaLabel, jobLabel, phoneFormat }) {
+export function renderBusinessAccount({ business, jobs = [], lang = "en", phone = "", email = "", notice = "", labels, areaLabel, jobLabel, phoneFormat, whatsappLoginEnabled = false }) {
   const t = (key, vars) => accountText(lang, key, vars);
   const initials = String(business.name || "").trim().split(/\s+/).slice(0, 2).map(x => x[0] || "").join("").toLocaleUpperCase();
   const whatsappVerified = Boolean(business.whatsapp) && (business.whatsapp_verified === true || samePhone(business.whatsapp, phone));
@@ -61,7 +61,7 @@ export function renderBusinessAccount({ business, jobs = [], lang = "en", phone 
         ${contactRow("email","mail",email,email ? `mailto:${email}` : "")}
         ${business.instagram ? contactRow("instagram","instagram",`@${business.instagram}`,`https://www.instagram.com/${encodeURIComponent(business.instagram)}/`) : ""}
       </div>
-      ${unverified ? `<div class="verify-notice account-verification-notice"><p>${esc(t("verifyNotice"))}</p><button type="button" data-employer-action="link-phone">${esc(t("verifyCompact"))}</button></div>` : ""}
+      ${unverified && whatsappLoginEnabled ? `<div class="verify-notice account-verification-notice"><p>${esc(t("verifyNotice"))}</p><button type="button" data-employer-action="link-phone">${esc(t("verifyCompact"))}</button></div>` : ""}
       <a class="public-business-button" href="/b/${encodeURIComponent(slug)}?lang=${encodeURIComponent(lang)}">${esc(t("publicPage"))}</a>
     </section>
     <section class="account-jobs" aria-labelledby="businessJobsTitle" aria-describedby="businessJobsCount">
@@ -75,7 +75,7 @@ export function renderBusinessAccount({ business, jobs = [], lang = "en", phone 
   </div>`;
 }
 
-export function renderPersonalAccountDetails({ lang, phone = "", email = "", phoneFormat }) {
+export function renderPersonalAccountDetails({ lang, phone = "", email = "", phoneFormat, whatsappLoginEnabled = false }) {
   const t = (key, vars) => accountText(lang, key, vars);
   const phoneDigits = String(phone || "").replace(/\D/g, "");
   const rows = [
@@ -85,7 +85,7 @@ export function renderPersonalAccountDetails({ lang, phone = "", email = "", pho
   return `<section class="account-card account-details personal-account-details" aria-labelledby="personalDetailsTitle">
     <header class="account-card-heading"><h2 id="personalDetailsTitle">${esc(t("accountDetails"))}</h2></header>
     <div class="business-detail-list">${rows}</div>
-    <div class="verify-notice account-verification-notice" id="workerPhoneVerificationNotice"${phone ? " hidden" : ""}>
+    <div class="verify-notice account-verification-notice" id="workerPhoneVerificationNotice"${phone || !whatsappLoginEnabled ? " hidden" : ""}>
       <p>${esc(t("verifyAccountPhone"))}</p><div id="workerPhoneVerifySlot"></div>
     </div>
   </section>`;

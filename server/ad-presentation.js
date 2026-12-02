@@ -3,7 +3,7 @@ import { STRINGS } from "../public/i18n.js";
 import { formatInternationalPhone } from "../public/phone.js";
 import { brandFontHead } from "../public/font-assets.js";
 import { LAUNCH_STRINGS } from "../public/launch-i18n.js";
-import { categoryIcon, trustFooter, domeBand } from "../public/brand.js";
+import { categoryIcon, trustFooter, domeBand, renderTransferBadge } from "../public/brand.js";
 import { LANGS, normalizeLanguage } from "../public/config.js";
 
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -42,7 +42,7 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
   const chips = [
     ...workerProfileFacts(ad, language).map(fact => `<span class="listing-chip" dir="auto">${esc(fact)}</span>`),
     ...(hiring ? (ad.benefits || []).map(benefit => `<span class="listing-chip">${esc(strings.benefits[benefit] || benefit)}</span>`) : []),
-    ...(!hiring && ad.can_transfer ? [`<span class="listing-chip">${esc(strings.transferBadge[ad.can_transfer] || ad.can_transfer)}</span>`] : [])
+    ...(!hiring && ad.can_transfer ? [renderTransferBadge(ad.can_transfer, language)] : [])
   ].join("");
   const message = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: ad.poster_name, cat: job });
   const contact = sample

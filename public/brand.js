@@ -1,5 +1,5 @@
 // Shared Serve Kuwait visual primitives. Safe to use from browser and Node SSR.
-import { STRINGS } from "./i18n.js";
+import { STRINGS } from "./i18n.js?v=transfer-pill-1";
 import { workerProfileFacts } from "./worker-fields.js?v=worker-flow-1";
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -20,6 +20,12 @@ const iconPaths = {
 export function categoryIcon(category = "other", className = "") {
   const key = ({ shop_sales: "shops" })[category] || category;
   return `<svg class="category-icon ${esc(className)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[key] || iconPaths.other}</svg>`;
+}
+
+export function renderTransferBadge(status, language = "en") {
+  if (!["ready", "needs_release", "unknown"].includes(status)) return "";
+  const strings = STRINGS[language] || STRINGS.en;
+  return `<span class="transfer-pill transfer-pill-${esc(status)}">${esc(strings.transferBadge[status])}</span>`;
 }
 
 export function ticketTop(ad, language = "en", overrides = {}) {
@@ -46,9 +52,11 @@ export function renderAdTicket(ad, {
     .map(key => `<span class="listing-chip">${esc(strings.benefits[key] || key)}</span>`).join("") : "";
   const workerFacts = ad.kind === "seeking" ? workerProfileFacts(ad, language)
     .map(fact => `<span class="listing-chip worker-fact-chip">${esc(fact)}</span>`).join("") : "";
+  const transfer = ad.kind === "seeking" ? renderTransferBadge(ad.can_transfer, language) : "";
+  const time = posted ? `<time>${esc(posted)}</time>` : "";
   const inner = `${top}
   <div class="ticket-bottom"><div class="ticket-copy"><strong>${esc(title)}</strong><span>${esc(business || "")}${business && area ? " · " : ""}${esc(area || "")}</span>${benefits ? `<span class="ticket-benefits">${benefits}</span>` : ""}${workerFacts ? `<span class="worker-ticket-facts">${workerFacts}</span>` : ""}</div>
-   <div class="ticket-flags">${ad.is_sample ? `<span class="sample-badge">${esc(sampleLabel)}</span>` : ""}${statusLabel ? `<span class="ticket-status">${esc(statusLabel)}</span>` : ""}${posted ? `<time>${esc(posted)}</time>` : ""}</div></div>${ad.is_sample ? `<span class="sample-card-notice">${esc(strings.sampleOnly || STRINGS.en.sampleOnly)}</span>` : ""}`;
+   <div class="ticket-flags">${ad.is_sample ? `<span class="sample-badge">${esc(sampleLabel)}</span>` : ""}${statusLabel ? `<span class="ticket-status">${esc(statusLabel)}</span>` : ""}${ad.kind !== "seeking" ? time : ""}</div></div>${ad.kind === "seeking" && (transfer || time) ? `<div class="ticket-meta">${transfer}${time}</div>` : ""}${ad.is_sample ? `<span class="sample-card-notice">${esc(strings.sampleOnly || STRINGS.en.sampleOnly)}</span>` : ""}`;
   return href ? `<a class="salary-ticket" href="${esc(href)}" lang="${esc(language)}">${inner}</a>` : `<div class="salary-ticket" lang="${esc(language)}">${inner}</div>`;
 }
 

@@ -15,7 +15,7 @@ const marker=`launch-ui-${randomUUID().slice(0,8)}`,emails=["worker","employer",
 const phones=[0,1,2].map(()=>`9651${randomInt(1000000,9999999)}`),port=await unusedPort(),origin=`http://localhost:${port}`;
 const child=spawn(process.execPath,["server/index.js"],{env:{...process.env,PORT:String(port),NODE_ENV:"development",REPLIT_DEPLOYMENT:"",
   SESSION_SECRET:randomUUID(), // Per-run rate-limit/session isolation; never use the owner's signing key.
-  WHATSAPP_TOKEN:"",WHATSAPP_PHONE_NUMBER_ID:"",RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:"",DEV_FIXED_OTP:"on",SAMPLE_DATA:"on",ADMIN_IDS:emails[2]},stdio:"ignore"});
+  WHATSAPP_LOGIN_ENABLED:"true",WHATSAPP_TOKEN:"",WHATSAPP_PHONE_NUMBER_ID:"",RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:"",DEV_FIXED_OTP:"on",SAMPLE_DATA:"on",ADMIN_IDS:emails[2]},stdio:"ignore"});
 let browser;
 async function ready(){
   for(let i=0;i<150;i++){try{if((await fetch(`${origin}/health`)).ok)return;}catch{}await delay(50);}

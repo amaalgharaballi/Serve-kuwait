@@ -51,7 +51,7 @@ export async function launchBrowser(outputDir="generated-artifacts/launch-check"
   const click=selector=>evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el?.getClientRects().length)throw new Error("Control not visible: "+${JSON.stringify(selector)});el.scrollIntoView({block:"center"});el.click()})()`);
   const fill=(selector,value)=>evaluate(`(()=>{const el=[...document.querySelectorAll(${JSON.stringify(selector)})].find(node=>node.matches("input,select,textarea"));if(!el)throw new Error("Missing control: "+${JSON.stringify(selector)});el.value=${JSON.stringify(value)};el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}))})()`);
   const navigate=async url=>{await send("Page.navigate",{url});await until(`location.href===${JSON.stringify(url)}&&document.readyState==="complete"`,"navigation");};
-  const viewport=width=>send("Emulation.setDeviceMetricsOverride",{width,height:width===375?812:900,deviceScaleFactor:1,mobile:width===375});
+  const viewport=width=>send("Emulation.setDeviceMetricsOverride",{width,height:width<=600?844:900,deviceScaleFactor:1,mobile:width<=600});
   async function screenshot(label) {
     const image=await send("Page.captureScreenshot",{format:"png"});
     await writeFile(`${outputDir}/${label.replaceAll(/[^a-zA-Z0-9-]/g,"-")}.png`,Buffer.from(image.data,"base64"));

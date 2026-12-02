@@ -1,4 +1,5 @@
 // In-page confirmation only: no browser-blocking confirm/alert and no API access.
+import { showCenteredDialog } from "./modal-viewport.js?v=centered-modal-1";
 let pending = false;
 let stylesReady;
 
@@ -7,7 +8,7 @@ function loadStyles() {
     stylesReady = new Promise(resolve => {
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = "/confirmation.css?v=account-2";
+      link.href = "/confirmation.css?v=centered-modal-1";
       link.onload = () => resolve(true);
       link.onerror = () => { link.remove(); stylesReady = null; resolve(false); };
       document.head.append(link);
@@ -29,7 +30,7 @@ export async function confirmAction({
   return new Promise(resolve => {
     const dialog = document.createElement("dialog");
     dialog.id = "confirmActionDialog";
-    dialog.className = "serve-confirmation";
+    dialog.className = "serve-confirmation serve-modal";
     dialog.lang = lang;
     dialog.dir = lang === "ar" ? "rtl" : "ltr";
     dialog.setAttribute("role", "alertdialog");
@@ -54,7 +55,10 @@ export async function confirmAction({
     accept.className = "confirmation-destructive";
     accept.textContent = confirmLabel;
     actions.append(cancel, accept);
-    dialog.append(heading, description, actions);
+    const panel = document.createElement("div");
+    panel.className = "serve-modal-panel";
+    panel.append(heading, description, actions);
+    dialog.append(panel);
     let settled = false;
     const finish = accepted => {
       if (settled) return;
@@ -81,7 +85,7 @@ export async function confirmAction({
     dialog.addEventListener("close", () => finish(false));
     document.body.append(dialog);
     try {
-      dialog.showModal();
+      showCenteredDialog(dialog);
       cancel.focus({ preventScroll: true });
     } catch {
       finish(false); // Never fall back to a blocking popup or implicit approval.

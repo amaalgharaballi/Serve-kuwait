@@ -22,7 +22,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/serve-app-icon.svg">
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
-<link rel="stylesheet" href="/brand.css?v=samples-1">
+<link rel="stylesheet" href="/brand.css?v=centered-modal-1">
 </head>
 <body>
 <header><div class="wrap">
@@ -46,17 +46,19 @@
   <section id="browse">
     <div class="context">
       <h2 id="browseHeading" class="bilingual-heading"><span lang="en" dir="ltr">Jobs</span><span lang="ar" dir="rtl">وظائف</span></h2>
-      <p id="intro" hidden>Jobs posted by businesses in Kuwait.</p>
-      <div class="context-actions">
-        <button class="primary" id="postBtn">Post a job opening</button>
-        <button id="myBusinessBtn" hidden>My business</button>
+      <div id="postingOptions" class="posting-options">
+        <button type="button" class="posting-card posting-card-hiring primary" id="postBtn">
+          <svg class="posting-card-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 7V5.5A1.5 1.5 0 0 1 9.5 4h5A1.5 1.5 0 0 1 16 5.5V7m-13 2.5A1.5 1.5 0 0 1 4.5 8h15A1.5 1.5 0 0 1 21 9.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-9Z" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 13h17m-11-2v4m5-4v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="posting-card-copy" data-posting-copy="hiring" data-en="Hiring? Post a job opening" data-ar="تبحث عن موظف؟ انشر وظيفة">Hiring? Post a job opening</span>
+          <svg class="posting-card-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" class="posting-card posting-card-worker" id="workerInviteBtn">
+          <svg class="posting-card-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0M18.5 7.5h3m-1.5-1.5v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="posting-card-copy" data-posting-copy="worker" data-en="Looking for work? Post free in 1 minute" data-ar="تبحث عن عمل؟ انشر مجاناً خلال دقيقة">Looking for work? Post free in 1 minute</span>
+          <svg class="posting-card-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
-      <aside id="workerInvite" class="worker-invite" hidden aria-labelledby="workerInviteTitle">
-        <div class="worker-invite-copy"><span class="worker-invite-kicker">SERVE KUWAIT · FREE FOR WORKERS</span>
-          <h2 id="workerInviteTitle"><span lang="en">Looking for work? Post in 1 minute — free, always.</span><span lang="ar" dir="rtl">تبحث عن عمل؟ انشر خلال دقيقة — مجاناً دائماً.</span></h2>
-        </div>
-        <button type="button" class="primary worker-invite-button" id="workerInviteBtn"><span lang="en">Post your worker ad</span><span lang="ar" dir="rtl">انشر إعلانك كباحث عن عمل</span></button>
-      </aside>
+      <p id="intro" hidden>Jobs posted by businesses in Kuwait.</p>
     </div>
     <div class="filters">
       <div class="category-chips" id="categoryChips" role="group" aria-label="Filter by work type"></div>
@@ -123,7 +125,7 @@
       </section>
       <section id="legacyWorkerSection" class="form-section s-only" aria-labelledby="youSectionTitle">
       <h2 id="youSectionTitle" data-i18n="sectionYou"></h2>
-      <fieldset class="s-only radios"><legend data-i18n="fTransfer"></legend><div id="transferRadios"></div></fieldset>
+      <fieldset class="s-only radios transfer-options"><legend data-i18n="fTransfer"></legend><div id="transferRadios"></div></fieldset>
       <label class="s-only"><span><span data-i18n="fResidency"></span> <small data-i18n="fResidencyHint"></small></span><input name="residency_title" maxlength="60" autocomplete="off"></label>
       <label id="posterField"><span id="lName"></span><input name="poster_name" maxlength="60" required></label>
       <label class="s-only"><span data-i18n="fAge"></span><input name="age" type="number" inputmode="numeric" min="18" max="75"></label>
@@ -145,14 +147,14 @@
       <div id="workerInlineAuth" class="worker-inline-auth" hidden>
         <p id="workerAuthIntro" data-i18n="workerSignInIntro"></p>
         <p id="workerTestHint" class="test-hint" hidden></p>
-        <label><span data-i18n="fWhatsapp"></span><div id="workerLoginPhoneControl" class="phone-control" dir="ltr">
+        <label hidden><span data-i18n="fWhatsapp"></span><div id="workerLoginPhoneControl" class="phone-control" dir="ltr">
           <select name="worker_phone_country" data-phone-country></select>
           <input id="workerLoginPhone" name="worker_phone" data-phone-number type="tel" inputmode="numeric" autocomplete="tel-national" dir="ltr">
         </div></label>
-        <label id="workerLoginEmailLabel" hidden><span data-i18n="email"></span><input id="workerLoginEmail" name="worker_email" type="email" autocomplete="email" dir="ltr"></label>
+        <label id="workerLoginEmailLabel"><span data-i18n="email"></span><input id="workerLoginEmail" name="worker_email" type="email" autocomplete="email" dir="ltr"></label>
         <p id="workerMethodAvailability" class="small" hidden></p>
-        <label><span data-i18n="signInMethod"></span><select id="workerLoginMethod" name="worker_method"><option value="phone">WhatsApp</option><option value="email">Email</option></select></label>
-        <button type="button" class="text-button" id="workerSwitchMethod"></button>
+        <label hidden><span data-i18n="signInMethod"></span><select id="workerLoginMethod" name="worker_method"><option value="email">Email</option><option value="phone">WhatsApp</option></select></label>
+        <button type="button" class="text-button" id="workerSwitchMethod" hidden></button>
         <div id="workerCodeStep" hidden>
           <p id="workerCodeIntro" class="small"></p>
           <label><span data-i18n="verificationCode"></span><input id="workerLoginCode" inputmode="numeric" autocomplete="one-time-code" dir="ltr" pattern="[0-9]{6}" maxlength="6"></label>
@@ -195,12 +197,14 @@
   <section id="myBusiness" class="account-screen" aria-label="My business" hidden><div id="businessContent"></div></section>
 </main>
 
-<dialog id="employerDialog" class="employer-dialog" aria-labelledby="employerDialogTitle">
+<dialog id="employerDialog" class="employer-dialog serve-modal" aria-labelledby="employerDialogTitle">
+  <div class="serve-modal-panel">
   <div class="employer-dialog-head">
     <h2 id="employerDialogTitle">Employer login</h2>
     <button type="button" id="closeEmployerDialog" class="dialog-close" aria-label="Close">×</button>
   </div>
   <div id="employerContent" aria-live="polite"></div>
+  </div>
 </dialog>
 
 <footer>
@@ -214,6 +218,6 @@
   <nav class="launch-footer-links" aria-label="Legal"><a id="privacyLink" href="/privacy?lang=en">Privacy and terms</a></nav>
 </div></div></footer>
 
-<script type="module" src="app.js?v=workers-default-1"></script>
+<script type="module" src="app.js?v=email-only-1"></script>
 </body>
 </html>

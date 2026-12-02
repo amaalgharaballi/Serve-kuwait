@@ -168,7 +168,7 @@ async function main() {
         NODE_ENV: "development",
         REPLIT_DEPLOYMENT: "",
         SAMPLE_DATA: "off",
-        WHATSAPP_TOKEN: "",
+        WHATSAPP_LOGIN_ENABLED: "true", WHATSAPP_TOKEN: "",
         WHATSAPP_PHONE_NUMBER_ID: "",
         RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: "",
         ...overrides
@@ -200,7 +200,7 @@ async function main() {
       NODE_ENV: "development",
       REPLIT_DEPLOYMENT: "",
       SAMPLE_DATA: "on",
-      WHATSAPP_TOKEN: "",
+      WHATSAPP_LOGIN_ENABLED: "true", WHATSAPP_TOKEN: "",
       WHATSAPP_PHONE_NUMBER_ID: "",
       WHATSAPP_OTP_TEMPLATE: "",
       WHATSAPP_OTP_LANG: "",
@@ -640,7 +640,8 @@ async function main() {
     const tokenOrigin = await startConfigServer({ DEV_FIXED_OTP: "on", WHATSAPP_TOKEN: "configured-token" });
     const tokenStatus = await fetch(`${tokenOrigin}/api/account/me`).then(response => response.json());
     assert.equal(tokenStatus.devFixedOtp, false, "Setting WHATSAPP_TOKEN must disable the fixed code.");
-    assert.equal(tokenStatus.loginAvailable, false, "A partial WhatsApp setup must not fall back to the fixed code.");
+    assert.equal(tokenStatus.phoneLoginAvailable, false, "A partial WhatsApp setup must not fall back to the fixed code.");
+    assert.equal(tokenStatus.loginAvailable, true, "Email sign-in remains available independently of WhatsApp.");
     const tokenRequest = await postJson(tokenOrigin, "/api/account/otp/request", { phone: phone() });
     assert.equal(tokenRequest.status, 503, "A token without a phone-number ID must fail closed.");
     const disabledFixedVerify = await postJson(tokenOrigin, "/api/account/otp/verify", {
@@ -659,7 +660,7 @@ async function main() {
         REPLIT_DEPLOYMENT: "1",
         DEV_FIXED_OTP: "on",
         SAMPLE_DATA: "on",
-        WHATSAPP_TOKEN: "",
+        WHATSAPP_LOGIN_ENABLED: "true", WHATSAPP_TOKEN: "",
         WHATSAPP_PHONE_NUMBER_ID: "",
         RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: ""
       },

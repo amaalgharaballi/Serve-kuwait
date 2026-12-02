@@ -28,7 +28,7 @@ The sender domain must already be approved by the email provider before real ema
 
 The existing lowercase `resend_api_key` Secret is also supported; `RESEND_API_KEY` takes precedence if both are present. Either name disables the email development shortcut. Successful provider acceptance is logged with a timestamp and HTTP status only, never the recipient, key or code.
 
-When WhatsApp is not configured, email is the default sign-in method. When configured, WhatsApp becomes the default and email remains available. Missing email credentials make email sign-in unavailable in production; the server remains up. Codes are six digits, hashed, valid for five minutes, single-use and invalidated after five wrong attempts. Each identity can request one per minute and five per hour; all methods share a 20-per-IP hourly limit.
+Email is the only visible sign-in/verification method. `WHATSAPP_LOGIN_ENABLED` defaults to `false`: phone OTP login/linking is hidden and rejected by the server even with provider credentials or development test codes. All WhatsApp OTP code and phone fields are retained; set this one setting to `true` and restart to restore them after Meta approval. WhatsApp ad/business contact numbers and existing phone-account sessions are unchanged. Phone-only accounts are not automatically merged with unrelated email accounts. Missing email credentials make email sign-in unavailable in production; the server remains up. Codes are six digits, hashed, valid for five minutes, single-use and invalidated after five wrong attempts. Each identity can request one per minute and five per hour; all methods share a 20-per-IP hourly limit.
 
 ### Development-only settings
 

@@ -34,7 +34,13 @@ Worker experience and spoken-language choices are optional ad details, not inter
 
 The home page defaults to Workers first, with Jobs second, in English and Arabic. Explicit ad and tab links override the default; do not change posting or contact permissions when changing the entry view.
 
+Both tabs show the compact worker and business posting cards to everyone, signed in or out. Hiring leads on Workers; worker posting leads on Jobs. Stack on phones, use two equal columns on desktop, and keep account management in the header.
+
+Expanded public ads stay within one continuous ticket, with matching header/body edges and inner padding, a dashed separator, and wrapping metadata/actions. Never put the expanded copy in a narrower nested card.
+
 My account/My business stay full screens, with a short blue identity hero and a sand “Post a job opening” action. Group contact/profile details into aligned icon rows and keep verification notices within that card. Show job-management actions visibly rather than hiding Edit/Remove behind an ellipsis; retain renewal. Keep logout quiet and separate account deletion into a danger zone with an in-page confirmation, never a browser-blocking popup.
+
+All dialogs use centered viewport overlays rather than bottom sheets, with compact panels and internal scrolling. Keep them centered in the visible area when the mobile keyboard opens; posting/account screens remain full-page.
 
 Verification badges must describe actual verified identities. An email login does not verify the entered business WhatsApp contact, and a different verified phone must not give that contact a verified badge. Accounts without a business profile must not be presented as if they already have one.
 
@@ -42,7 +48,7 @@ Verification badges must describe actual verified identities. An email login doe
 
 Owner-managed secrets (names only): `SESSION_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_IDS`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, optional `WHATSAPP_OTP_TEMPLATE` (default `serve_login`) and `WHATSAPP_OTP_LANG` (default `en`). Replit supplies `DATABASE_URL`. Required sender/provider approval is the owner's external setup; do not block implementation waiting for credentials.
 
-Email is default without a WhatsApp token; WhatsApp becomes default when configured, with email secondary. Missing credentials show delivery unavailable in production, without crashing the app. OTPs are six digits, hashed, five-minute expiry, single-use, max five wrong attempts. Sends: one per identity per 60 seconds, five/hour, 20/IP/hour shared between methods. Normalize emails lowercase and phone numbers to supported international digits.
+Email is the only visible authentication/verification method while Meta is not live. `WHATSAPP_LOGIN_ENABLED` defaults to `false`; hide phone OTP selectors, switches and verification prompts and reject phone OTP requests/verifications server-side. Retain that code and the phone-country/number controls so this one flag can restore the method later. Never hide WhatsApp contact fields on ads/businesses or invalidate existing phone-account sessions. Missing credentials show delivery unavailable in production, without crashing the app. OTPs are six digits, hashed, five-minute expiry, single-use, max five wrong attempts. Sends: one per identity per 60 seconds, five/hour, 20/IP/hour shared between methods. Normalize emails lowercase and phone numbers to supported international digits.
 
 `DEV_FIXED_OTP` defaults on in development only and still requires requesting a code. `000000` is refused in production regardless of settings. A WhatsApp token disables the phone shortcut; a Resend key disables the email shortcut. Never fall back to logging real codes.
 

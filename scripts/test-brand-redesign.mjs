@@ -18,13 +18,15 @@ const fixtureId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const fixture = {
   id: fixtureId, kind: "hiring", category: "cafe", job_title: "Barista", title: "Barista",
   poster_name: "Brand fixture cafe", area: "Salmiya", salary: 240, benefits: ["food"],
-  description: "Presentation-only test fixture.", created_at: new Date().toISOString(),
+  description: "Presentation-only test fixture with a longer description that wraps cleanly on narrow phones.\nA second line checks comfortable spacing and alignment.", age:29, residency_title:"Service crew",
+  created_at: new Date().toISOString(),
   expires_at: new Date(Date.now() + 86400000).toISOString(), whatsapp: "96510000001"
 };
 const fixtureAds = categories.flatMap((category, index) => ["hiring", "seeking"].map((kind, kindIndex) => ({
   ...fixture, id: index === 0 && kindIndex === 0 ? fixtureId :
     `aaaaaaaa-aaaa-4aaa-8aaa-${String(index * 2 + kindIndex + 1).padStart(12, "0")}`,
-  category, kind, whatsapp: kind === "seeking" ? null : fixture.whatsapp
+  category, kind, can_transfer: kind === "seeking" ? ["ready","needs_release","unknown"][index%3] : null,
+  whatsapp: kind === "seeking" ? null : fixture.whatsapp
 })));
 
 for (const { code: language } of LANGS) {
@@ -56,7 +58,7 @@ for (const [front, back] of [["FFFFFF", "0E4C92"], ["14213D", "F2B33D"], ["5A647
 
 const browser = await launchBrowser("generated-artifacts/brand-check");
 try {
-  const { send, evaluate, navigate, until, fill, click, inspect, viewport } = browser;
+  const { send, evaluate, navigate, until, fill, click, inspect, viewport, screenshot } = browser;
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const nativeFetch=window.fetch.bind(window), fixtures=${JSON.stringify(fixtureAds)};
     window.__brandWrites=[];
@@ -91,6 +93,37 @@ try {
       }
       await click("#roleJob");
       await until(`!!document.querySelector('[data-id="${fixtureId}"]')`, "fixture listings");
+      for (const tab of ["#roleWorker", "#roleJob"]) {
+        await click(tab);
+        const options = await evaluate(`(() => {
+          const block=document.querySelector("#postingOptions");
+          const cards=[...block.children].map(el=>{
+            const r=el.getBoundingClientRect();
+            const copy=el.querySelector("[data-posting-copy]");
+            return {id:el.id,x:r.x,y:r.y,w:r.width,h:r.height,visible:!!el.getClientRects().length,
+              fits:el.scrollWidth<=el.clientWidth+1 && copy.scrollWidth<=copy.clientWidth+1,
+              copy:copy.textContent,icon:!!el.querySelector("svg")};
+          });
+          return {cards,duplicates:document.querySelectorAll("#postBtn,#workerInviteBtn").length,
+            oldActions:!!document.querySelector("#workerInvite,#myBusinessBtn"),dir:document.documentElement.dir};
+        })()`);
+        assert.equal(options.duplicates,2);
+        assert.equal(options.oldActions,false,"Obsolete home actions must not remain.");
+        assert.equal(options.cards[0].id,tab==="#roleWorker"?"postBtn":"workerInviteBtn");
+        assert.ok(options.cards.every(card=>card.visible&&card.fits&&card.icon&&card.h>=48));
+        assert.ok(Math.abs(options.cards[0].w-options.cards[1].w)<1);
+        assert.equal(options.dir,language==="ar"?"rtl":"ltr");
+        const hiring=options.cards.find(card=>card.id==="postBtn");
+        const worker=options.cards.find(card=>card.id==="workerInviteBtn");
+        assert.equal(hiring.copy,language==="ar"?"تبحث عن موظف؟ انشر وظيفة":"Hiring? Post a job opening");
+        assert.equal(worker.copy,language==="ar"?"تبحث عن عمل؟ انشر مجاناً خلال دقيقة":"Looking for work? Post free in 1 minute");
+        if(width===375){
+          assert.ok(options.cards.every(card=>card.h<=64),"Mobile options must stay compact.");
+          assert.ok(options.cards[1].y>=options.cards[0].y+options.cards[0].h,"Mobile options stack without overlap.");
+        }else{
+          assert.ok(Math.abs(options.cards[0].y-options.cards[1].y)<1,"Desktop options share a row.");
+        }
+      }
       await inspect("brand home", language, width);
       const sizing = await evaluate(`({
         hero:parseFloat(getComputedStyle(document.querySelector(".hero-title")).fontSize),
@@ -133,6 +166,67 @@ try {
       assert.deepEqual(await evaluate("window.__brandWrites"), [], "Browsing/filtering must not send messages or mutate ads.");
     }
   }
+  for (const width of [375,390]) {
+    await viewport(width);
+    for (const {code:language} of LANGS) {
+      await navigate(`${origin}/?lang=${language}&tab=workers`);
+      await until('document.querySelectorAll("#list .ticket-meta .transfer-pill").length===7',"worker transfer meta rows");
+      for (const expanded of [false,true]) {
+        if(expanded) await click(`[data-id="${fixtureAds.find(ad=>ad.kind==="seeking").id}"]`);
+        const pills=await evaluate(`([...document.querySelectorAll("#list .ticket-meta .transfer-pill")].map(pill=>{
+          const rect=pill.getBoundingClientRect(),meta=pill.closest(".ticket-meta"),time=meta.querySelector("time");
+          const toggle=pill.closest(".head").querySelector(".listing-chevron");
+          const overlaps=el=>{const r=el.getBoundingClientRect();return Math.min(rect.right,r.right)-Math.max(rect.left,r.left)>1&&Math.min(rect.bottom,r.bottom)-Math.max(rect.top,r.top)>1};
+          return {text:pill.textContent,nowrap:getComputedStyle(pill).whiteSpace==="nowrap",
+            fits:pill.scrollWidth<=pill.clientWidth+1,collides:overlaps(time)||overlaps(toggle)};
+        }))`);
+        assert.ok(pills.every(pill=>pill.nowrap&&pill.fits&&!pill.collides),JSON.stringify(pills));
+        const expected=language==="ar"?["قابلة للتحويل","تحتاج تنازل","اسأل"]:["✓ Transferable","Needs release","Transfer: ask"];
+        assert.ok(expected.every(text=>pills.some(pill=>pill.text===text)));
+        await inspect("worker transfer badges",language,width);
+      }
+    }
+  }
+  for(const width of [375,390,1280]){
+    await viewport(width);
+    for(const {code:language} of LANGS){
+      for(const kind of ["hiring","seeking"]){
+        const id=fixtureAds.find(ad=>ad.kind===kind).id;
+        await navigate(`${origin}/?lang=${language}&tab=${kind==="hiring"?"jobs":"workers"}`);
+        await until(`!!document.querySelector('[data-id="${id}"]')`,"ticket ready");
+        await click(`[data-id="${id}"]`);
+        await until(`!!document.querySelector('#ad-${id} .detail')&&!document.querySelector('#ad-${id}').getAnimations({subtree:true}).length`,"expanded ticket settled");
+        const geometry=await evaluate(`(() => {
+          const card=document.getElementById("ad-${id}"),head=card.querySelector(".head"),detail=card.querySelector(".detail");
+          const rect=el=>el.getBoundingClientRect(),a=rect(card),h=rect(head),d=rect(detail);
+          const title=rect(card.querySelector(".ticket-copy strong")),description=card.querySelector(".detail-description"),p=rect(description);
+          const controls=[...detail.querySelector(".acts").children].map(rect);
+          const overlaps=controls.some((r,i)=>controls.slice(i+1).some(s=>Math.min(r.right,s.right)-Math.max(r.left,s.left)>1&&Math.min(r.bottom,s.bottom)-Math.max(r.top,s.top)>1));
+          return {sameEdges:Math.abs(a.left-h.left)<1&&Math.abs(a.right-h.right)<1&&Math.abs(d.left-h.left)<1&&Math.abs(d.right-h.right)<1,
+            continuous:Math.abs(d.top-h.bottom)<1,aligned:Math.abs(document.dir==="rtl"?title.right-p.right:title.left-p.left)<1,
+            direction:getComputedStyle(description).textAlign,
+            border:getComputedStyle(detail).borderTopWidth,shadow:getComputedStyle(detail).boxShadow,
+            perforation:!!detail.querySelector(":scope>.ticket-perf"),overlaps,
+            controlsFit:controls.every(r=>r.left>=d.left&&r.right<=d.right&&r.height>=44)};
+        })()`);
+        assert.equal(geometry.sameEdges,true,JSON.stringify(geometry));
+        assert.equal(geometry.continuous,true,JSON.stringify(geometry));
+        assert.equal(geometry.aligned,true,JSON.stringify(geometry));
+        assert.equal(geometry.direction,language==="ar"?"right":"left");
+        assert.equal(geometry.border,"0px");assert.equal(geometry.shadow,"none");
+        assert.ok(geometry.perforation&&geometry.controlsFit&&!geometry.overlaps,JSON.stringify(geometry));
+        await inspect("continuous expanded "+kind+" ticket",language,width);
+        await screenshot(`expanded-${kind}-${language}-${width}`);
+        await click(`[data-id="${id}"]`);
+        await until(`!document.querySelector('#ad-${id} .detail,#ad-${id} .ticket-collapse-ghost')&&!document.querySelector('#ad-${id}').getAnimations().length`,"collapsed ticket settled");
+        assert.equal(await evaluate(`document.querySelector('[data-id="${id}"]').getAttribute("aria-expanded")`),"false");
+      }
+    }
+  }
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await click(`[data-id="${fixtureAds.find(ad=>ad.kind==="seeking").id}"]`);
+  assert.equal(await evaluate('document.querySelector("#list .ad .detail").closest(".ad").getAnimations({subtree:true}).length'),0);
+  await send("Emulation.setEmulatedMedia",{features:[]});
   await navigate(`${origin}/?lang=en&report=${fixtureId}`);
   await until(`!!document.querySelector('[data-id="${fixtureAds.find(ad=>ad.kind==="seeking").id}"]')`, "report-link navigation");
   assert.deepEqual(await evaluate("window.__brandWrites"), [], "A GET URL must never automatically report an ad.");
@@ -156,7 +250,7 @@ try {
   for (const path of ["/privacy", "/missing-brand-page", "/a/sample-job-01", "/a/sample-worker-01"]) {
     const response = await fetch(`${origin}${path}`);
     if (path.startsWith("/a/sample-") && response.status === 404) continue; // Samples may be disabled; account journeys create real fixtures.
-    for (const width of [375, 1280]) {
+    for (const width of [375, 390, 1280]) {
       await viewport(width);
       for (const { code: language } of LANGS) {
         await navigate(`${origin}${path}?lang=${language}`);

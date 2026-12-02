@@ -1,17 +1,17 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=languages-1";
-import { STRINGS } from "./i18n.js?v=samples-1";
-import { createEmployerUi } from "./employer.js?v=confirmations-2";
+import { STRINGS } from "./i18n.js?v=email-only-1";
+import { createEmployerUi } from "./employer.js?v=email-only-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=account-2";
 import { requestApi } from "./api.js?v=launch-2";
-import { categoryIcon, renderAdTicket, bilingualHeadingContent } from "./brand.js?v=samples-1";
+import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=transfer-pill-1";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=worker-flow-1";
 import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=worker-flow-2";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
-import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=account-2";
-import { confirmAction } from "./confirmation.js?v=confirmations-2";
+import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=email-only-1";
+import { confirmAction } from "./confirmation.js?v=centered-modal-1";
 import {
   composeInternationalPhone,
   countryByDialCode,
@@ -168,7 +168,7 @@ function applyLang() {
   fillJobs(keep.cat); f.job_title.value = keep.job;
   fillSelect(f.area, AREAS, areaLabel, null); f.area.value = keep.area;
   $("benefitBoxes").innerHTML = BENEFITS.map(b => `<label><input type="checkbox" name="b_${b}"${keep.ben.includes(b) ? " checked" : ""}><span class="cap">${esc(sub("benefits", b))}</span></label>`).join("");
-  $("transferRadios").innerHTML = TRANSFER.map(v => `<label><input type="radio" name="can_transfer" value="${v}"${keep.tr === v ? " checked" : ""}>${esc(sub("transfer", v))}</label>`).join("");
+  $("transferRadios").innerHTML = TRANSFER.map(v => `<label><input type="radio" name="can_transfer" value="${v}"${keep.tr === v ? " checked" : ""}><span class="transfer-option-copy">${esc(sub("transfer", v))}</span></label>`).join("");
   const formKind = state.formKind;
   renderSide();
   if (!$("post").hidden) state.formKind = formKind;
@@ -432,13 +432,8 @@ function renderSide() {
   $("roleWorker").setAttribute("aria-label", t("roleWorker"));
   $("browseHeading").innerHTML = bilingualHeadingContent(hiring ? "Jobs" : "Workers", hiring ? "وظائف" : "عمال");
   $("intro").textContent = t(hiring ? "introJob" : "introWorker");
-  // On the jobs side you post yourself as available; on the workers side you post a job opening.
+  // Both posting routes stay available; the selected tab only changes their order.
   state.formKind = "hiring";
-  $("postBtn").textContent = t("postHiring");
-  $("postBtn").classList.remove("outline");
-  $("workerInvite").hidden = !hiring || employerUi.authenticated;
-  $("myBusinessBtn").hidden = hiring || !employerUi.business;
-  $("myBusinessBtn").textContent = employerUi.text("myBusiness");
   updateAccountButton();
   fillSelect($("catFilter"), CAT_KEYS, catLabel, t("allTypes"));
   $("catFilter").value = state.cat;
@@ -484,8 +479,6 @@ function render() {
     const job = jobLabel(a.job_title);
     const msg = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: a.poster_name, cat: job });
     const share = t("shareMsg", { title: job, area: areaLabel(a.area), url: adUrl(a.id) });
-    const ben = hiring && a.benefits?.length ? t("benefitsPlus", { list: benefitsText(a.benefits) }) : "";
-    const xfer = !hiring && a.can_transfer ? `<span class="xfer xfer-${esc(a.can_transfer)}">${esc(sub("transferBadge", a.can_transfer))}</span>` : "";
     const phoneFact = !sample && a.whatsapp
       ? `<span class="num" dir="ltr">${esc(sample ? t("sampleNumber", { number: a.whatsapp }) : formatInternationalPhone(a.whatsapp))}</span>`
       : "";
@@ -503,19 +496,30 @@ function render() {
     const ticket = renderAdTicket(a, { language: state.lang, title: job, area: areaLabel(a.area), business: a.poster_name,
       posted: ago(a.created_at), categoryLabel: catLabel(a.category) || categoryNames[a.category] || a.category,
       salaryLabel: state.lang === "ar" ? "د.ك / شهرياً" : state.lang === "ur" ? "د.ک / ماہ" : state.lang === "tl" ? "KD / buwan" : "KD / month",
-      salaryMissing, sampleLabel: t("sampleBadge"), statusLabel: xfer ? sub("transferBadge", a.can_transfer) : "" });
+      salaryMissing, sampleLabel: t("sampleBadge") });
+    const detailFacts = [
+      `<span class="detail-fact" dir="auto">${esc(a.poster_name)}</span>`,
+      a.age ? `<span class="detail-fact">${esc(t("ageFact", { n: a.age }))}</span>` : "",
+      `<span class="detail-fact">${esc(areaLabel(a.area))}</span>`,
+      !hiring ? renderTransferBadge(a.can_transfer, state.lang) : "",
+      a.residency_title ? `<span class="listing-chip residency-fact">${esc(t("residencyFact", { t: a.residency_title }))}</span>` : "",
+      phoneFact
+    ].filter(Boolean).join("");
     return `<li class="ad ${hiring ? "ad-hiring" : "ad-seeking"}" id="ad-${esc(a.id)}">
       <button class="head" data-id="${esc(a.id)}" aria-expanded="${open}">
         <span class="main">${ticket}</span>
         <span class="listing-chevron" aria-hidden="true">${open ? "−" : "+"}</span>
       </button>
       ${open ? `<div class="detail">
-        <p dir="auto">${esc(a.description)}</p>
-        <div class="facts"><span dir="auto">${esc(a.poster_name)}</span>${a.age ? ` · ${esc(t("ageFact", { n: a.age }))}` : ""} · ${esc(areaLabel(a.area))}${a.salary ? ` · <span class="iso">${esc(t("payMonth", { n: a.salary }))}${ben ? " " + esc(ben) : ""}</span>` : ben ? ` · ${esc(ben)}` : ""}${a.residency_title ? ` · ${esc(t("residencyFact", { t: a.residency_title }))}` : ""}${phoneFact ? ` · ${phoneFact}` : ""}</div>
+        <div class="ticket-perf" aria-hidden="true"></div>
+        <div class="detail-content">
+        <p class="detail-description" dir="auto">${esc(a.description)}</p>
+        <div class="facts detail-meta">${detailFacts}</div>
         <div class="acts">
           ${contactAction}
           ${sample ? "" : `<a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">${esc(t("share"))}</a>`}
           ${sample ? "" : `<button class="link" data-report="${esc(a.id)}"${state.reported.has(String(a.id)) ? " disabled" : ""}>${esc(t(state.reported.has(String(a.id)) ? "reported" : "report"))}</button>`}
+        </div>
         </div>
       </div>` : ""}
     </li>`;
@@ -595,17 +599,19 @@ function renderForm() {
     initializePhoneControl($("workerContactControl"));
     $("workerContactControl").dataset.initialized = "true";
   }
-  if (!state.workerOtpSent && !state.workerAuthVisible) state.workerMethod = employerUi.defaultMethod || "phone";
+  if (!state.workerOtpSent && !state.workerAuthVisible) state.workerMethod = employerUi.defaultMethod || "email";
+  if (!employerUi.whatsappLoginEnabled) state.workerMethod = "email";
   $("workerLoginMethod").value = state.workerMethod;
   $("workerLoginEmailLabel").hidden = state.workerMethod !== "email" || state.workerOtpSent;
   $("workerLoginPhoneControl").closest("label").hidden = state.workerMethod === "email" || state.workerOtpSent;
-  $("workerLoginMethod").closest("label").hidden = state.workerOtpSent;
-  $("workerSwitchMethod").hidden = state.workerOtpSent;
+  $("workerLoginMethod").closest("label").hidden = state.workerOtpSent || !employerUi.whatsappLoginEnabled;
+  $("workerSwitchMethod").hidden = state.workerOtpSent || !employerUi.whatsappLoginEnabled;
   $("workerSwitchMethod").textContent = LAUNCH_STRINGS[state.lang]?.[state.workerMethod === "email" ? "usePhone" : "useEmail"] || LAUNCH_STRINGS.en[state.workerMethod === "email" ? "usePhone" : "useEmail"];
   $("workerLoginMethod").querySelector('[value="email"]').textContent = t("methodEmail");
   $("workerLoginMethod").querySelector('[value="phone"]').textContent = t("methodPhone");
   $("workerAuthIntro").textContent = t(state.workerMethod === "email" ? "signInIntroEmail" : "signInIntroPhone");
   $("workerCodeIntro").textContent = t(state.workerMethod === "email" ? "codeSentEmail" : "codeSentPhone");
+  $("workerChangeNumber").textContent = t(state.workerMethod === "email" ? "changeEmail" : "changeNumber");
   $("workerSendCode").textContent = t(state.workerMethod === "email" ? "getCodeEmail" : "sendCode");
   const methodAvailable = state.workerMethod === "email" ? employerUi.emailLoginAvailable : employerUi.phoneLoginAvailable;
   $("workerMethodAvailability").hidden = methodAvailable;
@@ -701,7 +707,7 @@ async function displayAdError(error) {
   if (error.message === "login_required" && state.formKind === "seeking") {
     await employerUi.refresh().catch(() => {});
     state.workerAuthVisible = true;
-    state.workerMethod = employerUi.defaultMethod || "phone";
+    state.workerMethod = employerUi.defaultMethod || "email";
     state.workerOtpSent = false;
     renderForm();
     (state.workerMethod === "email" ? $("workerLoginEmail") : $("workerLoginPhone")).focus();
@@ -792,9 +798,9 @@ async function submit(e) {
   }
   if (state.formKind === "seeking" && !employerUi.authenticated) {
     state.workerAuthVisible = true;
-    state.workerMethod = employerUi.defaultMethod || "phone";
+    state.workerMethod = employerUi.defaultMethod || "email";
     renderForm();
-    $("workerLoginPhone").focus({ preventScroll: true });
+    (state.workerMethod === "email" ? $("workerLoginEmail") : $("workerLoginPhone")).focus({ preventScroll: true });
     $("workerInlineAuth").scrollIntoView({ block: "center", behavior: "smooth" });
     return;
   }
@@ -808,7 +814,7 @@ async function submit(e) {
 
 async function requestWorkerCode() {
   const form = $("form");
-  const method = $("workerLoginMethod").value;
+  const method = employerUi.whatsappLoginEnabled ? $("workerLoginMethod").value : "email";
   state.workerMethod = method;
   const countryCode = form.elements.worker_phone_country.value;
   const country = countryByDialCode(countryCode);
@@ -931,9 +937,11 @@ function updateAccountButton() {
   const button = $("accountBtn");
   if (!button) return;
   button.textContent = t(employerUi?.authenticated ? "myAccount" : "signIn");
-  $("postBtn").textContent = t("postHiring");
-  $("workerInvite").hidden = state.kind !== "hiring" || employerUi.authenticated;
-  $("myBusinessBtn").hidden = state.kind === "hiring" || !employerUi.business;
+  $("postBtn").querySelector("[data-posting-copy]").textContent = t("postingHiring");
+  $("workerInviteBtn").querySelector("[data-posting-copy]").textContent = t("postingWorker");
+  const options = $("postingOptions");
+  const leadingAction = $(state.kind === "hiring" ? "workerInviteBtn" : "postBtn");
+  if (options.firstElementChild !== leadingAction) options.prepend(leadingAction);
 }
 
 function renderMyAds() {
@@ -944,12 +952,12 @@ function renderMyAds() {
     lang: state.lang,
     phone: employerUi.phone,
     email: employerUi.email,
-    phoneFormat: formatInternationalPhone
+    phoneFormat: formatInternationalPhone, whatsappLoginEnabled: employerUi.whatsappLoginEnabled
   });
   const verifyNotice = $("workerPhoneVerificationNotice");
-  verifyNotice.hidden = Boolean(employerUi.phone);
+  verifyNotice.hidden = !employerUi.whatsappLoginEnabled || Boolean(employerUi.phone);
   $("workerPhoneVerifySlot").append(linkPhoneButton);
-  linkPhoneButton.hidden = !employerUi.authenticated || Boolean(employerUi.phone);
+  linkPhoneButton.hidden = !employerUi.whatsappLoginEnabled || !employerUi.authenticated || Boolean(employerUi.phone);
   linkPhoneButton.textContent = accountText(state.lang, "verifyCompact");
   $("myAdsList").innerHTML = renderWorkerAds({
     ads: rows, lang: state.lang, labels: employerUi.text,
@@ -1199,9 +1207,36 @@ $("list").addEventListener("click", e => {
   const r = e.target.closest("[data-report]"); if (r) return report(r.dataset.report);
   const h = e.target.closest("[data-id]"); if (!h) return;
   const id = h.dataset.id;
+  const snapshots = [...new Set([state.open, id].filter(Boolean))].map(key => {
+    const card = document.getElementById("ad-" + key);
+    return card ? { key, height: card.getBoundingClientRect().height, detail: card.querySelector(".detail")?.cloneNode(true) } : null;
+  }).filter(Boolean);
   state.open = String(state.open) === id ? null : state.ads.find(a => String(a.id) === id)?.id ?? null;
   try { history.replaceState(null, "", state.open ? "#ad-" + state.open : location.pathname + location.search); } catch {}
   render();
+  document.getElementById("ad-" + id)?.querySelector(".head")?.focus({ preventScroll: true });
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const snapshot of snapshots) {
+    const card = document.getElementById("ad-" + snapshot.key);
+    if (!card?.animate) continue;
+    const height = card.getBoundingClientRect().height;
+    if (Math.abs(height - snapshot.height) < 1) continue;
+    let ghost;
+    if (snapshot.detail && !card.querySelector(".detail")) {
+      ghost = snapshot.detail;
+      ghost.className = "ticket-collapse-ghost";
+      ghost.inert = true;
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.style.pointerEvents = "none";
+      ghost.querySelectorAll("a,button,input,select,textarea,[tabindex]").forEach(node => node.tabIndex = -1);
+      card.append(ghost);
+    }
+    const content = ghost || card.querySelector(".detail");
+    content?.animate(ghost ? [{opacity:1},{opacity:0}] : [{opacity:0},{opacity:1}], {duration:180});
+    const animation = card.animate([{height:snapshot.height+"px"},{height:height+"px"}],
+      {duration:200,easing:"ease-in-out",fill:"forwards"});
+    animation.finished.catch(() => {}).finally(() => { ghost?.remove(); animation.cancel(); });
+  }
 });
 $("postBtn").addEventListener("click", () => {
   state.formKind = "hiring";
@@ -1212,7 +1247,6 @@ $("postBtn").addEventListener("click", () => {
   state.workerStep = 0;
   show("post");
 });
-$("myBusinessBtn").addEventListener("click", () => openEmployer("manage"));
 $("accountBtn").addEventListener("click", () => {
   if (!employerUi.authenticated) return openEmployer("account");
   if (employerUi.business) {
@@ -1251,9 +1285,10 @@ $("workerChangeNumber").addEventListener("click", () => {
   $("workerAuthError").textContent = "";
   clearInlineErrors($("workerInlineAuth"));
   renderForm();
-  $("workerLoginPhone").focus();
+  (state.workerMethod === "email" ? $("workerLoginEmail") : $("workerLoginPhone")).focus();
 });
 $("workerLoginMethod").addEventListener("change", event => {
+  if (!employerUi.whatsappLoginEnabled) { event.target.value = "email"; state.workerMethod = "email"; return; }
   state.workerMethod = event.target.value;
   $("workerLoginEmailLabel").hidden = state.workerMethod !== "email";
   $("workerLoginPhoneControl").closest("label").hidden = state.workerMethod === "email";

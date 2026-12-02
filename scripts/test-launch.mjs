@@ -31,7 +31,7 @@ async function start(overrides = {}, mock = false) {
   const port = await unusedPort(), origin = `http://127.0.0.1:${port}`, deliveries = [];
   const child = spawn(process.execPath, [...(mock ? ["--import","./scripts/mock-delivery.mjs"] : []), "server/index.js"], {
     env: {...process.env,PORT:String(port),NODE_ENV:"development",REPLIT_DEPLOYMENT:"",DEV_FIXED_OTP:"on",SAMPLE_DATA:"off",
-      WHATSAPP_TOKEN:"",WHATSAPP_PHONE_NUMBER_ID:"",RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:"",ADMIN_IDS:`${adminEmail},${adminPhone}`,...overrides},
+      WHATSAPP_LOGIN_ENABLED:"true",WHATSAPP_TOKEN:"",WHATSAPP_PHONE_NUMBER_ID:"",RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:"",ADMIN_IDS:`${adminEmail},${adminPhone}`,...overrides},
     stdio: ["ignore","pipe","pipe",...(mock ? ["ipc"] : [])]
   });
   const server = { child, origin, deliveries, output: "" }; children.push(server);
@@ -160,6 +160,29 @@ try {
   // Contact becomes verified only after verifying that exact number, never from email alone.
   await api(reLogin,`/api/ads/${workerAd}`,"PUT",{...changed,whatsapp:linkedPhone});
   assert.equal((await pool.query("select whatsapp_verified from ads where id=$1",[workerAd])).rows[0].whatsapp_verified,true);
+
+  // Archiving phone OTP must not revoke or reinterpret existing phone sessions.
+  const pendingPhone=phone();
+  await api(visitor,"/api/account/otp/request","POST",{method:"phone",phone:pendingPhone});
+  const archived=await start({WHATSAPP_LOGIN_ENABLED:"false"});
+  const archivedVisitor=client(archived);
+  const archivedStatus=(await api(archivedVisitor,"/api/account/me")).result;
+  assert.equal(archivedStatus.whatsappLoginEnabled,false);
+  assert.equal(archivedStatus.defaultMethod,"email");
+  assert.equal(archivedStatus.phoneLoginAvailable,false);
+  assert.equal(archivedStatus.devFixedOtp,false);
+  await api(archivedVisitor,"/api/account/otp/request","POST",{method:"phone",phone:pendingPhone},503);
+  await api(archivedVisitor,"/api/account/otp/verify","POST",{method:"phone",phone:pendingPhone,code:"000000"},503);
+  const preserved={...reLogin,server:archived};
+  assert.equal((await api(preserved,"/api/account/me")).result.id,workerMe.id);
+  await api(preserved,`/api/account/ads/${workerAd}`);
+  await api(preserved,"/api/account/otp/request","POST",{method:"phone",phone:pendingPhone,link:true},503);
+  const phoneOnly={...phoneVisitor,server:archived};
+  assert.equal((await api(phoneOnly,"/api/account/me")).result.phone,contact);
+  const archivedEmail=client(archived);
+  await login(archivedEmail,"email",email("email-only"));
+  const archivedAd=(await api(archivedEmail,"/api/ads","POST",adInput("seeking",phone()),201)).result;
+  assert.ok(archivedAd.id,"Email-only workers still publish with a separate WhatsApp contact.");
 
   await api(visitor,"/api/admin/ads","GET",undefined,401);
   await api(stranger,"/api/admin/ads","GET",undefined,403);

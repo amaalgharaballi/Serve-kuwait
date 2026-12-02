@@ -22,7 +22,7 @@ const origin = `http://localhost:${appPort}`;
 const appServer = spawn(process.execPath, ["server/index.js"], { env: {
   ...process.env, PORT: String(appPort), NODE_ENV: "development", REPLIT_DEPLOYMENT: "",
   SESSION_SECRET: randomUUID(), // Keep persistent IP rate-limit budgets isolated between test runs.
-  DEV_FIXED_OTP: "on", SAMPLE_DATA: "on", WHATSAPP_TOKEN: "", WHATSAPP_PHONE_NUMBER_ID: "",
+  DEV_FIXED_OTP: "on", SAMPLE_DATA: "on", WHATSAPP_LOGIN_ENABLED:"true", WHATSAPP_TOKEN: "", WHATSAPP_PHONE_NUMBER_ID: "",
   RESEND_API_KEY: "", resend_api_key: "", EMAIL_FROM: "", ADMIN_IDS: ""
 }, stdio: "ignore" });
 try {
@@ -176,13 +176,30 @@ async function inspectLayout(label, language, width) {
 async function checkLayout(label, menuSelector) {
   if (process.env.SKIP_LAYOUT_CHECKS === "1") return;
   if (process.env.LAYOUT_LABELS && !process.env.LAYOUT_LABELS.split(",").includes(label)) return;
-  for (const width of [375, 1280]) {
+  for (const width of (label==="worker about and optional details" ? [375,390,1280] : [375,1280])) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: width === 375 ? 812 : 900, deviceScaleFactor: 1, mobile: width === 375 });
     for (const { code: language } of LANGS) {
       await fill("#lang", language);
       await wait(60);
       if (menuSelector) await click(menuSelector);
       await inspectLayout(label, language, width);
+      if(label==="worker about and optional details"){
+        const options=await evaluate(`(() => {
+          const group=document.querySelector("#transferRadios"),saved=group.querySelector(":checked")?.value;
+          const rows=[...group.querySelectorAll("label")].map(label=>{
+            const input=label.querySelector("input"),copy=label.querySelector(".transfer-option-copy");
+            const r=label.getBoundingClientRect(),i=input.getBoundingClientRect(),c=copy.getBoundingClientRect();
+            label.click();
+            return {wide:Math.abs(r.width-group.getBoundingClientRect().width)<1,tall:r.height>=48,
+              fits:copy.scrollWidth<=copy.clientWidth+1,
+              aligned:document.dir==="rtl"?c.right<=i.left:c.left>=i.right,works:input.checked};
+          });
+          if(saved)group.querySelector('input[value="'+saved+'"]').checked=true;
+          return rows;
+        })()`);
+        assert.equal(options.length,3);
+        assert.ok(options.every(row=>row.wide&&row.tall&&row.fits&&row.aligned&&row.works),JSON.stringify(options));
+      }
       if (menuSelector) await evaluate("document.querySelector('.ad-menu[open]').open = false");
     }
   }
@@ -224,7 +241,14 @@ async function checkSignedInJobActions(hasProfile) {
     await fill("#lang", code);
     for (const tab of ["#roleJob", "#roleWorker"]) {
       await click(tab);
-      assert.equal(await evaluate('document.querySelector("#postBtn").textContent'), expected);
+      const hiringCopy = code === "ar" ? "تبحث عن موظف؟ انشر وظيفة" : "Hiring? Post a job opening";
+      assert.equal(await evaluate('document.querySelector("#postBtn [data-posting-copy]").textContent'), hiringCopy);
+      assert.equal(await evaluate(`document.querySelector("#postingOptions").firstElementChild.id`), tab === "#roleWorker" ? "postBtn" : "workerInviteBtn");
+      assert.equal(await evaluate('["postBtn","workerInviteBtn"].every(id=>document.getElementById(id).getClientRects().length>0)'), true, "Both posting actions remain available after sign-in.");
+      await click("#workerInviteBtn");
+      await until('!document.querySelector("#post").hidden && document.querySelector("[data-worker-step=\\"0\\"]").getClientRects().length>0', "worker posting remains available after sign-in");
+      await click("#home");
+      await click(tab);
       await click("#postBtn");
       if (hasProfile) {
         await until('!document.querySelector("#post").hidden', "signed-in job form");
@@ -303,7 +327,7 @@ try {
     await fill("#lang", language);
     await evaluate(`(() => {
       window.__confirmationResult = "waiting";
-      import("/confirmation.js?v=confirmations-2").then(({confirmAction}) => {
+      import("/confirmation.js?v=centered-modal-1").then(({confirmAction}) => {
         confirmAction({title:"Confirm <test>",message:"Literal <img src=x> must stay text.",confirmLabel:"Remove",cancelLabel:"Cancel",lang:${JSON.stringify(language)},trigger:document.querySelector("#accountBtn")})
           .then(value => window.__confirmationResult=value);
       });
@@ -314,7 +338,7 @@ try {
     await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
     assert.equal(await evaluate('document.activeElement.dataset.confirm'),"accept");
     assert.equal(await evaluate('document.querySelector("#confirmActionDialog img")'), null);
-    await evaluate('import("/confirmation.js?v=confirmations-2").then(({confirmAction})=>confirmAction({})).then(value=>window.__duplicateConfirmation=value)');
+    await evaluate('import("/confirmation.js?v=centered-modal-1").then(({confirmAction})=>confirmAction({})).then(value=>window.__duplicateConfirmation=value)');
     assert.equal(await evaluate("window.__duplicateConfirmation"), false, "Repeated clicks must not open a second confirmation.");
     await inspectLayout("account confirmation", language, 375);
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -324,7 +348,7 @@ try {
   }
   await evaluate(`(()=>{const host=document.createElement("dialog");host.id="nestedTestDialog";
     host.innerHTML='<button id="nestedTestTrigger" type="button">Nested action</button>';document.body.append(host);host.showModal();
-    import("/confirmation.js?v=confirmations-2").then(({confirmAction})=>confirmAction({title:"Nested confirmation",message:"Keep the original dialog open.",confirmLabel:"Remove",cancelLabel:"Cancel",trigger:document.querySelector("#nestedTestTrigger")}))
+    import("/confirmation.js?v=centered-modal-1").then(({confirmAction})=>confirmAction({title:"Nested confirmation",message:"Keep the original dialog open.",confirmLabel:"Remove",cancelLabel:"Cancel",trigger:document.querySelector("#nestedTestTrigger")}))
       .then(value=>window.__nestedConfirmation=value);})()`);
   await until('document.querySelector("#confirmActionDialog")?.open',"confirmation above an existing dialog");
   await click('#confirmActionDialog [data-confirm="cancel"]');
@@ -553,10 +577,10 @@ try {
   await click("#roleWorker");
   await checkLayout("employer worker home");
   assert.equal(await evaluate(`(() => {
-    const primary=document.querySelector("#postBtn").getBoundingClientRect(), secondary=document.querySelector("#myBusinessBtn").getBoundingClientRect();
+    const primary=document.querySelector("#postBtn").getBoundingClientRect(), secondary=document.querySelector("#workerInviteBtn").getBoundingClientRect();
     return Math.abs(primary.width-secondary.width)<1 && Math.abs(primary.height-secondary.height)<1;
-  })()`), true, "Employer home actions should have matching dimensions.");
-  await click("#myBusinessBtn");
+  })()`), true, "Posting options should have matching dimensions.");
+  await click("#accountBtn");
   await until('!document.querySelector("#myBusiness").hidden', "return to business screen");
   await checkLayout("employer job actions");
   const employerPageData = await evaluate(`Promise.all([fetch("/api/account/me").then(r=>r.json()),fetch("/api/employer/ads").then(r=>r.json())]).then(([me,data])=>({slug:me.business.slug,id:data.ads.find(ad=>ad.description.startsWith(${JSON.stringify(marker)})).id}))`);

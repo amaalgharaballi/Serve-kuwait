@@ -5,6 +5,8 @@ import { appendCookie, getClientIp, isProduction, issueCsrfToken, keyedHash, rea
 
 const COOKIE = "sk_employer_session";
 const PHONE = "phone";
+// Archive only authentication/verification; WhatsApp ad contacts remain available.
+export const whatsappLoginEnabled = String(process.env.WHATSAPP_LOGIN_ENABLED || "false").trim().toLowerCase() === "true";
 export const normalizeEmail = value => {
   const email = String(value || "").trim().toLowerCase();
   return email.length <= 254 && /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(email) &&
@@ -14,11 +16,13 @@ const has = name => Boolean(String(process.env[name] || "").trim());
 const phoneReady = () => has("WHATSAPP_TOKEN") && has("WHATSAPP_PHONE_NUMBER_ID");
 const emailReady = () => hasResendApiKey() && has("EMAIL_FROM");
 export function devOtpEnabled(method = PHONE) {
+  if (method === PHONE && !whatsappLoginEnabled) return false;
   const setting = String(process.env.DEV_FIXED_OTP || "").trim().toLowerCase();
   return !isProduction() && !(method === "email" ? hasResendApiKey() : has("WHATSAPP_TOKEN")) &&
     ["", "1", "true", "on"].includes(setting);
 }
 export const methodAvailable = method => Boolean(process.env.SESSION_SECRET) &&
+  (method !== PHONE || whatsappLoginEnabled) &&
   ((method === "email" ? emailReady() : phoneReady()) || devOtpEnabled(method));
 const sessionCookie = token => `${COOKIE}=${token}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax`;
 const clearSessionCookie = () => `${COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
@@ -97,6 +101,7 @@ export function createAccountService(pool, { getBusiness }) {
 
   async function createOtp(req, res, body, sendJson) {
     const { method, value } = identifier(body);
+    if (method === PHONE && !whatsappLoginEnabled) return sendJson(res, 503, { error: "login_coming_soon", field: "phone" });
     if (!value) return sendJson(res, 400, { error: `${method}_invalid`, field: method });
     if (!methodAvailable(method)) return sendJson(res, 503, { error: method === "email" ? "email_unavailable" : "login_coming_soon" });
     const linking = body.link === true ? await resolveSession(req) : null;
@@ -161,6 +166,7 @@ export function createAccountService(pool, { getBusiness }) {
 
   async function verifyOtp(req, res, body, sendJson) {
     const { method, value } = identifier(body), code = String(body.code || "");
+    if (method === PHONE && !whatsappLoginEnabled) return sendJson(res, 503, { error: "login_coming_soon", field: "phone" });
     if (!value) return sendJson(res, 400, { error: `${method}_invalid`, field: method });
     const forbiddenFixedCode = code === "000000" && !devOtpEnabled(method);
     if (!/^\d{6}$/.test(code)) {
@@ -254,8 +260,8 @@ export function createAccountService(pool, { getBusiness }) {
       sendJson(res, 200, {
         authenticated: Boolean(account), id: account?.id || null, phone: account?.phone || "", email: account?.email || "",
         business: account?.business || null, isAdmin: isAdmin(account), csrfToken,
-        loginAvailable: methodAvailable(PHONE), phoneLoginAvailable: methodAvailable(PHONE), emailLoginAvailable: methodAvailable("email"),
-        whatsappConfigured: has("WHATSAPP_TOKEN"), defaultMethod: has("WHATSAPP_TOKEN") ? PHONE : "email",
+        loginAvailable: methodAvailable("email") || methodAvailable(PHONE), phoneLoginAvailable: methodAvailable(PHONE), emailLoginAvailable: methodAvailable("email"),
+        whatsappLoginEnabled, whatsappConfigured: has("WHATSAPP_TOKEN"), defaultMethod: whatsappLoginEnabled && has("WHATSAPP_TOKEN") ? PHONE : "email",
         devFixedOtp: devOtpEnabled(PHONE), devFixedEmailOtp: devOtpEnabled("email")
       });
     } else if (req.method === "POST" && url.pathname === "/api/account/otp/request") {

@@ -14,6 +14,8 @@
     "test:ui": "node scripts/test-account-ui.mjs",
     "test:fonts": "node scripts/test-brand-fonts.mjs",
     "test:brand": "node scripts/test-brand-redesign.mjs",
+    "test:modals": "node scripts/test-modal-layout.mjs",
+    "test:email-only": "node scripts/test-email-only.mjs",
     "test:languages": "node scripts/test-languages.mjs",
     "test:launch": "node scripts/test-launch.mjs",
     "test:launch-ui": "node scripts/test-launch-ui.mjs"
