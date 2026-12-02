@@ -1,6 +1,7 @@
 // Shared Serve Kuwait visual primitives. Safe to use from browser and Node SSR.
-import { STRINGS } from "./i18n.js?v=transfer-pill-1";
-import { workerProfileFacts } from "./worker-fields.js?v=worker-flow-1";
+import { STRINGS } from "./i18n.js?v=ad-arabic-1";
+import { workerProfileFacts } from "./worker-fields.js?v=ad-arabic-1";
+import { localizedAdTitle, localizedAdArea, adSalaryLabels } from "./ad-labels.js?v=ad-arabic-1";
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[char]));
@@ -42,9 +43,9 @@ export function ticketTop(ad, language = "en", overrides = {}) {
 }
 
 export function renderAdTicket(ad, {
-  language = "en", title = ad.job_title || ad.title, area = ad.area, business = ad.poster_name,
-  salaryLabel = "KD / month", salaryMissing = "Salary not specified", posted = "", sampleLabel = STRINGS[language]?.sampleBadge || STRINGS.en.sampleBadge,
-  statusLabel = "", categoryLabel = ad.category || "", href = ""
+  language = "en", title = localizedAdTitle(ad, language), area = localizedAdArea(ad.area, language), business = ad.poster_name,
+  salaryLabel = adSalaryLabels(language).salaryLabel, salaryMissing = adSalaryLabels(language).salaryMissing, posted = "", sampleLabel = STRINGS[language]?.sampleBadge || STRINGS.en.sampleBadge,
+  statusLabel = "", categoryLabel = STRINGS[language]?.cats?.[ad.category] || ad.category || "", href = ""
 } = {}) {
   const top = ticketTop(ad, language, { categoryLabel, salaryLabel, salaryMissing });
   const strings = STRINGS[language] || STRINGS.en;

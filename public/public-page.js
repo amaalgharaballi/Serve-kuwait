@@ -1,5 +1,5 @@
 import { requestApi } from "./api.js?v=brand-1";
-import { STRINGS } from "./i18n.js?v=brand-1";
+import { STRINGS } from "./i18n.js?v=ad-arabic-1";
 
 const language = () => document.documentElement.lang;
 const messages = () => STRINGS[language()] || STRINGS.en;

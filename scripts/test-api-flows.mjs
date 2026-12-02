@@ -413,8 +413,8 @@ async function main() {
     assert.equal(simpleOwned.ad.experience_band, "3-5");
     assert.deepEqual(simpleOwned.ad.languages_spoken, ["en", "ar"]);
     const simplePage = await requestWithHost(port, `/a/${simpleId}?lang=ar`, "servekuwait.com");
-    assert.match(simplePage.body, /الخبرة: 3–5 سنة/);
-    assert.match(simplePage.body, /الإنجليزية، العربية/);
+    assert.match(simplePage.body, /خبرة 3–5 سنوات/);
+    assert.match(simplePage.body, /إنجليزي، عربي/);
     assert.doesNotMatch(simplePage.body, new RegExp(seeking.phone), "Optional profile facts must not expose worker contact details.");
     const simpleEdit = await fetch(`${origin}/api/ads/${simpleId}`, {
       method: "PUT", headers: { cookie: seeking.cookie, "content-type": "application/json" },

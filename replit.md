@@ -24,6 +24,8 @@ Only the owner may edit/renew/remove ads or delete the account. Deletion cascade
 
 Only English and Arabic are enabled for now, with Arabic RTL. Keep Urdu and Filipino translation dictionaries unused, not deleted. `ENABLE_EXTRA_LANGUAGES` in `public/config.js` is the single setting to restore them. Disabled `ur`/`tl`/`fil` links and saved preferences fall back to English, not 404. Keep supported phone countries/lengths, approved categories/job titles, scope, no-fee/no-ID validation, 30-day ad duration and per-number posting limits. Keep field-specific localized errors and focus the first invalid field. Account management belongs on full screens; dialogs are for short sign-in/profile tasks.
 
+Fixed ad labels, shared card defaults and ad-page metadata follow the viewer's language, not the ad's original language. Arabic pages must not add an English preset-title subtitle. Keep deliberate bilingual branding and Sample badges. Poster-written titles, notes, names and residency text are not fixed labels: do not translate them by dictionary replacement. Automatic free-text translation/backfill was deferred pending an approved AI connection.
+
 ## Worker posting
 
 Many workers use cheap phones, may have limited English and are posting for the first time. Keep worker posting lightweight and reassuring: a bilingual Jobs-tab invitation, three short steps with large category/job tiles and tap-friendly controls, a real preview and a celebratory free/no-fees reminder. Keep “Post a job opening” primary for signed-in businesses.

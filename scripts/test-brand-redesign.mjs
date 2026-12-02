@@ -181,7 +181,7 @@ try {
             fits:pill.scrollWidth<=pill.clientWidth+1,collides:overlaps(time)||overlaps(toggle)};
         }))`);
         assert.ok(pills.every(pill=>pill.nowrap&&pill.fits&&!pill.collides),JSON.stringify(pills));
-        const expected=language==="ar"?["قابلة للتحويل","تحتاج تنازل","اسأل"]:["✓ Transferable","Needs release","Transfer: ask"];
+        const expected=language==="ar"?["قابلة للتحويل","تحتاج تنازل","اسأل عن التحويل"]:["✓ Transferable","Needs release","Transfer: ask"];
         assert.ok(expected.every(text=>pills.some(pill=>pill.text===text)));
         await inspect("worker transfer badges",language,width);
       }

@@ -1,13 +1,14 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=custom-title-1";
-import { STRINGS } from "./i18n.js?v=custom-title-1";
-import { CUSTOM_JOB_TITLE, hasCustomJobTitle, displayJobTitle } from "./job-titles.js?v=custom-title-1";
+import { STRINGS } from "./i18n.js?v=ad-arabic-1";
+import { CUSTOM_JOB_TITLE, hasCustomJobTitle } from "./job-titles.js?v=custom-title-1";
 import { createEmployerUi } from "./employer.js?v=custom-title-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=account-2";
 import { requestApi } from "./api.js?v=launch-2";
-import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=transfer-pill-1";
-import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=worker-flow-1";
+import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=ad-arabic-1";
+import { localizedAdTitle, localizedAdResidency, adPostedTime } from "./ad-labels.js?v=ad-arabic-1";
+import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=ad-arabic-1";
 import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=custom-title-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
@@ -86,7 +87,7 @@ const t = (key, vars) => String(STRINGS[state.lang]?.[key] ?? STRINGS.en[key] ??
 const catLabel = k => STRINGS[state.lang]?.cats?.[k] ?? STRINGS.en.cats[k] ?? k;
 const areaLabel = k => STRINGS[state.lang]?.areas?.[k] ?? k;
 const jobLabel = k => STRINGS[state.lang]?.jobs?.[k] ?? k;
-const adJobLabel = ad => displayJobTitle(ad, STRINGS[state.lang]?.jobs);
+const adJobLabel = ad => localizedAdTitle(ad, state.lang);
 const customJobSelected = (form = $("form")) => form.elements.category.value === "other" ||
   (state.formKind === "seeking" && form.elements.job_title.value === CUSTOM_JOB_TITLE);
 const sub = (group, k) => STRINGS[state.lang]?.[group]?.[k] ?? STRINGS.en[group]?.[k] ?? k;
@@ -133,12 +134,7 @@ function pickLang() {
 }
 
 function ago(d) {
-  const h = (Date.now() - new Date(d)) / 36e5;
-  if (h < 1) return t("now");
-  try {
-    if (h < 24) return new Intl.RelativeTimeFormat(langInfo().locale, { numeric: "always", style: "narrow" }).format(-Math.floor(h), "hour");
-    return new Date(d).toLocaleDateString(langInfo().locale, { day: "numeric", month: "short" });
-  } catch { return new Date(d).toISOString().slice(5, 10); }
+  return adPostedTime(d, state.lang);
 }
 
 function ensureFont(code) {
@@ -471,7 +467,7 @@ function visible() {
 
 // Each listing has its own server-rendered page for social previews and search indexing.
 const adUrl = id => /^[0-9a-f-]{36}$/i.test(String(id)) || /^sample-(?:job|worker)-\d{2}$/.test(String(id))
-  ? `${location.origin}/a/${encodeURIComponent(id)}`
+  ? `${location.origin}/a/${encodeURIComponent(id)}?lang=${encodeURIComponent(state.lang)}`
   : baseUrl() + "#ad-" + id;
 
 function render() {
@@ -508,7 +504,7 @@ function render() {
       a.age ? `<span class="detail-fact">${esc(t("ageFact", { n: a.age }))}</span>` : "",
       `<span class="detail-fact">${esc(areaLabel(a.area))}</span>`,
       !hiring ? renderTransferBadge(a.can_transfer, state.lang) : "",
-      a.residency_title ? `<span class="listing-chip residency-fact">${esc(t("residencyFact", { t: a.residency_title }))}</span>` : "",
+      a.residency_title ? `<span class="listing-chip residency-fact">${esc(t("residencyFact", { t: localizedAdResidency(a, state.lang) }))}</span>` : "",
       phoneFact
     ].filter(Boolean).join("");
     return `<li class="ad ${hiring ? "ad-hiring" : "ad-seeking"}" id="ad-${esc(a.id)}">

@@ -1,11 +1,12 @@
 import { workerProfileFacts } from "../public/worker-fields.js";
 import { STRINGS } from "../public/i18n.js";
-import { displayJobTitle, hasCustomJobTitle } from "../public/job-titles.js";
+import { hasCustomJobTitle } from "../public/job-titles.js";
 import { formatInternationalPhone } from "../public/phone.js";
 import { brandFontHead } from "../public/font-assets.js";
 import { LAUNCH_STRINGS } from "../public/launch-i18n.js";
 import { categoryIcon, trustFooter, domeBand, renderTransferBadge } from "../public/brand.js";
 import { LANGS, normalizeLanguage } from "../public/config.js";
+import { localizedAdTitle, localizedAdArea, localizedAdResidency, adSalaryLabels, adPostedTime } from "../public/ad-labels.js";
 
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -25,7 +26,7 @@ export function languageNavigation(path, language) {
 }
 
 export function siteHeader(language, path = "/") {
-  return `<header><div class="wrap"><a class="logo" href="/?lang=${language}" aria-label="Serve Kuwait"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> <span>kuwait</span></span></a><div class="header-actions"><a class="account-link" href="/?account=1&amp;lang=${language}" data-ssr-account>Sign in</a><details class="language-control"><summary>EN · ع</summary>${languageNavigation(path, language)}</details></div></div></header>${domeBand()}`;
+  return `<header><div class="wrap"><a class="logo" href="/?lang=${language}" aria-label="Serve Kuwait"><img src="/assets/dome-s-mark.svg" alt="" width="37" height="28"><span class="wm"><b>serve</b> <span>kuwait</span></span></a><div class="header-actions"><a class="account-link" href="/?account=1&amp;lang=${language}" data-ssr-account>${esc(translate(language, "signIn"))}</a><details class="language-control"><summary>EN · ع</summary>${languageNavigation(path, language)}</details></div></div></header>${domeBand()}`;
 }
 
 export function adCard(ad, { language = "en", canContact = false, sample = false } = {}) {
@@ -33,13 +34,12 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
   const strings = STRINGS[language] || STRINGS.en;
   const t = (key, vars) => translate(language, key, vars);
   const hiring = ad.kind === "hiring";
-  const job = displayJobTitle(ad, strings.jobs);
-  const alternate = hasCustomJobTitle(ad) ? null : (STRINGS[language === "ar" ? "en" : "ar"] || STRINGS.en).jobs[ad.job_title];
-  const area = strings.areas[ad.area] || ad.area;
-  const salaryMissing = ({ en: "Salary not specified", ar: "الراتب غير محدد", ur: "تنخواہ درج نہیں", tl: "Hindi tinukoy ang sahod" })[language] || "Salary not specified";
-  const salaryLabel = ({ en: "KD / month", ar: "د.ك / شهرياً", ur: "د.ک / ماہ", tl: "KD / buwan" })[language] || "KD / month";
+  const job = localizedAdTitle(ad, language);
+  const alternate = language === "ar" || hasCustomJobTitle(ad) ? null : STRINGS.ar.jobs[ad.job_title];
+  const area = localizedAdArea(ad.area, language);
+  const { salaryMissing, salaryLabel } = adSalaryLabels(language);
   const categoryLabel = strings.cats?.[ad.category] || ad.category;
-  const posted = ad.created_at ? new Date(ad.created_at).toLocaleDateString(({en:"en-GB",ar:"ar-KW",ur:"ur-PK",tl:"fil-PH"})[language] || "en-GB", { day:"numeric", month:"short" }) : "";
+  const posted = ad.created_at ? adPostedTime(ad.created_at, language) : "";
   const chips = [
     ...workerProfileFacts(ad, language).map(fact => `<span class="listing-chip" dir="auto">${esc(fact)}</span>`),
     ...(hiring ? (ad.benefits || []).map(benefit => `<span class="listing-chip">${esc(strings.benefits[benefit] || benefit)}</span>`) : []),
@@ -66,7 +66,7 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
     <div class="ad-pay"><span>${esc(salaryLabel)}</span><strong>${salary}</strong></div>
     ${chips ? `<div class="listing-chips">${chips}</div>` : ""}
     ${ad.description ? `<section class="ad-description" aria-label="${esc(aboutLabel)}"><h2>${esc(aboutLabel)}</h2><p dir="auto">${esc(ad.description)}</p></section>` : ""}
-    <div class="ad-facts">${ad.age ? `<span>${esc(t("ageFact", { n: ad.age }))}</span>` : ""}${ad.residency_title ? `<span>${esc(t("residencyFact", { t: ad.residency_title }))}</span>` : ""}${!sample && canContact && ad.whatsapp ? `<span dir="ltr">${esc(formatInternationalPhone(ad.whatsapp))}</span>` : ""}</div>
+    <div class="ad-facts">${ad.age ? `<span>${esc(t("ageFact", { n: ad.age }))}</span>` : ""}${ad.residency_title ? `<span>${esc(t("residencyFact", { t: localizedAdResidency(ad, language) }))}</span>` : ""}${!sample && canContact && ad.whatsapp ? `<span dir="ltr">${esc(formatInternationalPhone(ad.whatsapp))}</span>` : ""}</div>
   </article>
   <div class="acts ad-contact">${contact}</div>
   <aside class="warning-box">${esc(warning)}${sample ? "" : ` <a href="/?lang=${encodeURIComponent(language)}#ad-${encodeURIComponent(ad.id)}" data-report-ad="${esc(ad.id)}" aria-live="polite">${esc(t("report"))}</a>`}</aside>

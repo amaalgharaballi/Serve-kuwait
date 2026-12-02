@@ -9,7 +9,7 @@ import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { adCard, detailPage, pageLanguage } from "./ad-presentation.js";
 import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
-import { displayJobTitle } from "../public/job-titles.js";
+import { localizedAdTitle, adPageMetadata } from "../public/ad-labels.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
 import { findSample, listSampleJobs, sampleWorkers, seedSampleJobs } from "./sample-jobs.js";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "../public/worker-fields.js";
@@ -36,7 +36,6 @@ const port = Number(process.env.PORT || 5000);
 const siteUrl = "https://servekuwait.com";
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
 const allowedCategories = new Map(CATEGORIES.filter(category => category.titles).map(category => [category.key, new Set(category.titles)]));
-const benefitLabel = { accommodation: "accommodation", transport: "transport", food: "food" };
 const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, job_title_custom, title,
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
   age, experience_band, languages_spoken, featured, hidden`;
@@ -186,8 +185,7 @@ async function handleSampleAdPage(req, res, id) {
   const language = pageLanguage(req);
   const body = adCard(ad, { language, canContact: false, sample: true });
   const page = detailPage({
-    title: `${ad.job_title} · Sample listing · Serve Kuwait`,
-    description: `Sample listing only. ${ad.description}`,
+    ...adPageMetadata(ad, language, { sample: true }),
     url: `${siteUrl}/a/${encodeURIComponent(ad.id)}`,
     index: false,
     language,
@@ -227,15 +225,9 @@ async function handleAdPage(req, res, id) {
   const pageText = EMPLOYER_STRINGS[language] || EMPLOYER_STRINGS.en;
   const strings = STRINGS[language] || STRINGS.en;
   const url = `${siteUrl}/a/${ad.id}`;
-  const benefits = (ad.benefits || []).map(item => benefitLabel[item] || item).join(", ");
-  const benefitsText = benefits ? ` + ${benefits}` : "";
-  const pay = ad.salary ? `KD ${ad.salary} / month${benefitsText}` : benefits;
-  const title = hiring
-    ? `${ad.job_title} job in ${ad.area}${ad.salary ? `, KD ${ad.salary}` : ""} · Serve Kuwait`
-    : `${ad.job_title} looking for work in ${ad.area} · Serve Kuwait`;
-  const description = (hiring ? `${ad.poster_name} is hiring. ` : `${ad.poster_name}${ad.age ? `, ${ad.age}` : ""}. `) +
-    (pay ? `${pay}. ` : "") + ad.description.slice(0, 140);
-  const jobLabel = displayJobTitle(ad, strings.jobs);
+  const benefits = (ad.benefits || []).map(item => strings.benefits[item] || item).join(language === "ar" ? "، " : ", ");
+  const { title, description } = adPageMetadata(ad, language);
+  const jobLabel = localizedAdTitle(ad, language);
   const message = (hiring ? strings.waMsgHiring : strings.waMsgSeeking)
     .replace("{title}", jobLabel).replace("{name}", ad.poster_name).replace("{cat}", jobLabel);
   const canContact = hiring || canContactWorkers;
@@ -244,8 +236,8 @@ async function handleAdPage(req, res, id) {
   if (hiring) {
     const job = {
       "@context": "https://schema.org/", "@type": "JobPosting",
-      title: ad.job_title,
-      description: `<p>${esc(ad.description)}</p>${benefits ? `<p>Provided: ${esc(benefits)}</p>` : ""}`,
+      title: jobLabel,
+      description: `<p>${esc(ad.description)}</p>${benefits ? `<p>${esc(strings.fProvided)}: ${esc(benefits)}</p>` : ""}`,
       identifier: { "@type": "PropertyValue", name: "Serve Kuwait", value: ad.id },
       datePosted: ad.created_at, validThrough: ad.expires_at,
       hiringOrganization: { "@type": "Organization", name: ad.poster_name },
