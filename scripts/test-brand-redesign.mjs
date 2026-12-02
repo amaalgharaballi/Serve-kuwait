@@ -76,6 +76,20 @@ try {
     await viewport(width);
     for (const { code: language } of LANGS) {
       await navigate(`${origin}/?lang=${language}`);
+      await until('document.querySelector("#roleWorker")?.getAttribute("aria-pressed")==="true" && !!document.querySelector("#list [data-id]")', "Workers default");
+      assert.equal(await evaluate('document.querySelector(".roles button").id'),"roleWorker");
+      if (width === 375) {
+        for (const [link, expected] of [
+          ["?tab=jobs","roleJob"], ["?kind=hiring","roleJob"], ["?tab=workers","roleWorker"],
+          [`?tab=workers#ad-${fixtureId}`,"roleJob"],
+          [`?tab=jobs#ad-${fixtureAds.find(ad=>ad.kind==="seeking").id}`,"roleWorker"]
+        ]) {
+          await navigate(`${origin}/${link.replace("?",`?lang=${language}&`)}`);
+          await until(`document.querySelector("#${expected}")?.getAttribute("aria-pressed")==="true" && !!document.querySelector("#list [data-id]")`,"explicit tab or ad link");
+          if(link.includes("#ad-")) await until(`!!document.querySelector('#ad-${link.split("#ad-")[1]} .detail')`,"linked ad expanded");
+        }
+      }
+      await click("#roleJob");
       await until(`!!document.querySelector('[data-id="${fixtureId}"]')`, "fixture listings");
       await inspect("brand home", language, width);
       const sizing = await evaluate(`({
@@ -120,7 +134,7 @@ try {
     }
   }
   await navigate(`${origin}/?lang=en&report=${fixtureId}`);
-  await until(`!!document.querySelector('[data-id="${fixtureId}"]')`, "report-link navigation");
+  await until(`!!document.querySelector('[data-id="${fixtureAds.find(ad=>ad.kind==="seeking").id}"]')`, "report-link navigation");
   assert.deepEqual(await evaluate("window.__brandWrites"), [], "A GET URL must never automatically report an ad.");
   assert.equal(await evaluate(`(async()=>{
     const {triggerDomeSuccess}=await import("/page-behavior.js?v=brand-2");

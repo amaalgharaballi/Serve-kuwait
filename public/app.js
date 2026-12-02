@@ -27,7 +27,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
                 remove: k => { try { localStorage.removeItem(k); } catch {} } };
 
-const state = { loaded: false, lang: "en", kind: "hiring", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), lastAd: null, editingAdId: null, myAds: [], workerAuthVisible: false, workerOtpSent: false, workerOtpPhone: "", workerOtpEmail: "", workerMethod: "phone", workerStep: 0, workerExperience: null, workerLanguages: [] };
+const state = { loaded: false, lang: "en", kind: "seeking", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), lastAd: null, editingAdId: null, myAds: [], workerAuthVisible: false, workerOtpSent: false, workerOtpPhone: "", workerOtpEmail: "", workerMethod: "phone", workerStep: 0, workerExperience: null, workerLanguages: [] };
 const api = requestApi;
 
 const baseUrl = () => location.href.split("#")[0];
@@ -1237,7 +1237,7 @@ $("manageAds").addEventListener("click", () => {
   if (state.lastAd?.kind === "hiring") return openEmployer("manage");
   return openMyAds();
 });
-$("home").addEventListener("click", e => { e.preventDefault(); enterFindJob(); });
+$("home").addEventListener("click", e => { e.preventDefault(); history.replaceState(null, "", location.pathname + location.search); enterWorkerView(); });
 $("form").addEventListener("submit", submit);
 $("form").elements.category.addEventListener("change", e => fillJobs(e.target.value));
 $("workerSendCode").addEventListener("click", requestWorkerCode);
@@ -1344,7 +1344,10 @@ window.addEventListener("hashchange", openFromHash);
 // ---------- start ----------
 async function startApp() {
   state.lang = pickLang();
-  const contactId = new URLSearchParams(location.search).get("contact");
+  const params = new URLSearchParams(location.search);
+  const tabs = { __proto__: null, jobs: "hiring", hiring: "hiring", workers: "seeking", seeking: "seeking" };
+  state.kind = tabs[params.get("tab")] || tabs[params.get("kind")] || "seeking";
+  const contactId = params.get("contact");
   if (/^(?:[0-9a-f-]{36}|sample-worker-\d{2})$/i.test(contactId || "")) {
     state.kind = "seeking";
     state.open = contactId;

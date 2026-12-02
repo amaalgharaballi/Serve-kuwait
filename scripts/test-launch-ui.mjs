@@ -35,7 +35,9 @@ try {
     await until('!document.querySelector("#employerDialog").open',"verified email");
   }
   await navigate(`${origin}/?lang=en`);
-  await until(visible("#workerInviteBtn"),"home");
+  await until('document.querySelector("#roleWorker")?.getAttribute("aria-pressed")==="true"',"Workers home");
+  await click("#roleJob");
+  await until(visible("#workerInviteBtn"),"Jobs worker-posting entry");
   await click("#workerInviteBtn");await until(visible("#form"),"worker form");
   await click('[data-worker-category="cafe"]');await click('[data-worker-job="Barista"]');await click("#workerStepNext");
   await fill("#workerNameInput","Launch Worker");await fill("#workerNoteInput",`${marker} worker with cafe experience in Kuwait.`);

@@ -298,7 +298,7 @@ try {
   ` });
   await send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: `${origin}/?lang=en` });
-  await until(`document.readyState==="complete" && document.querySelector("#lang")?.options.length===${LANGS.length} && document.querySelector("#workerInviteBtn")?.getClientRects().length`, "home loaded");
+  await until(`document.readyState==="complete" && document.querySelector("#lang")?.options.length===${LANGS.length} && document.querySelector("#roleWorker")?.getAttribute("aria-pressed")==="true"`, "Workers home loaded");
   for (const { code: language } of LANGS) {
     await fill("#lang", language);
     await evaluate(`(() => {

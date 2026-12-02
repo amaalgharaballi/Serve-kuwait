@@ -32,6 +32,8 @@ Worker experience and spoken-language choices are optional ad details, not inter
 
 ## Account presentation
 
+The home page defaults to Workers first, with Jobs second, in English and Arabic. Explicit ad and tab links override the default; do not change posting or contact permissions when changing the entry view.
+
 My account/My business stay full screens, with a short blue identity hero and a sand “Post a job opening” action. Group contact/profile details into aligned icon rows and keep verification notices within that card. Show job-management actions visibly rather than hiding Edit/Remove behind an ellipsis; retain renewal. Keep logout quiet and separate account deletion into a danger zone with an in-page confirmation, never a browser-blocking popup.
 
 Verification badges must describe actual verified identities. An email login does not verify the entered business WhatsApp contact, and a different verified phone must not give that contact a verified badge. Accounts without a business profile must not be presented as if they already have one.
