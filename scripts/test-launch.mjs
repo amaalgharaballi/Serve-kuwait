@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { LANGS } from "../public/config.js";
+import { CATEGORIES } from "../public/config.js";
+import { STRINGS } from "../public/i18n.js";
+import { displayJobTitle } from "../public/job-titles.js";
 import { spawn } from "node:child_process";
 import { randomUUID, randomInt } from "node:crypto";
 import { createServer } from "node:net";
@@ -183,6 +186,42 @@ try {
   await login(archivedEmail,"email",email("email-only"));
   const archivedAd=(await api(archivedEmail,"/api/ads","POST",adInput("seeking",phone()),201)).result;
   assert.ok(archivedAd.id,"Email-only workers still publish with a separate WhatsApp contact.");
+
+  // Every worker category supports a manual title without becoming "Other".
+  for(const {key:category,titles} of CATEGORIES.filter(category=>category.titles)){
+    assert.equal(new Set(titles).size,titles.length,"Never duplicate existing presets.");
+    for(const title of titles)assert.ok(STRINGS.ar.jobs[title],`Arabic label required: ${title}`);
+    const custom={...adInput("seeking",phone()),category,job_title:"Food prep supervisor",job_title_custom:true};
+    const created=(await api(archivedEmail,"/api/ads","POST",custom,201)).result;
+    let saved=(await api(archivedEmail,`/api/account/ads/${created.id}`)).result.ad;
+    assert.equal(saved.category,category);assert.equal(saved.job_title,"Food prep supervisor");assert.equal(saved.job_title_custom,true);
+    const publicAd=(await api(archivedVisitor,"/api/ads")).result.find(ad=>ad.id===created.id);
+    assert.equal(publicAd.job_title_custom,true);assert.equal(publicAd.category,category);
+    assert.ok(!publicAd.whatsapp,"Manual titles must not bypass worker contact privacy.");
+    for(const lang of ["en","ar"]){
+      const response=await fetch(`${archived.origin}/a/${created.id}?lang=${lang}`);
+      assert.equal(response.status,200);assert.match(await response.text(),/<h1[^>]*>Food prep supervisor<\/h1>/);
+    }
+    const edited={...custom,job_title:"Cook"};
+    const updated=(await api(archivedEmail,`/api/ads/${created.id}`,"PUT",edited)).result;
+    assert.equal(updated.id,created.id,"Editing keeps the same ad/link.");
+    saved=(await api(archivedEmail,`/api/account/ads/${created.id}`)).result.ad;
+    assert.equal(saved.job_title_custom,true);assert.equal(saved.category,category);
+    assert.equal(displayJobTitle(saved,STRINGS.ar.jobs),"Cook","A manual title must not be translated even when it matches a preset.");
+    assert.match(await (await fetch(`${archived.origin}/a/${created.id}?lang=ar`)).text(),/<h1[^>]*>Cook<\/h1>/);
+    const invalid=await api(archivedEmail,`/api/ads/${created.id}`,"PUT",{...edited,job_title:"A"},400);
+    assert.equal(invalid.result.field,"job_other");
+    await api(archivedEmail,`/api/ads/${created.id}`,"PUT",{...edited,job_title:"Delivery driver"},400);
+    await api(archivedEmail,`/api/ads/${created.id}`,"PUT",{...edited,job_title:"Civil ID 12345678"},400);
+    await api(archivedEmail,`/api/ads/${created.id}`,"PUT",{...edited,job_title:"x".repeat(41)},400);
+    await api(archivedEmail,`/api/ads/${created.id}`,"PUT",{...edited,job_title_custom:"true"},400);
+    await api(archivedEmail,`/api/ads/${created.id}`,"PUT",{...edited,category:"not-a-category"},400);
+    await api(stranger,`/api/ads/${created.id}`,"PUT",edited,404);
+    const preset={...custom,job_title:titles.at(-1),job_title_custom:false};
+    await api(archivedEmail,`/api/ads/${created.id}`,"PUT",preset);
+    assert.equal((await api(archivedEmail,`/api/account/ads/${created.id}`)).result.ad.job_title_custom,false);
+    await api(archivedEmail,`/api/account/ads/${created.id}/remove`,"DELETE",{});
+  }
 
   await api(visitor,"/api/admin/ads","GET",undefined,401);
   await api(stranger,"/api/admin/ads","GET",undefined,403);

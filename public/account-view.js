@@ -24,7 +24,7 @@ const salaryText = (ad, lang) => ad.salary === null || ad.salary === undefined |
 function jobCard(ad, { lang, labels, actionAttr, jobLabel, areaLabel }) {
   const hidden = Boolean(ad.hidden), expired = new Date(ad.expires_at).getTime() <= Date.now();
   const status = labels(hidden ? "jobHidden" : expired ? "jobExpired" : "jobLive");
-  const title = jobLabel(ad.job_title);
+  const title = ad.job_title_custom === true || ad.category === "other" ? ad.job_title : jobLabel(ad.job_title);
   return `<li class="account-ticket account-job-ticket">
     <div class="account-ticket-top"><div class="account-ticket-pay"><span>${salaryText(ad, lang)}</span>${categoryIcon(ad.category, "account-ticket-icon")}</div><span class="ad-status ${hidden || expired ? "inactive" : ""}">${esc(status)}</span></div>
     <div class="account-ticket-title"><a href="/a/${encodeURIComponent(ad.id)}?lang=${encodeURIComponent(lang)}">${esc(title)}</a><span>${esc(areaLabel(ad.area))}</span></div>

@@ -1,16 +1,17 @@
 // Serve Kuwait — page logic. Settings live in config.js, text in i18n.js.
-import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=languages-1";
-import { STRINGS } from "./i18n.js?v=email-only-1";
-import { createEmployerUi } from "./employer.js?v=email-only-1";
+import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=custom-title-1";
+import { STRINGS } from "./i18n.js?v=custom-title-1";
+import { CUSTOM_JOB_TITLE, hasCustomJobTitle, displayJobTitle } from "./job-titles.js?v=custom-title-1";
+import { createEmployerUi } from "./employer.js?v=custom-title-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=account-2";
 import { requestApi } from "./api.js?v=launch-2";
 import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=transfer-pill-1";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=worker-flow-1";
-import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=worker-flow-2";
+import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=custom-title-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
-import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=email-only-1";
+import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=custom-title-1";
 import { confirmAction } from "./confirmation.js?v=centered-modal-1";
 import {
   composeInternationalPhone,
@@ -52,7 +53,7 @@ function markInvalidField(form, fieldName, message = "") {
     in_kuwait: "inKuwait"
   };
   let name = aliases[fieldName] || fieldName;
-  if (fieldName === "job_title" && form.elements.category?.value === "other") name = "job_other";
+  if (fieldName === "job_title" && customJobSelected(form)) name = "job_other";
   let target = fieldName === "benefits"
     ? form.querySelector("#benefitBoxes input")
     : form.elements.namedItem(name);
@@ -85,6 +86,9 @@ const t = (key, vars) => String(STRINGS[state.lang]?.[key] ?? STRINGS.en[key] ??
 const catLabel = k => STRINGS[state.lang]?.cats?.[k] ?? STRINGS.en.cats[k] ?? k;
 const areaLabel = k => STRINGS[state.lang]?.areas?.[k] ?? k;
 const jobLabel = k => STRINGS[state.lang]?.jobs?.[k] ?? k;
+const adJobLabel = ad => displayJobTitle(ad, STRINGS[state.lang]?.jobs);
+const customJobSelected = (form = $("form")) => form.elements.category.value === "other" ||
+  (state.formKind === "seeking" && form.elements.job_title.value === CUSTOM_JOB_TITLE);
 const sub = (group, k) => STRINGS[state.lang]?.[group]?.[k] ?? STRINGS.en[group]?.[k] ?? k;
 const wt = (key, vars = {}) => String(WORKER_FLOW_STRINGS[state.lang]?.[key] ?? WORKER_FLOW_STRINGS.en[key] ?? t(key))
   .replace(/\{(\w+)\}/g, (match, name) => vars[name] ?? match);
@@ -155,7 +159,6 @@ function applyLang() {
   $("roleWorker").textContent = t("roleWorker");
   $("q").placeholder = t("search"); $("q").setAttribute("aria-label", t("search"));
   $("clear").textContent = t("clear");
-  $("demoNote").textContent = t("demo");
   $("workerLogout").textContent = employerUi.text("logout");
   updateAccountButton();
   $("rules").innerHTML = t("rules").split("\n").map(r => `<li>${esc(r)}</li>`).join("");
@@ -202,6 +205,7 @@ function updateBilingualHeadings() {
 
 function fillJobs(cat) {
   const sel = $("form").elements.job_title, other = cat === "other";
+  sel.dataset.formKind = state.formKind;
   const otherInput = $("form").elements.job_other;
   $("jobSelRow").hidden = other; $("jobOtherRow").hidden = !other;
   sel.required = state.formKind === "hiring" && !other;
@@ -210,6 +214,7 @@ function fillJobs(cat) {
   if (other) { sel.innerHTML = ""; sel.disabled = true; return; }
   if (!cat) { sel.innerHTML = `<option value="" disabled selected>${esc(t("choose"))}</option>`; sel.disabled = true; return; }
   fillSelect(sel, titlesOf(cat), jobLabel, null); sel.disabled = false;
+  if (state.formKind === "seeking") sel.add(new Option(wt("somethingElse"), CUSTOM_JOB_TITLE));
 }
 
 function fillSelect(sel, keys, label, allText) {
@@ -309,11 +314,11 @@ function renderWorkerFlow() {
   }).join("");
   const category = form.elements.category.value;
   $("workerJobsWrap").hidden = !category;
-  $("workerOtherWrap").hidden = category !== "other";
+  $("workerOtherWrap").hidden = !customJobSelected(form);
   if (category && category !== "other") {
     $("workerJobs").innerHTML = titlesOf(category).map(title =>
       `<button type="button" class="worker-job-tile" data-worker-job="${esc(title)}" aria-pressed="${form.elements.job_title.value === title}">${esc(jobLabel(title))}</button>`
-    ).join("");
+    ).join("") + `<button type="button" class="worker-job-tile" data-worker-job="${CUSTOM_JOB_TITLE}" aria-pressed="${form.elements.job_title.value === CUSTOM_JOB_TITLE}">${esc(wt("somethingElse"))}</button>`;
   } else $("workerJobs").innerHTML = "";
   $("workerOtherInput").value = form.elements.job_other.value || "";
   const translatedBands = WORKER_FLOW_STRINGS[state.lang].experienceBands;
@@ -335,16 +340,16 @@ function updateWorkerPreview() {
   if (state.formKind !== "seeking" || !$("workerPreview")) return;
   const form = $("form");
   const category = form.elements.category.value || "other";
-  const jobTitle = category === "other" ? ($("workerOtherInput").value || "").trim() : (form.elements.job_title.value || "");
+  const jobTitle = customJobSelected(form) ? ($("workerOtherInput").value || "").trim() : (form.elements.job_title.value || "");
   const area = form.elements.area.value || "";
   const salary = form.elements.salary_s.value ? Number(form.elements.salary_s.value) : null;
   const previewAd = {
-    kind: "seeking", category, job_title: jobTitle || wt("noJobPreview"), salary,
+    kind: "seeking", category, job_title: jobTitle || wt("noJobPreview"), job_title_custom: customJobSelected(form), salary,
     poster_name: $("workerNameInput").value.trim() || wt("noNamePreview"),
     area, experience_band: state.workerExperience, languages_spoken: state.workerLanguages
   };
   $("workerPreview").innerHTML = `<p class="worker-preview-label">${esc(wt("previewTitle"))}</p>${renderAdTicket(previewAd, {
-    language: state.lang, title: jobTitle || wt("noJobPreview"), business: previewAd.poster_name,
+    language: state.lang, title: adJobLabel(previewAd), business: previewAd.poster_name,
     area: area ? areaLabel(area) : "", categoryLabel: category === "other" ? catLabel("other") : catLabel(category),
     salaryLabel: state.lang === "ar" ? "د.ك / شهرياً" : "KD / month",
     salaryMissing: state.lang === "ar" ? "الراتب غير محدد" : "Salary not specified"
@@ -352,6 +357,7 @@ function updateWorkerPreview() {
 }
 
 function focusWorkerError(step, field, key) {
+  if (field === "job_title" && customJobSelected()) field = "job_other";
   state.workerStep = step;
   renderWorkerFlow();
   const country = countryByDialCode($("form").elements.contact_country.value);
@@ -387,7 +393,7 @@ function validateWorkerStep(step) {
   const form = $("form");
   if (step === 0) {
     if (!form.elements.category.value) return focusWorkerError(0, "category", "eCategory"), false;
-    if (form.elements.category.value === "other") {
+    if (customJobSelected(form)) {
       form.elements.job_other.value = $("workerOtherInput").value.trim();
       const title = form.elements.job_other.value;
       if (OUT_OF_SCOPE.test(title)) return focusWorkerError(0, "job_other", "eScope"), false;
@@ -459,7 +465,7 @@ function renderSide() {
 function visible() {
   const q = state.q.trim().toLowerCase();
   return state.ads.filter(a => a.kind === state.kind && (!state.cat || a.category === state.cat) &&
-    (!q || [a.title, a.job_title, jobLabel(a.job_title), a.residency_title, a.description, a.poster_name, a.area, areaLabel(a.area), catLabel(a.category)].join(" ").toLowerCase().includes(q)))
+    (!q || [a.title, a.job_title, adJobLabel(a), a.residency_title, a.description, a.poster_name, a.area, areaLabel(a.area), catLabel(a.category)].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => Number(Boolean(a.is_sample)) - Number(Boolean(b.is_sample)) || new Date(b.created_at) - new Date(a.created_at));
 }
 
@@ -476,7 +482,7 @@ function render() {
     const open = state.open === a.id;
     const hiring = a.kind === "hiring";
     const sample = a.is_sample === true;
-    const job = jobLabel(a.job_title);
+    const job = adJobLabel(a);
     const msg = hiring ? t("waMsgHiring", { title: job }) : t("waMsgSeeking", { name: a.poster_name, cat: job });
     const share = t("shareMsg", { title: job, area: areaLabel(a.area), url: adUrl(a.id) });
     const phoneFact = !sample && a.whatsapp
@@ -526,35 +532,69 @@ function render() {
   }).join("") : `<li class="empty">${esc(t("noMatch"))}</li>`;
 }
 
+let loadSequence = 0;
 async function load() {
+  const sequence = ++loadSequence;
   try {
     const ads = await api("/api/ads");
+    if (sequence !== loadSequence) return;
     state.ads = ads;
     state.loaded = true;
-    $("demoNote").hidden = !ads.some(ad => ad.is_sample === true);
-    render(); openFromHash();
+    // A data refresh must never navigate back to a previously expanded ad.
+    render();
   } catch {
+    if (sequence !== loadSequence) return;
     state.loaded = true; state.ads = [];
     $("count").textContent = t("loadErr"); $("list").innerHTML = "";
     note(t("loadErr"));
   }
 }
 
+function writeBrowseRoute(push = false) {
+  const url = new URL(location.href);
+  url.searchParams.set("tab", state.kind === "hiring" ? "jobs" : "workers");
+  for (const key of ["kind", "contact", "account"]) url.searchParams.delete(key);
+  url.hash = state.open ? `ad-${state.open}` : "";
+  const next = url.pathname + url.search + url.hash;
+  if (next !== location.pathname + location.search + location.hash) {
+    history[push ? "pushState" : "replaceState"](null, "", next);
+  }
+}
+
+function browseKindFromLocation() {
+  const params = new URLSearchParams(location.search);
+  const tabs = { __proto__: null, jobs: "hiring", hiring: "hiring", workers: "seeking", seeking: "seeking" };
+  return tabs[params.get("tab")] || tabs[params.get("kind")] || "seeking";
+}
+
 function openFromHash() {
   if (/^#remove-[0-9a-f-]{36}\.[0-9a-f-]{36}$/i.test(location.hash)) {
     history.replaceState(null, "", location.pathname + location.search);
-    return;
   }
-  const m = location.hash.match(/^#ad-(.+)$/); if (!m) return;
-  const ad = state.ads.find(a => String(a.id) === m[1]);
-  if (!ad) { note(t("adGone")); return; }
-  state.kind = ad.kind; state.open = ad.id; renderSide(); render();
-  document.getElementById("ad-" + ad.id)?.scrollIntoView({ block: "center" });
+  state.kind = browseKindFromLocation();
+  state.open = null;
+  state.cat = state.q = "";
+  $("q").value = "";
+  const m = location.hash.match(/^#ad-(.+)$/);
+  const contactId = new URLSearchParams(location.search).get("contact");
+  const id = m?.[1] || contactId;
+  const ad = id && state.ads.find(a => String(a.id) === id);
+  if (ad) { state.kind = ad.kind; state.open = ad.id; }
+  show("browse");
+  renderSide(); render();
+  if (ad) document.getElementById("ad-" + ad.id)?.scrollIntoView({ block: "center" });
+  else if (id && state.loaded) note(t("adGone"));
 }
 
 // ---------- post ----------
 function renderForm() {
   const h = state.formKind === "hiring";
+  const jobSelect = $("form").elements.job_title;
+  if (jobSelect.dataset.formKind !== state.formKind) {
+    const selected = jobSelect.value;
+    fillJobs($("form").elements.category.value);
+    if ([...jobSelect.options].some(option => option.value === selected)) jobSelect.value = selected;
+  }
   const business = h ? employerUi.business : null;
   const useBusiness = Boolean(business);
   $("fTitle").textContent = t(h ? "formHiringTitle" : "formSeekingTitle");
@@ -638,7 +678,7 @@ function show(view) {
 
 function adValidationProblem(ad, form, hiring) {
   if (!ad.category) return { field: "category", key: "eCategory" };
-  if (ad.category === "other") {
+  if (hasCustomJobTitle(ad)) {
     if (OUT_OF_SCOPE.test(ad.job_title)) return { field: "job_other", key: "eScope" };
     if (/\d{4,}/.test(ad.job_title)) return { field: "job_other", key: "eId" };
     if (ad.job_title.length < 2 || ad.job_title.length > 40) return { field: "job_other", key: "eJobOther" };
@@ -678,7 +718,8 @@ function collectAd(form = $("form")) {
     kind: state.formKind,
     lang: state.lang,
     category: f.get("category"),
-    job_title: f.get("category") === "other" ? (f.get("job_other") || "").trim() : f.get("job_title"),
+    job_title: customJobSelected(form) ? (f.get("job_other") || "").trim() : f.get("job_title"),
+    job_title_custom: customJobSelected(form),
     area: hiring && employerUi.business ? employerUi.business.area : (f.get("area") || ""),
     salary: salary ? Number(salary) : null,
     benefits: hiring ? BENEFITS.filter(benefit => f.get(`b_${benefit}`)) : [],
@@ -752,7 +793,7 @@ async function publishAd(ad) {
       ? await api(`/api/ads/${encodeURIComponent(state.editingAdId)}`, "PUT", ad)
       : await api("/api/ads", "POST", ad);
     triggerDomeSuccess();
-    state.lastAd = { id: result.id || state.editingAdId, kind: ad.kind, title: jobLabel(ad.job_title), updated: Boolean(state.editingAdId) };
+    state.lastAd = { id: result.id || state.editingAdId, kind: ad.kind, title: adJobLabel(ad), updated: Boolean(state.editingAdId) };
     state.editingAdId = null;
     state.workerAuthVisible = false;
     state.workerOtpSent = false;
@@ -1008,8 +1049,10 @@ async function beginEditingAd(ad) {
   show("post");
   form.elements.category.value = ad.category;
   fillJobs(ad.category);
-  if (ad.category === "other") form.elements.job_other.value = ad.job_title || "";
-  else form.elements.job_title.value = ad.job_title || "";
+  if (hasCustomJobTitle(ad)) {
+    if (ad.category !== "other") form.elements.job_title.value = CUSTOM_JOB_TITLE;
+    form.elements.job_other.value = ad.job_title || "";
+  } else form.elements.job_title.value = ad.job_title || "";
   form.elements.area.value = ad.area || "";
   form.elements.description.value = ad.description || "";
   form.elements.poster_name.value = ad.poster_name || "";
@@ -1042,7 +1085,7 @@ async function enterWorkerView(intent = "worker") {
   state.cat = "";
   state.q = "";
   state.open = contactId;
-  if (contactId) history.replaceState(null, "", `#ad-${encodeURIComponent(contactId)}`);
+  writeBrowseRoute();
   $("q").value = "";
   renderSide();
   render();
@@ -1060,6 +1103,7 @@ async function browseWorkerListings() {
   state.q = "";
   state.open = null;
   state.pendingContactId = null;
+  writeBrowseRoute(true);
   $("q").value = "";
   renderSide();
   render();
@@ -1073,7 +1117,7 @@ async function enterFindJob() {
   state.q = "";
   state.open = null;
   state.pendingContactId = null;
-  state.ads = state.ads.filter(ad => ad.kind === "hiring");
+  writeBrowseRoute();
   $("q").value = "";
   renderSide();
   render();
@@ -1101,7 +1145,8 @@ document.querySelector(".roles").addEventListener("click", e => {
   if (b.dataset.kind === "seeking") {
     return browseWorkerListings();
   }
-  state.kind = "hiring"; state.open = null; renderSide(); render();
+  state.kind = "hiring"; state.open = null; state.pendingContactId = null;
+  writeBrowseRoute(true); renderSide(); render();
 });
 $("categoryChips").addEventListener("click", e => {
   const button = e.target.closest("[data-category]");
@@ -1153,6 +1198,7 @@ $("workerJobs").addEventListener("click", event => {
   $("form").elements.job_title.value = button.dataset.workerJob;
   $("workerStepError").textContent = "";
   renderWorkerFlow();
+  if (button.dataset.workerJob === CUSTOM_JOB_TITLE) $("workerOtherInput").focus();
 });
 $("workerOtherInput").addEventListener("input", event => {
   $("form").elements.job_other.value = event.target.value;
@@ -1199,7 +1245,7 @@ $("list").addEventListener("click", e => {
     const id = row?.id.replace(/^ad-/, "");
     const ad = state.ads.find(item => String(item.id) === id);
     if (ad?.kind === "hiring") {
-      const message = t("waMsgHiring", { title: jobLabel(ad.job_title) });
+      const message = t("waMsgHiring", { title: adJobLabel(ad) });
       contact.href = `/contact/${encodeURIComponent(ad.id)}?text=${encodeURIComponent(message)}`;
       return;
     }
@@ -1212,7 +1258,7 @@ $("list").addEventListener("click", e => {
     return card ? { key, height: card.getBoundingClientRect().height, detail: card.querySelector(".detail")?.cloneNode(true) } : null;
   }).filter(Boolean);
   state.open = String(state.open) === id ? null : state.ads.find(a => String(a.id) === id)?.id ?? null;
-  try { history.replaceState(null, "", state.open ? "#ad-" + state.open : location.pathname + location.search); } catch {}
+  writeBrowseRoute();
   render();
   document.getElementById("ad-" + id)?.querySelector(".head")?.focus({ preventScroll: true });
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1265,6 +1311,7 @@ $("back").addEventListener("click", () => { show("browse"); renderSide(); render
 $("viewAd").addEventListener("click", () => {
   const a = state.lastAd; show("browse"); if (!a) return;
   state.kind = a.kind; state.cat = ""; state.q = ""; $("q").value = ""; state.open = a.id;
+  writeBrowseRoute(true);
   renderSide(); render(); document.getElementById("ad-" + a.id)?.scrollIntoView({ block: "center" });
 });
 $("manageAds").addEventListener("click", () => {
@@ -1375,13 +1422,14 @@ $("workerDeleteAccount").addEventListener("click", async () => {
 });
 $("workerLinkPhone").addEventListener("click", () => employerUi.linkPhone());
 window.addEventListener("hashchange", openFromHash);
+window.addEventListener("popstate", openFromHash);
 
 // ---------- start ----------
 async function startApp() {
+  const initialUrl = location.href;
   state.lang = pickLang();
   const params = new URLSearchParams(location.search);
-  const tabs = { __proto__: null, jobs: "hiring", hiring: "hiring", workers: "seeking", seeking: "seeking" };
-  state.kind = tabs[params.get("tab")] || tabs[params.get("kind")] || "seeking";
+  state.kind = browseKindFromLocation();
   const contactId = params.get("contact");
   if (/^(?:[0-9a-f-]{36}|sample-worker-\d{2})$/i.test(contactId || "")) {
     state.kind = "seeking";
@@ -1396,6 +1444,7 @@ async function startApp() {
   initializePhoneControl($("workerLoginPhoneControl"));
   await employerUi.refresh().catch(() => {});
   await load();
+  if (location.href === initialUrl && location.hash.startsWith("#ad-") && !$("browse").hidden) openFromHash();
   if (state.pendingContactId) await openEmployer("contact");
   else if (new URLSearchParams(location.search).get("account") === "1") await openEmployer("account");
 }

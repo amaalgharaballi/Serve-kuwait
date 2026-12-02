@@ -10,12 +10,12 @@ export const KINDS = ["hiring", "seeking"];
 // (claude/outreach-agent-prompt.md). Translated labels live in i18n.js.
 // Out of scope on purpose: drivers, delivery riders, household, construction. No part-time option.
 export const CATEGORIES = [
-  { key: "kitchen",      titles: ["Cook", "Assistant cook", "Kitchen helper", "Shawarma / grill cook", "Pizza maker", "Baker", "Sweets maker"] },
-  { key: "service_crew", titles: ["Waiter", "Restaurant crew", "Restaurant cashier", "Host"] },
-  { key: "cafe",         titles: ["Barista", "Café attendant", "Juice / dessert bar staff"] },
-  { key: "shop_sales",   titles: ["Salesman", "Saleswoman", "Cashier", "Supermarket staff", "Stock / merchandiser"] },
-  { key: "cleaning",     titles: ["Cleaner (commercial)", "Cleaning company staff", "Hotel housekeeping", "Car wash"] },
-  { key: "salon",        titles: ["Barber", "Beautician", "Hair stylist", "Nail technician"] },
+  { key: "kitchen",      titles: ["Cook", "Assistant cook", "Kitchen helper", "Shawarma / grill cook", "Pizza maker", "Baker", "Sweets maker", "Kitchen supervisor", "Food prep / commis", "Steward / dishwasher", "Steward supervisor", "Butcher", "Juice maker"] },
+  { key: "service_crew", titles: ["Waiter", "Restaurant crew", "Restaurant cashier", "Host", "Captain / head waiter", "Host / hostess"] },
+  { key: "cafe",         titles: ["Barista", "Café attendant", "Juice / dessert bar staff", "Café supervisor"] },
+  { key: "shop_sales",   titles: ["Salesman", "Saleswoman", "Cashier", "Supermarket staff", "Stock / merchandiser", "Store keeper / stock"] },
+  { key: "cleaning",     titles: ["Cleaner (commercial)", "Cleaning company staff", "Hotel housekeeping", "Car wash", "Cleaning supervisor"] },
+  { key: "salon",        titles: ["Barber", "Beautician", "Hair stylist", "Nail technician", "Makeup artist"] },
   { key: "other",        titles: null }   // free-text job title (2-40 chars); keep last
 ];
 

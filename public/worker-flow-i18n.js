@@ -2,7 +2,7 @@ export const WORKER_FLOW_STRINGS = {
   en: {
     inviteButton: "Post a worker ad", stepCount: "Step {n} of 3", progressLabel: "Posting progress", stepNames: ["The work", "About you", "Contact & preview"],
     workHeading: "What work do you do?", workHint: "Choose a type, then the job that fits you.",
-    chooseJob: "Choose your job", otherLabel: "What work do you do?", otherPlaceholder: "For example, flower shop assistant",
+    chooseJob: "Choose your job", somethingElse: "Something else…", otherLabel: "Your job title", otherPlaceholder: "For example, food prep supervisor",
     aboutHeading: "About you", name: "Your name", experience: "Experience (optional)", languages: "Languages you speak (optional)",
     note: "A short note (optional)", notePlaceholder: "For example: I can start soon and have experience in a busy café.",
     optionalDetails: "Add optional details", area: "Preferred area (optional)", salary: "Expected salary (KD/month, optional)",
@@ -22,7 +22,7 @@ export const WORKER_FLOW_STRINGS = {
   ar: {
     inviteButton: "انشر إعلان باحث عن عمل", stepCount: "الخطوة {n} من 3", progressLabel: "مراحل نشر الإعلان", stepNames: ["العمل", "نبذة عنك", "التواصل والمعاينة"],
     workHeading: "ما العمل الذي تقوم به؟", workHint: "اختر نوع العمل، ثم الوظيفة المناسبة لك.",
-    chooseJob: "اختر وظيفتك", otherLabel: "ما العمل الذي تقوم به؟", otherPlaceholder: "مثال: مساعد محل زهور",
+    chooseJob: "اختر وظيفتك", somethingElse: "وظيفة أخرى…", otherLabel: "المسمى الوظيفي", otherPlaceholder: "مثال: مشرف تحضير طعام",
     aboutHeading: "نبذة عنك", name: "اسمك", experience: "الخبرة (اختياري)", languages: "اللغات التي تتحدثها (اختياري)",
     note: "ملاحظة قصيرة (اختياري)", notePlaceholder: "مثال: أستطيع البدء قريباً ولدي خبرة في مقهى مزدحم.",
     optionalDetails: "أضف تفاصيل اختيارية", area: "المنطقة المفضلة (اختياري)", salary: "الراتب المتوقع (د.ك شهرياً، اختياري)",

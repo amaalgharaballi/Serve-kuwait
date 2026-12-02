@@ -28,13 +28,19 @@ Only English and Arabic are enabled for now, with Arabic RTL. Keep Urdu and Fili
 
 Many workers use cheap phones, may have limited English and are posting for the first time. Keep worker posting lightweight and reassuring: a bilingual Jobs-tab invitation, three short steps with large category/job tiles and tap-friendly controls, a real preview and a celebratory free/no-fees reminder. Keep “Post a job opening” primary for signed-in businesses.
 
+Every worker job category ends with “Something else…” and a manual title field. Keep the chosen category and save manual titles verbatim, including in Arabic views and when editing. Persist the custom-title marker: never infer it from dictionary membership, because later preset additions must not change an existing manual title. Custom titles retain the existing 2–40 character, scope, no-fee and ID-number rules. Editing updates the existing ad and preserves its link.
+
 Worker experience and spoken-language choices are optional ad details, not interface languages. Age, area, salary, residency details and the short note are optional too; never invent answers or filler text for skipped fields. Validate anything supplied, including the existing 18–75 age range, approved job scope, no fees/no civil IDs and supported international phone lengths. Keep explicit confirmation that the worker is already in Kuwait. Preserve inline code verification/session creation and the current email/WhatsApp availability rules; this redesign does not remove worker verification or employer contact gating.
 
 ## Account presentation
 
 The home page defaults to Workers first, with Jobs second, in English and Arabic. Explicit ad and tab links override the default; do not change posting or contact permissions when changing the entry view.
 
+Jobs shows only business job openings; Workers shows only people looking for work. Counts follow the selected tab, category and search. Background refreshes must not reopen an old ad or change tabs; Back/Forward must restore the selected tab.
+
 Both tabs show the compact worker and business posting cards to everyone, signed in or out. Hiring leads on Workers; worker posting leads on Jobs. Stack on phones, use two equal columns on desktop, and keep account management in the header.
+
+Do not show a site-wide sample-listings disclaimer. Keep the sample ads themselves, their individual Sample badges and non-contactable fictional-opening notices.
 
 Expanded public ads stay within one continuous ticket, with matching header/body edges and inner padding, a dashed separator, and wrapping metadata/actions. Never put the expanded copy in a narrower nested card.
 

@@ -9,6 +9,7 @@ import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { adCard, detailPage, pageLanguage } from "./ad-presentation.js";
 import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
+import { displayJobTitle } from "../public/job-titles.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
 import { findSample, listSampleJobs, sampleWorkers, seedSampleJobs } from "./sample-jobs.js";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "../public/worker-fields.js";
@@ -36,7 +37,7 @@ const siteUrl = "https://servekuwait.com";
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
 const allowedCategories = new Map(CATEGORIES.filter(category => category.titles).map(category => [category.key, new Set(category.titles)]));
 const benefitLabel = { accommodation: "accommodation", transport: "transport", food: "food" };
-const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, title,
+const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, job_title_custom, title,
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
   age, experience_band, languages_spoken, featured, hidden`;
 const maxBodyBytes = 32 * 1024;
@@ -79,6 +80,7 @@ function validateAd(input) {
   const kind = input.kind;
   const category = String(input.category || "");
   const jobTitle = String(input.job_title || "").trim();
+  const customJobTitle = category === "other" || (kind === "seeking" && input.job_title_custom === true);
   const title = String(input.title || jobTitle).trim();
   const description = String(input.description || "").trim();
   const posterName = String(input.poster_name || "").trim();
@@ -98,7 +100,9 @@ function validateAd(input) {
   add(["hiring", "seeking"].includes(kind), "eGeneric", "kind");
   add(LANGS.some(languageOption => languageOption.code === language), "eGeneric", "lang");
   add(Boolean(categoryTitles) || category === "other", "eCategory", "category");
-  if (category === "other") {
+  add(input.job_title_custom == null || typeof input.job_title_custom === "boolean", "eJobTitle", "job_title");
+  add(input.job_title_custom !== true || customJobTitle, "eJobTitle", "job_title");
+  if (customJobTitle) {
     add(!OUT_OF_SCOPE.test(jobTitle), "eScope", "job_other");
     add(!/\d{4,}/.test(jobTitle), "eId", "job_other");
     add(jobTitle.length >= 2 && jobTitle.length <= 40, "eJobOther", "job_other");
@@ -146,7 +150,7 @@ function validateAd(input) {
   if (issue) return issue;
   return {
     ad: {
-      kind, lang: language, category, job_title: jobTitle, title, area, salary, benefits,
+      kind, lang: language, category, job_title: jobTitle, job_title_custom: customJobTitle, title, area, salary, benefits,
       can_transfer: canTransfer, residency_title: residencyTitle, description,
       poster_name: posterName, whatsapp, age, experience_band: experienceBand, languages_spoken: languagesSpoken
     }
@@ -231,7 +235,7 @@ async function handleAdPage(req, res, id) {
     : `${ad.job_title} looking for work in ${ad.area} · Serve Kuwait`;
   const description = (hiring ? `${ad.poster_name} is hiring. ` : `${ad.poster_name}${ad.age ? `, ${ad.age}` : ""}. `) +
     (pay ? `${pay}. ` : "") + ad.description.slice(0, 140);
-  const jobLabel = strings.jobs[ad.job_title] || ad.job_title;
+  const jobLabel = displayJobTitle(ad, strings.jobs);
   const message = (hiring ? strings.waMsgHiring : strings.waMsgSeeking)
     .replace("{title}", jobLabel).replace("{name}", ad.poster_name).replace("{cat}", jobLabel);
   const canContact = hiring || canContactWorkers;
@@ -337,13 +341,13 @@ async function handleApi(req, res, url) {
         validated.ad.benefits, validated.ad.can_transfer, validated.ad.residency_title,
         validated.ad.description, validated.ad.poster_name, validated.ad.whatsapp,
         validated.ad.age, account.id, validated.ad.whatsapp === account.phone,
-        validated.ad.experience_band, validated.ad.languages_spoken
+        validated.ad.experience_band, validated.ad.languages_spoken, validated.ad.job_title_custom
       ];
       await client.query(`insert into ads
         (id, business_id, kind, lang, category, job_title, title, area, salary, benefits, can_transfer,
          residency_title, description, poster_name, whatsapp, age, account_id, whatsapp_verified,
-         experience_band, languages_spoken)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`, values);
+         experience_band, languages_spoken, job_title_custom)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`, values);
       if (businessId) await client.query("insert into ad_stats (ad_id) values ($1) on conflict (ad_id) do nothing", [id]);
       await client.query("commit");
       return sendJson(res, 201, { id, status: "live" });
@@ -376,12 +380,12 @@ async function handleApi(req, res, url) {
       `update ads set business_id = $2, lang = $3, category = $4, job_title = $5, title = $6,
         area = $7, salary = $8, benefits = $9, can_transfer = $10, residency_title = $11,
         description = $12, poster_name = $13, whatsapp = $14, age = $15, whatsapp_verified = $17,
-        experience_band = $18, languages_spoken = $19
+        experience_band = $18, languages_spoken = $19, job_title_custom = $20
        where id = $1 and account_id = $16 and hidden = false
        returning id`,
       [id, prepared.businessId, a.lang, a.category, a.job_title, a.title, a.area, a.salary,
         a.benefits, a.can_transfer, a.residency_title, a.description, a.poster_name, a.whatsapp, a.age,
-        account.id, a.whatsapp === account.phone, a.experience_band, a.languages_spoken]
+        account.id, a.whatsapp === account.phone, a.experience_band, a.languages_spoken, a.job_title_custom]
     );
     if (!result.rowCount) return sendJson(res, 404, { error: "not_found" });
     return sendJson(res, 200, { id, updated: true });

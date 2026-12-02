@@ -1,5 +1,6 @@
 import { workerProfileFacts } from "../public/worker-fields.js";
 import { STRINGS } from "../public/i18n.js";
+import { displayJobTitle, hasCustomJobTitle } from "../public/job-titles.js";
 import { formatInternationalPhone } from "../public/phone.js";
 import { brandFontHead } from "../public/font-assets.js";
 import { LAUNCH_STRINGS } from "../public/launch-i18n.js";
@@ -32,8 +33,8 @@ export function adCard(ad, { language = "en", canContact = false, sample = false
   const strings = STRINGS[language] || STRINGS.en;
   const t = (key, vars) => translate(language, key, vars);
   const hiring = ad.kind === "hiring";
-  const job = strings.jobs[ad.job_title] || ad.job_title;
-  const alternate = (STRINGS[language === "ar" ? "en" : "ar"] || STRINGS.en).jobs[ad.job_title];
+  const job = displayJobTitle(ad, strings.jobs);
+  const alternate = hasCustomJobTitle(ad) ? null : (STRINGS[language === "ar" ? "en" : "ar"] || STRINGS.en).jobs[ad.job_title];
   const area = strings.areas[ad.area] || ad.area;
   const salaryMissing = ({ en: "Salary not specified", ar: "الراتب غير محدد", ur: "تنخواہ درج نہیں", tl: "Hindi tinukoy ang sahod" })[language] || "Salary not specified";
   const salaryLabel = ({ en: "KD / month", ar: "د.ك / شهرياً", ur: "د.ک / ماہ", tl: "KD / buwan" })[language] || "KD / month";

@@ -50,6 +50,8 @@ The retired provider functions, webhook confirmation flow, private management li
 
 ## Ownership and contact privacy
 
+Manual worker job titles stay in their chosen category and retain their exact wording. The `ads.job_title_custom` column (default `false`) distinguishes manual titles from presets, including when editing. The development schema includes this additive field and its validation constraint; Publish carries that schema change to production without replacing ads or changing their IDs/links.
+
 Accounts have immutable IDs and verified email and/or phone identities. Ads and businesses belong to an account, not merely to a contact number. Email users must enter a supported international WhatsApp contact in their ad/business profile. Such contacts stay internally unverified until that account verifies the matching phone by code.
 
 Signed-in email users can explicitly verify/link a phone. A link challenge is bound to their active session; an unverified contact is never sufficient to claim another account. Conflicting already-owned identities are rejected without silently merging accounts. Worker phone numbers and contact redirects require an employer account with a business profile. Public job contacts remain public.
@@ -94,6 +96,8 @@ Ad/account removal and admin hide/delete/block/unblock actions use the shared as
 npm test
 npm run test:fonts
 npm run test:brand
+npm run test:browse
+npm run test:worker-titles
 npm run test:languages
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:api
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:samples

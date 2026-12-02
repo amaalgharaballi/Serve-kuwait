@@ -1,6 +1,6 @@
 import { requestApi } from "./api.js?v=launch-2";
 import { confirmAction } from "./confirmation.js?v=centered-modal-1";
-import { createEmployerUi } from "./employer.js?v=email-only-1";
+import { createEmployerUi } from "./employer.js?v=custom-title-1";
 import { LANGS, AREAS, normalizeLanguage } from "./config.js?v=languages-1";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=wave-single-1";

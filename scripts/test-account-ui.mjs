@@ -226,7 +226,7 @@ async function checkPublicLayout(path, label) {
 }
 async function menuAction(attribute, action) {
   const selector = `[${attribute}="${action}"][data-ad-id]`;
-  await until(`(() => {const el=document.querySelector(${JSON.stringify(selector)});return el && !el.closest("#myAds,#myBusiness").hidden;})()`, "account menu visible");
+  await until(`(() => {const el=document.querySelector(${JSON.stringify(selector)});return el && !el.disabled && !el.closest("#myAds,#myBusiness").hidden;})()`, "account menu ready");
   await click(selector);
   if (action === "remove") {
     await until('document.querySelector("#confirmActionDialog")?.open', "in-page ad removal confirmation");
@@ -437,6 +437,33 @@ try {
   assert.equal(await evaluate('document.querySelector("#done h1").textContent'), "Your ad has been updated");
   await click("#manageAds");
   await until('document.querySelector("[data-my-ad-action=renew]")', "worker manager");
+  // Exercise custom titles through the real UI/API/database, preserving the ad ID.
+  await menuAction("data-my-ad-action", "edit");
+  await until('!document.querySelector("#post").hidden', "custom-title editor");
+  await click('[data-worker-category="kitchen"]');
+  await click('[data-worker-job="__custom_job_title__"]');
+  await fill("#workerOtherInput","Food prep supervisor");
+  await checkLayout("worker custom job title");
+  await click("#workerStepNext");await click("#workerStepNext");await click("#workerStepNext");
+  await until('!document.querySelector("#done").hidden', "custom title saved");
+  let savedTitle=(await pool.query("select id,category,job_title,job_title_custom from ads where id=$1",[workerAdId])).rows[0];
+  assert.equal(savedTitle.id,workerAdId);assert.equal(savedTitle.category,"kitchen");
+  assert.equal(savedTitle.job_title,"Food prep supervisor");assert.equal(savedTitle.job_title_custom,true);
+  await click("#manageAds");
+  await until('!document.querySelector("#myAds").hidden&&!!document.querySelector("[data-my-ad-action=edit]")', "custom-title manager");
+  await menuAction("data-my-ad-action", "edit");
+  await until('!document.querySelector("#post").hidden', "custom title reopened");
+  assert.equal(await evaluate('document.querySelector("#workerOtherInput").value'),"Food prep supervisor");
+  assert.equal(await evaluate('document.querySelector("[name=category]").value'),"kitchen");
+  await fill("#workerOtherInput","Cook");
+  await click("#workerStepNext");await click("#workerStepNext");await click("#workerStepNext");
+  await until('!document.querySelector("#done").hidden', "literal preset-name edit saved");
+  savedTitle=(await pool.query("select id,job_title,job_title_custom from ads where id=$1",[workerAdId])).rows[0];
+  assert.equal(savedTitle.id,workerAdId);assert.equal(savedTitle.job_title,"Cook");assert.equal(savedTitle.job_title_custom,true);
+  await fill("#lang","ar");await click("#viewAd");
+  assert.equal(await evaluate(`document.querySelector("#ad-${workerAdId} .ticket-copy strong").textContent`),"Cook");
+  await fill("#lang","en");await click("#accountBtn");
+  await until('!document.querySelector("#myAds").hidden&&!!document.querySelector("[data-my-ad-action=renew]")', "updated worker manager");
   await menuAction("data-my-ad-action", "renew");
   await wait(300);
   await checkRemovalRecovery("data-my-ad-action","#myAdsError");
