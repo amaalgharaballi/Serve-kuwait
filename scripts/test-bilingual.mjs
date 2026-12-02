@@ -38,6 +38,7 @@ assert.equal(bilingualIssue({...ad,kind:"hiring",note_ar:"قصير"},rules).erro
 
 let pending=true, writes=[];
 const pool={query:async(sql,params)=>{
+  if(sql.includes("information_schema.columns"))return {rows:[{count:4}]};
   if(sql.startsWith("select"))return {rows:pending?[{id:"fixture",job_title:"مشرف مطبخ",description:"English note",job_title_custom:true,category:"kitchen"}]:[]};
   writes.push(params);pending=false;return {rowCount:1};
 }};

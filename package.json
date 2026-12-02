@@ -12,6 +12,8 @@
     "test:api": "node scripts/test-api-flows.mjs",
     "test:samples": "node scripts/test-sample-jobs.mjs",
     "test:ui": "node scripts/test-account-ui.mjs",
+    "test:hiring": "node scripts/test-hiring-flow.mjs",
+    "test:ad-pages": "node scripts/test-ad-pages.mjs",
     "test:fonts": "node scripts/test-brand-fonts.mjs",
     "test:brand": "node scripts/test-brand-redesign.mjs",
     "test:modals": "node scripts/test-modal-layout.mjs",

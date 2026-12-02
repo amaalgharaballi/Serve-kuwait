@@ -5,3 +5,4 @@
 - [Browser navigation checks](browser-navigation-checks.md) — exercise in-page confirmations and wait for account refresh; visible old content does not prove readiness.
 - [Browser test isolation](browser-test-isolation.md) — persistent OTP budgets outlive test servers; give browser runs fresh test-only signing keys.
 - [Readex font verification](readex-font-verification.md) — rendered-font inspection can report weight-specific internal family names, not the CSS family name.
+- [Published-route verification](published-route-verification.md) — passing preview tests cannot confirm that a failure in an older published build has been resolved.

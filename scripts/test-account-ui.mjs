@@ -544,8 +544,8 @@ try {
   await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "first-opening action");
   await checkLayout("job posting form");
   await click("#submitBtn");
-  assert.equal(await evaluate('document.activeElement.name'), "category");
-  assert.ok(await evaluate('document.querySelector("[name=category]").getAttribute("aria-describedby")?.startsWith("field-error-")'), "Posting errors are inline and accessible.");
+  assert.equal(await evaluate('document.activeElement.closest("#hiringCategoryChoices")?.id'), "hiringCategoryChoices");
+  assert.ok(await evaluate('document.querySelector("#hiringCategoryChoices").getAttribute("aria-describedby")?.startsWith("field-error-")'), "Posting errors are inline and accessible.");
   await fill("[name=category]", "cafe");
   await fill("[name=job_title]", "Barista");
   await fill("[name=salary_h]", "250");

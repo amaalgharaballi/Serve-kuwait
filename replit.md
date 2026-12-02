@@ -26,6 +26,14 @@ Only English and Arabic are enabled for now, with Arabic RTL. Keep Urdu and Fili
 
 Fixed ad labels, shared card defaults and ad-page metadata follow the viewer's language, not the ad's original language. Arabic pages must not add an English preset-title subtitle. Keep deliberate bilingual branding. Poster-written text is not a fixed label: do not translate it by dictionary replacement. The owner chose “I write both languages”: no AI integration or AI credits for translation. Offer optional manually entered English/Arabic titles and notes, use the viewer's version with a single-version fallback, and classify existing text by Arabic script without translating it.
 
+## Employer posting
+
+The employer form has no worker “About you” section. Its business identity is a read-only summary linked to the full account screen; business name and WhatsApp contact remain server-controlled. Job location is optional, defaults to the business area, and may differ for a branch. Never overwrite an explicitly selected job location with the profile's area.
+
+Use category/job choices consistent with the worker flow, including “Something else…” in every category, manual English/Arabic titles (2–40 characters), and optional second-language details. Job details and any supplied second-language version require 10–800 characters; salary is optional. Mark required fields, show all field errors together in the selected language, focus the first, and keep employer confirmations bilingual. Publish/Cancel must not cover content. Editing preserves the ad ID/link and selected branch.
+
+The shared custom-title database constraint allows both ad kinds; the API still checks category/preset membership, custom-title length, scope, no fees, IDs and ownership. Apply this constraint change to development via schema push and production via the owner's Publish flow only.
+
 ## Worker posting
 
 Many workers use cheap phones, may have limited English and are posting for the first time. Keep worker posting lightweight and reassuring: a bilingual Jobs-tab invitation, three short steps with large category/job tiles and tap-friendly controls, a real preview and a celebratory free/no-fees reminder. Keep “Post a job opening” primary for signed-in businesses.

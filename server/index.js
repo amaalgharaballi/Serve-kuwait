@@ -5,11 +5,12 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { createEmployerService } from "./employers.js";
-import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
-import { adCard, detailPage, pageLanguage } from "./ad-presentation.js";
+import { pageLanguage } from "./ad-presentation.js";
+import { adDetailPage } from "./ad-detail-page.js";
+import { BILINGUAL_AD_COLUMNS } from "./ad-columns.js";
+import { safeRequestFailure } from "./request-error.js";
 import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
-import { localizedAdTitle, localizedAdNote, adPageMetadata } from "../public/ad-labels.js";
 import { bilingualVersions, bilingualIssue } from "../public/bilingual-text.js";
 import { backfillBilingualText } from "./bilingual-backfill.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
@@ -38,7 +39,7 @@ const port = Number(process.env.PORT || 5000);
 const siteUrl = "https://servekuwait.com";
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
 const allowedCategories = new Map(CATEGORIES.filter(category => category.titles).map(category => [category.key, new Set(category.titles)]));
-const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, job_title_custom, title,title_en,title_ar,note_en,note_ar,
+const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, job_title_custom, title, ${BILINGUAL_AD_COLUMNS},
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
   age, experience_band, languages_spoken, featured, hidden`;
 const maxBodyBytes = 32 * 1024;
@@ -75,23 +76,30 @@ async function readJson(req) {
 
 function validateAd(input, existing = {}) {
   let issue = null;
+  const errors = [];
   const add = (condition, error, field) => {
-    if (!condition && !issue) issue = { error, field };
+    if (!condition) { const next={error,field}; errors.push(next); issue ||= next; }
   };
   const kind = input.kind;
   const category = String(input.category || "");
   const jobTitle = String(input.job_title || "").trim();
-  const customJobTitle = category === "other" || (kind === "seeking" && input.job_title_custom === true);
+  const customJobTitle = category === "other" || input.job_title_custom === true;
   const versions = bilingualVersions(input, existing);
   if (!customJobTitle) {
     versions.title_en = input.title_en ?? null;
     versions.title_ar = input.title_ar ?? null;
   }
-  const versionError = bilingualIssue({ ...input, ...versions }, { custom: customJobTitle, feePattern: FEE_PATTERN, scopePattern: OUT_OF_SCOPE });
-  if (versionError) {
+  const versionOptions={custom:customJobTitle,feePattern:FEE_PATTERN,scopePattern:OUT_OF_SCOPE};
+  const versionErrors=input.validation_mode==="all"
+    ? ["title_en","title_ar","note_en","note_ar"].map(field=>bilingualIssue({
+        ...input,title_en:null,title_ar:null,note_en:null,note_ar:null,[field]:versions[field]
+      },versionOptions)).filter(Boolean)
+    : [bilingualIssue({...input,...versions},versionOptions)].filter(Boolean);
+  for (const versionError of versionErrors) {
     const prefix = versionError.field.split("_")[0];
     const explicit = ["en", "ar"].some(language => Object.prototype.hasOwnProperty.call(input, `${prefix}_${language}`));
-    return explicit ? versionError : { ...versionError, field: prefix === "title" ? "job_other" : "description" };
+    const problem=explicit?versionError:{...versionError,field:prefix==="title"?"job_other":"description"};
+    add(false,problem.error,problem.field);
   }
   const title = String(input.title || jobTitle).trim();
   const description = String(input.description || "").trim();
@@ -159,7 +167,7 @@ function validateAd(input, existing = {}) {
   const idField = /\d{12}/.test(residencyTitle || "") ? "residency_title" : "description";
   add(!/\d{12}/.test(`${description} ${residencyTitle || ""}`), "eId", idField);
 
-  if (issue) return issue;
+  if (issue) return input.validation_mode==="all" ? {...issue,errors} : issue;
   return {
     ad: {
       ...versions, kind, lang: language, category, job_title: jobTitle, job_title_custom: customJobTitle, title, area, salary, benefits,
@@ -214,43 +222,9 @@ async function handleAdPage(req, res, id) {
     business = await employers.renderAdBusinessLink(ad.business_id);
   }
   const language = pageLanguage(req, ad.lang);
-  const pageText = EMPLOYER_STRINGS[language] || EMPLOYER_STRINGS.en;
-  const strings = STRINGS[language] || STRINGS.en;
-  const url = `${siteUrl}/a/${ad.id}`;
-  const benefits = (ad.benefits || []).map(item => strings.benefits[item] || item).join(language === "ar" ? "، " : ", ");
-  const { title, description } = adPageMetadata(ad, language);
-  const jobLabel = localizedAdTitle(ad, language);
-  const message = (hiring ? strings.waMsgHiring : strings.waMsgSeeking)
-    .replace("{title}", jobLabel).replace("{name}", ad.poster_name).replace("{cat}", jobLabel);
-  const canContact = hiring || canContactWorkers;
-  const body = adCard(ad, { language, canContact });
-  let structuredData;
-  if (hiring) {
-    const job = {
-      "@context": "https://schema.org/", "@type": "JobPosting",
-      title: jobLabel,
-      description: `<p>${esc(localizedAdNote(ad, language))}</p>${benefits ? `<p>${esc(strings.fProvided)}: ${esc(benefits)}</p>` : ""}`,
-      identifier: { "@type": "PropertyValue", name: "Serve Kuwait", value: ad.id },
-      datePosted: ad.created_at, validThrough: ad.expires_at,
-      hiringOrganization: { "@type": "Organization", name: ad.poster_name },
-      jobLocation: { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: ad.area, addressCountry: "KW" } },
-      directApply: false, url
-    };
-    if (ad.salary) job.baseSalary = { "@type": "MonetaryAmount", currency: "KWD", value: { "@type": "QuantitativeValue", value: ad.salary, unitText: "MONTH" } };
-    structuredData = JSON.stringify(job).replace(/</g, "\\u003c");
-  }
-  const canonical = canonicalHosts.has(new URL(req.url, `http://${req.headers.host}`).hostname.toLowerCase());
-  const businessLink = business
-    ? `<a href="/b/${encodeURIComponent(business.slug)}?lang=${encodeURIComponent(language)}">${esc(pageText.openBusiness)}</a>`
-    : undefined;
-  const contactHref = hiring && business
-    ? `/contact/${ad.id}?text=${encodeURIComponent(message)}`
-    : !hiring && canContactWorkers
-      ? `/contact/${ad.id}?text=${encodeURIComponent(message)}`
-    : undefined;
-  const page = detailPage({
-    title, description, url, index: hiring && canonical, body, jsonld: structuredData,
-    contactHref, businessLink, language, nonce: req.cspNonce
+  const page = adDetailPage(ad, {
+    language, hostname: new URL(req.url, `http://${req.headers.host}`).hostname,
+    canContactWorkers, business, nonce: req.cspNonce
   });
   res.writeHead(page.status, Object.fromEntries(page.headers)); res.end(await page.text());
 }
@@ -266,7 +240,7 @@ async function handleApi(req, res, url) {
         businessId: account.business.id,
         input: {
           ...input, kind,
-          area: account.business.area,
+          area: input.area == null || input.area === "" ? account.business.area : input.area,
           poster_name: account.business.name,
           whatsapp: account.business.whatsapp,
           is_business: true,
@@ -301,7 +275,7 @@ async function handleApi(req, res, url) {
     }
     const { businessId, input: validationInput } = prepared;
     const validated = validateAd(validationInput);
-    if (validated.error) return sendJson(res, 400, { error: validated.error, field: validated.field });
+    if (validated.error) return sendJson(res, 400, validated);
     if (await employers.blocked(account, validated.ad.whatsapp)) return sendJson(res, 403, { error: "posting_blocked" });
 
     const client = await pool.connect();
@@ -356,7 +330,7 @@ async function handleApi(req, res, url) {
     const prepared = await prepareAccountAd(input, account, existing.rows[0].kind);
     if (prepared.error) return sendJson(res, 400, { error: prepared.error, field: prepared.field });
     const validated = validateAd(prepared.input, existing.rows[0]);
-    if (validated.error) return sendJson(res, 400, { error: validated.error, field: validated.field });
+    if (validated.error) return sendJson(res, 400, validated);
     const a = validated.ad;
     if (await employers.blocked(account, a.whatsapp)) return sendJson(res, 403, { error: "posting_blocked" });
     const result = await pool.query(
@@ -515,7 +489,7 @@ const server = createServer(async (req, res) => {
     return await serveStatic(res, url.pathname, pageLanguage(req), { versioned: /^[\w.-]+$/.test(url.searchParams.get("v") || "") });
   } catch (error) {
     if (res.headersSent) return res.destroy();
-    if (!error.status || error.status >= 500) console.error("Request failed", req.method, error.code || error.name);
+    if (!error.status || error.status >= 500) console.error(safeRequestFailure(error, req.method, req.url));
     if (req.url.startsWith("/api/")) return sendJson(res, error.status || 500, { error: error.status ? error.message : "server_error" });
     return sendPage(res, errorPage(error.status || 500, pageLanguage(req)));
   }
@@ -528,7 +502,8 @@ async function start() {
     "insert into app_settings (id, require_verification) values (1, false) on conflict (id) do nothing"
   );
   await retireSampleJobs(pool);
-  await backfillBilingualText(pool);
+  const bilingualBackfill = await backfillBilingualText(pool);
+  if (bilingualBackfill?.schemaPending) console.warn("Optional bilingual columns are absent; text backfill deferred until the schema is published.");
   server.listen(port, "0.0.0.0", () => console.log(`Serve Kuwait listening on port ${port}`));
   stopCleanup = startCleanup(pool);
 }

@@ -84,7 +84,7 @@ export const ads = pgTable("ads", {
   index("ads_whatsapp_recent_idx").on(table.whatsapp, table.createdAt),
   index("ads_account_idx").on(table.accountId, table.createdAt),
   check("ads_kind_check", sql`${table.kind} in ('hiring','seeking')`),
-  check("ads_custom_job_title_check", sql`not ${table.jobTitleCustom} or ((${table.kind} = 'seeking' or ${table.category} = 'other') and char_length(${table.jobTitle}) between 2 and 40)`),
+  check("ads_manual_job_title_length_check", sql`not ${table.jobTitleCustom} or char_length(${table.jobTitle}) between 2 and 40`),
   check("ads_lang_check", sql`${table.lang} in ('en','ar','hi','ur','tl')`),
   check("ads_title_length_check", sql`char_length(${table.title}) between 2 and 70`),
   check("ads_area_length_check", sql`char_length(${table.area}) <= 40`),

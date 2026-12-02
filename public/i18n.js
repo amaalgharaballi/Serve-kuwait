@@ -155,7 +155,7 @@ const en = {
   },
   transfer: { ready: "Ready now (3+ years, or have release)", needs_release: "Need release from employer", unknown: "Not sure" },
   transferBadge: { ready: "✓ Transferable", needs_release: "Needs release", unknown: "Transfer: ask" },
-  benefits: { accommodation: "accommodation", transport: "transport", food: "food" },
+  benefits: { accommodation: "Accommodation", transport: "Transport", food: "Food" },
   areas: {
     "Kuwait City": "Kuwait City", Salmiya: "Salmiya", Hawalli: "Hawalli", Jabriya: "Jabriya",
     Farwaniya: "Farwaniya", "Jleeb Al-Shuyoukh": "Jleeb Al-Shuyoukh", Khaitan: "Khaitan",

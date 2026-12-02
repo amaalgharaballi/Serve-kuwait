@@ -24,6 +24,7 @@
 <link rel="apple-touch-icon" href="assets/serve-app-icon.svg">
 <meta name="theme-color" content="#0E4C92">
 <link rel="stylesheet" href="/brand.css?v=retired-samples-1">
+<link rel="stylesheet" href="/hiring-form.css?v=hiring-audit-1">
 </head>
 <body>
 <header><div class="wrap">
@@ -111,15 +112,17 @@
       <div id="hiringBusinessSummary" class="keep h-only" hidden></div>
       <section id="legacyWorkSection" class="form-section" aria-labelledby="workSectionTitle">
       <h2 id="workSectionTitle" data-i18n="sectionWork"></h2>
-      <label><span data-i18n="fCategory"></span><select name="category" required></select></label>
-      <label id="jobSelRow"><span data-i18n="fJob"></span><select name="job_title" required disabled></select></label>
-      <label id="jobOtherRow" hidden><span data-i18n="fJobOther"></span><input name="job_other" maxlength="40" autocomplete="off"></label>
+      <label><span id="hiringCategoryLabel" data-i18n="fCategory"></span><select name="category" required></select></label>
+      <div id="hiringCategoryChoices" class="hiring-choice-grid" role="group" aria-labelledby="hiringCategoryLabel" hidden></div>
+      <label id="jobSelRow"><span id="hiringJobLabel" data-i18n="fJob"></span><select name="job_title" required disabled></select></label>
+      <div id="hiringJobChoices" class="hiring-choice-grid" role="group" aria-labelledby="hiringJobLabel" hidden></div>
+      <label id="jobOtherRow" hidden><span id="hiringCustomTitleLabel" data-i18n="fJobOther"></span><input name="job_other" maxlength="40" autocomplete="off"></label>
       <label id="areaField"><span id="lArea"></span><select name="area" required></select></label>
       </section>
       <section id="legacyDetailsSection" class="form-section" aria-labelledby="detailsSectionTitle">
       <h2 id="detailsSectionTitle" data-i18n="sectionDetails"></h2>
       <label class="h-only"><span><span data-i18n="fSalaryH"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_h" type="number" inputmode="numeric" min="0" max="5000"></label>
-      <fieldset class="h-only ticks"><legend data-i18n="fProvided"></legend><div id="benefitBoxes"></div></fieldset>
+      <fieldset class="h-only ticks"><legend id="hiringProvidedLegend" data-i18n="fProvided"></legend><div id="benefitBoxes"></div></fieldset>
       <label class="s-only"><span><span data-i18n="fSalaryS"></span> <small data-i18n="fSalaryHint"></small></span><input name="salary_s" type="number" inputmode="numeric" min="0" max="5000"></label>
       <label><span><span id="lDetails"></span> <small id="hDetails"></small></span><textarea name="description" maxlength="800" required></textarea></label>
       </section>
@@ -218,6 +221,6 @@
   <nav class="launch-footer-links" aria-label="Legal"><a id="privacyLink" href="/privacy?lang=en">Privacy and terms</a></nav>
 </div></div></footer>
 
-<script type="module" src="app.js?v=retired-samples-1"></script>
+<script type="module" src="app.js?v=hiring-audit-1"></script>
 </body>
 </html>

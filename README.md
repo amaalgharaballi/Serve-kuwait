@@ -107,6 +107,8 @@ REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:api
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:samples
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:ui
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:hiring
+REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:ad-pages
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:launch-ui
 ```
 

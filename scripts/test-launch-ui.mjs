@@ -83,7 +83,9 @@ try {
   await click("[data-employer-form=profile] [type=submit]");
   await until('!document.querySelector("#post").hidden&&!document.querySelector("#employerDialog").open',"profile saved, job form");
   const employer=await api("/api/account/me");assert.equal(employer.phone,"");assert.equal(employer.business.whatsapp_verified,false);
-  assert.equal(await evaluate('document.querySelector("#posterField").hidden&&document.querySelector("#areaField").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#posterField").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#areaField").hidden'),false,"Job branch location is an optional visible field.");
+  assert.equal(await evaluate('document.querySelector("#form").elements.area.value'),employer.business.area);
   for(const [name,value]of Object.entries({category:"cafe",job_title:"Barista",salary_h:"220",description:`${marker} cafe needs a barista already living in Kuwait.`}))await fill(`[name=${name}]`,value);
   await click("[name=isBusiness]");await click("[name=noFees]");await click("#submitBtn");await until(visible("#done"),"email employer job published");
   const job=(await api("/api/employer/ads")).ads.find(ad=>ad.description.startsWith(marker));
