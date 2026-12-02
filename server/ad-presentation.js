@@ -6,7 +6,7 @@ import { brandFontHead } from "../public/font-assets.js";
 import { LAUNCH_STRINGS } from "../public/launch-i18n.js";
 import { categoryIcon, trustFooter, domeBand, renderTransferBadge } from "../public/brand.js";
 import { LANGS, normalizeLanguage } from "../public/config.js";
-import { localizedAdTitle, localizedAdArea, localizedAdResidency, adSalaryLabels, adPostedTime } from "../public/ad-labels.js";
+import { localizedAdTitle, localizedAdArea, localizedAdResidency, localizedAdNote, adSalaryLabels, adPostedTime } from "../public/ad-labels.js";
 
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -31,6 +31,7 @@ export function siteHeader(language, path = "/") {
 
 export function adCard(ad, { language = "en", canContact = false, sample = false } = {}) {
   language = normalizeLanguage(language);
+  ad = { ...ad, description: localizedAdNote(ad, language) };
   const strings = STRINGS[language] || STRINGS.en;
   const t = (key, vars) => translate(language, key, vars);
   const hiring = ad.kind === "hiring";

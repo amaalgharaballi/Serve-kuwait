@@ -9,7 +9,9 @@ import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { adCard, detailPage, pageLanguage } from "./ad-presentation.js";
 import { fontPreloads } from "../public/font-assets.js";
 import { STRINGS } from "../public/i18n.js";
-import { localizedAdTitle, adPageMetadata } from "../public/ad-labels.js";
+import { localizedAdTitle, localizedAdNote, adPageMetadata } from "../public/ad-labels.js";
+import { bilingualVersions, bilingualIssue } from "../public/bilingual-text.js";
+import { backfillBilingualText } from "./bilingual-backfill.js";
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../public/phone.js";
 import { findSample, listSampleJobs, sampleWorkers, seedSampleJobs } from "./sample-jobs.js";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "../public/worker-fields.js";
@@ -36,7 +38,7 @@ const port = Number(process.env.PORT || 5000);
 const siteUrl = "https://servekuwait.com";
 const canonicalHosts = new Set(["servekuwait.com", "www.servekuwait.com"]);
 const allowedCategories = new Map(CATEGORIES.filter(category => category.titles).map(category => [category.key, new Set(category.titles)]));
-const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, job_title_custom, title,
+const publicListingColumns = `id, created_at, expires_at, kind, lang, category, job_title, job_title_custom, title,title_en,title_ar,note_en,note_ar,
   area, salary, benefits, can_transfer, residency_title, description, poster_name,
   age, experience_band, languages_spoken, featured, hidden`;
 const maxBodyBytes = 32 * 1024;
@@ -71,7 +73,7 @@ async function readJson(req) {
   catch { throw Object.assign(new Error("Invalid JSON"), { status: 400 }); }
 }
 
-function validateAd(input) {
+function validateAd(input, existing = {}) {
   let issue = null;
   const add = (condition, error, field) => {
     if (!condition && !issue) issue = { error, field };
@@ -80,6 +82,13 @@ function validateAd(input) {
   const category = String(input.category || "");
   const jobTitle = String(input.job_title || "").trim();
   const customJobTitle = category === "other" || (kind === "seeking" && input.job_title_custom === true);
+  const versions = bilingualVersions(input, existing);
+  if (!customJobTitle) {
+    versions.title_en = input.title_en ?? null;
+    versions.title_ar = input.title_ar ?? null;
+  }
+  const versionError = bilingualIssue({ ...input, ...versions }, { custom: customJobTitle, feePattern: FEE_PATTERN, scopePattern: OUT_OF_SCOPE });
+  if (versionError) return versionError;
   const title = String(input.title || jobTitle).trim();
   const description = String(input.description || "").trim();
   const posterName = String(input.poster_name || "").trim();
@@ -149,7 +158,7 @@ function validateAd(input) {
   if (issue) return issue;
   return {
     ad: {
-      kind, lang: language, category, job_title: jobTitle, job_title_custom: customJobTitle, title, area, salary, benefits,
+      ...versions, kind, lang: language, category, job_title: jobTitle, job_title_custom: customJobTitle, title, area, salary, benefits,
       can_transfer: canTransfer, residency_title: residencyTitle, description,
       poster_name: posterName, whatsapp, age, experience_band: experienceBand, languages_spoken: languagesSpoken
     }
@@ -237,7 +246,7 @@ async function handleAdPage(req, res, id) {
     const job = {
       "@context": "https://schema.org/", "@type": "JobPosting",
       title: jobLabel,
-      description: `<p>${esc(ad.description)}</p>${benefits ? `<p>${esc(strings.fProvided)}: ${esc(benefits)}</p>` : ""}`,
+      description: `<p>${esc(localizedAdNote(ad, language))}</p>${benefits ? `<p>${esc(strings.fProvided)}: ${esc(benefits)}</p>` : ""}`,
       identifier: { "@type": "PropertyValue", name: "Serve Kuwait", value: ad.id },
       datePosted: ad.created_at, validThrough: ad.expires_at,
       hiringOrganization: { "@type": "Organization", name: ad.poster_name },
@@ -333,13 +342,14 @@ async function handleApi(req, res, url) {
         validated.ad.benefits, validated.ad.can_transfer, validated.ad.residency_title,
         validated.ad.description, validated.ad.poster_name, validated.ad.whatsapp,
         validated.ad.age, account.id, validated.ad.whatsapp === account.phone,
-        validated.ad.experience_band, validated.ad.languages_spoken, validated.ad.job_title_custom
+        validated.ad.experience_band, validated.ad.languages_spoken, validated.ad.job_title_custom,
+        validated.ad.title_en, validated.ad.title_ar, validated.ad.note_en, validated.ad.note_ar
       ];
       await client.query(`insert into ads
         (id, business_id, kind, lang, category, job_title, title, area, salary, benefits, can_transfer,
          residency_title, description, poster_name, whatsapp, age, account_id, whatsapp_verified,
-         experience_band, languages_spoken, job_title_custom)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`, values);
+         experience_band, languages_spoken, job_title_custom,title_en,title_ar,note_en,note_ar)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`, values);
       if (businessId) await client.query("insert into ad_stats (ad_id) values ($1) on conflict (ad_id) do nothing", [id]);
       await client.query("commit");
       return sendJson(res, 201, { id, status: "live" });
@@ -357,14 +367,14 @@ async function handleApi(req, res, url) {
     const id = editRoute[1];
     const ownerSql = `account_id = $2`;
     const existing = await pool.query(
-      `select kind from ads where id = $1 and ${ownerSql}`,
+      `select kind,job_title,description,title_en,title_ar,note_en,note_ar from ads where id = $1 and ${ownerSql}`,
       [id, account.id]
     );
     if (!existing.rowCount) return sendJson(res, 404, { error: "not_found" });
     const input = await readJson(req);
     const prepared = await prepareAccountAd(input, account, existing.rows[0].kind);
     if (prepared.error) return sendJson(res, 400, { error: prepared.error, field: prepared.field });
-    const validated = validateAd(prepared.input);
+    const validated = validateAd(prepared.input, existing.rows[0]);
     if (validated.error) return sendJson(res, 400, { error: validated.error, field: validated.field });
     const a = validated.ad;
     if (await employers.blocked(account, a.whatsapp)) return sendJson(res, 403, { error: "posting_blocked" });
@@ -372,12 +382,14 @@ async function handleApi(req, res, url) {
       `update ads set business_id = $2, lang = $3, category = $4, job_title = $5, title = $6,
         area = $7, salary = $8, benefits = $9, can_transfer = $10, residency_title = $11,
         description = $12, poster_name = $13, whatsapp = $14, age = $15, whatsapp_verified = $17,
-        experience_band = $18, languages_spoken = $19, job_title_custom = $20
+         experience_band = $18, languages_spoken = $19, job_title_custom = $20,
+         title_en=$21,title_ar=$22,note_en=$23,note_ar=$24
        where id = $1 and account_id = $16 and hidden = false
        returning id`,
       [id, prepared.businessId, a.lang, a.category, a.job_title, a.title, a.area, a.salary,
         a.benefits, a.can_transfer, a.residency_title, a.description, a.poster_name, a.whatsapp, a.age,
-        account.id, a.whatsapp === account.phone, a.experience_band, a.languages_spoken, a.job_title_custom]
+        account.id, a.whatsapp === account.phone, a.experience_band, a.languages_spoken, a.job_title_custom,
+        a.title_en,a.title_ar,a.note_en,a.note_ar]
     );
     if (!result.rowCount) return sendJson(res, 404, { error: "not_found" });
     return sendJson(res, 200, { id, updated: true });
@@ -535,6 +547,7 @@ async function start() {
     "insert into app_settings (id, require_verification) values (1, false) on conflict (id) do nothing"
   );
   await seedSampleJobs(pool);
+  await backfillBilingualText(pool);
   server.listen(port, "0.0.0.0", () => console.log(`Serve Kuwait listening on port ${port}`));
   stopCleanup = startCleanup(pool);
 }

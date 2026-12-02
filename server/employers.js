@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { AREAS, normalizeLanguage } from "../public/config.js";
 import { EMPLOYER_STRINGS } from "../public/employer-i18n.js";
 import { STRINGS } from "../public/i18n.js";
-import { displayJobTitle } from "../public/job-titles.js";
+import { localizedAdTitle, localizedAdNote } from "../public/ad-labels.js";
 import { normalizeInternationalPhone } from "../public/phone.js";
 import { createAccountService, isAdmin, methodAvailable } from "./accounts.js";
 import { detailPage, escapeHtml } from "./ad-presentation.js";
@@ -69,7 +69,7 @@ export function createEmployerService(pool) {
     const result = await pool.query(
       `select a.id,a.kind,a.lang,a.category,a.created_at,a.expires_at,a.job_title,a.job_title_custom,a.title,a.area,a.salary,
         a.benefits,a.can_transfer,a.residency_title,a.description,a.poster_name,a.age,a.hidden,
-        a.experience_band,a.languages_spoken,
+         a.experience_band,a.languages_spoken,a.title_en,a.title_ar,a.note_en,a.note_ar,
         a.whatsapp,a.whatsapp_verified,coalesce(s.views,0)::int as views,coalesce(s.contact_taps,0)::int as contact_taps
        from ads a left join ad_stats s on s.ad_id=a.id where a.account_id=$1 and a.kind=$2
        order by a.created_at desc`, [session.id, kind]
@@ -82,7 +82,7 @@ export function createEmployerService(pool) {
     if (!session) return sendJson(res, 401, { error: "login_required" });
     const result = await pool.query(
       `select id,kind,lang,category,job_title,job_title_custom,title,area,salary,benefits,can_transfer,residency_title,
-       description,poster_name,age,experience_band,languages_spoken,hidden,created_at,expires_at,whatsapp,whatsapp_verified
+        description,poster_name,age,experience_band,languages_spoken,hidden,created_at,expires_at,whatsapp,whatsapp_verified,title_en,title_ar,note_en,note_ar
        from ads where id=$1 and account_id=$2`, [adId, session.id]
     );
     return result.rowCount ? sendJson(res, 200, { ad: result.rows[0] }) : sendJson(res, 404, { error: "not_found" });
@@ -146,11 +146,12 @@ export function createEmployerService(pool) {
     if (!business) return sendPage(res, errorPage(404, lang));
     const strings = STRINGS[lang] || STRINGS.en, text = EMPLOYER_STRINGS[lang] || EMPLOYER_STRINGS.en;
     const jobs = await pool.query(
-      `select id,category,job_title,job_title_custom,title,area,salary,benefits,description,created_at from ads
+      `select id,category,job_title,job_title_custom,title,area,salary,benefits,description,created_at,title_en,title_ar,note_en,note_ar from ads
        where business_id=$1 and kind='hiring' and hidden=false and expires_at>now() order by created_at desc`, [business.id]
     );
     const cards = jobs.rows.map(job => {
-      const title = displayJobTitle(job, strings.jobs);
+      job = { ...job, description: localizedAdNote(job, lang) };
+      const title = localizedAdTitle(job, lang);
       const contact = `/contact/${job.id}?text=${encodeURIComponent(strings.waMsgHiring.replace("{title}", title))}`;
       const chips = (job.benefits || []).map(item => `<span class="listing-chip">${escapeHtml(strings.benefits[item] || item)}</span>`).join("");
       return `<li class="business-job ticket-card salary-ticket">${ticketTop(job, lang)}<div class="business-ticket-copy"><h3><a href="/a/${job.id}?lang=${lang}">${escapeHtml(title)}</a></h3><p class="muted">${escapeHtml(strings.areas[job.area] || job.area)}</p><div class="listing-chips">${chips}</div><p class="job-excerpt" dir="auto">${escapeHtml(job.description)}</p><div class="acts"><a class="text-button" href="/a/${job.id}?lang=${lang}">${escapeHtml(strings.viewAd)}</a><a class="text-button" href="${escapeHtml(contact)}">${escapeHtml(text.contactBusiness)}</a></div></div></li>`;

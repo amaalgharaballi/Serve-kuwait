@@ -2,17 +2,19 @@
 import { CATEGORIES, TRANSFER, BENEFITS, AREAS, LANGS, FEE_PATTERN, OUT_OF_SCOPE, normalizeLanguage } from "./config.js?v=custom-title-1";
 import { STRINGS } from "./i18n.js?v=ad-arabic-1";
 import { CUSTOM_JOB_TITLE, hasCustomJobTitle } from "./job-titles.js?v=custom-title-1";
-import { createEmployerUi } from "./employer.js?v=custom-title-1";
+import { createEmployerUi } from "./employer.js?v=manual-bilingual-1";
 import { adActions, clearInlineErrors, initializeActionMenus, showInlineError } from "./presentation.js?v=calm-design-1";
 import { ensureBrandFontPreloads } from "./font-assets.js?v=account-2";
 import { requestApi } from "./api.js?v=launch-2";
-import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=ad-arabic-1";
-import { localizedAdTitle, localizedAdResidency, adPostedTime } from "./ad-labels.js?v=ad-arabic-1";
+import { categoryIcon, renderAdTicket, bilingualHeadingContent, renderTransferBadge } from "./brand.js?v=manual-bilingual-1";
+import { localizedAdTitle, localizedAdResidency, localizedAdNote, adPostedTime } from "./ad-labels.js?v=manual-bilingual-1";
+import { createBilingualEditor } from "./bilingual-editor.js?v=manual-bilingual-1";
+import { bilingualIssue } from "./bilingual-text.js?v=manual-bilingual-1";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=ad-arabic-1";
 import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=custom-title-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
-import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=custom-title-1";
+import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=manual-bilingual-1";
 import { confirmAction } from "./confirmation.js?v=centered-modal-1";
 import {
   composeInternationalPhone,
@@ -30,6 +32,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
                 remove: k => { try { localStorage.removeItem(k); } catch {} } };
 
 const state = { loaded: false, lang: "en", kind: "seeking", formKind: "seeking", cat: "", q: "", open: null, pendingContactId: null, ads: [], reported: new Set(), lastAd: null, editingAdId: null, myAds: [], workerAuthVisible: false, workerOtpSent: false, workerOtpPhone: "", workerOtpEmail: "", workerMethod: "phone", workerStep: 0, workerExperience: null, workerLanguages: [] };
+const bilingualEditor = createBilingualEditor({ form: $("form"), getLanguage: () => state.lang });
 const api = requestApi;
 
 const baseUrl = () => location.href.split("#")[0];
@@ -43,6 +46,7 @@ function clearValidationErrors(form) {
 
 function markInvalidField(form, fieldName, message = "") {
   if (!form || !fieldName) return;
+  if (showBilingualError(fieldName, message)) return true;
   const aliases = {
     salary: state.formKind === "hiring" ? "salary_h" : "salary_s",
     whatsapp: "contact_number",
@@ -71,6 +75,19 @@ function markInvalidField(form, fieldName, message = "") {
   if (target === $("hiringBusinessSummary")) target.tabIndex = -1;
   target.focus?.({ preventScroll: true });
   target.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  return true;
+}
+
+function showBilingualError(field, message) {
+  if (!/^(title|note)_(en|ar)$/.test(field || "")) return false;
+  const worker = state.formKind === "seeking";
+  if (worker) { state.workerStep = field.startsWith("title_") ? 0 : 1; renderWorkerFlow(); }
+  const input = bilingualEditor.target(field, worker);
+  if (!input) return false;
+  input.setAttribute("aria-invalid", "true");
+  showInlineError(input, message);
+  input.focus({ preventScroll: true });
+  input.scrollIntoView({ block: "center", behavior: "smooth" });
   return true;
 }
 
@@ -329,6 +346,7 @@ function renderWorkerFlow() {
   $("workerNoteInput").value = $("form").elements.description.value || "";
   $("workerInKuwait").checked = $("form").elements.inKuwait.checked;
   $("workerStepNext").setAttribute("aria-label", wt(step === 2 ? "publish" : "next"));
+  bilingualEditor.render();
   updateWorkerPreview();
 }
 
@@ -336,10 +354,11 @@ function updateWorkerPreview() {
   if (state.formKind !== "seeking" || !$("workerPreview")) return;
   const form = $("form");
   const category = form.elements.category.value || "other";
-  const jobTitle = customJobSelected(form) ? ($("workerOtherInput").value || "").trim() : (form.elements.job_title.value || "");
+  const jobTitle = customJobSelected(form) ? bilingualEditor.original("title") : (form.elements.job_title.value || "");
   const area = form.elements.area.value || "";
   const salary = form.elements.salary_s.value ? Number(form.elements.salary_s.value) : null;
   const previewAd = {
+    ...bilingualEditor.collect(customJobSelected(form)),
     kind: "seeking", category, job_title: jobTitle || wt("noJobPreview"), job_title_custom: customJobSelected(form), salary,
     poster_name: $("workerNameInput").value.trim() || wt("noNamePreview"),
     area, experience_band: state.workerExperience, languages_spoken: state.workerLanguages
@@ -349,7 +368,7 @@ function updateWorkerPreview() {
     area: area ? areaLabel(area) : "", categoryLabel: category === "other" ? catLabel("other") : catLabel(category),
     salaryLabel: state.lang === "ar" ? "د.ك / شهرياً" : "KD / month",
     salaryMissing: state.lang === "ar" ? "الراتب غير محدد" : "Salary not specified"
-  })}${$("workerNoteInput").value.trim() ? `<p class="worker-preview-note" dir="auto">${esc($("workerNoteInput").value.trim())}</p>` : ""}`;
+  })}${bilingualEditor.original("note") ? `<p class="worker-preview-note" dir="auto">${esc(localizedAdNote({ ...previewAd, description: bilingualEditor.original("note") }, state.lang))}</p>` : ""}`;
 }
 
 function focusWorkerError(step, field, key) {
@@ -386,11 +405,17 @@ function focusWorkerError(step, field, key) {
 }
 
 function validateWorkerStep(step) {
+  clearValidationErrors($("form"));
+  const versions = bilingualEditor.collect(customJobSelected());
+  const problem = bilingualIssue({ ...versions, kind: "seeking" }, { custom: customJobSelected(), feePattern: FEE_PATTERN, scopePattern: OUT_OF_SCOPE });
+  if (problem && step === (problem.field.startsWith("title_") ? 0 : 1)) {
+    showBilingualError(problem.field, t(problem.error)); return false;
+  }
   const form = $("form");
   if (step === 0) {
     if (!form.elements.category.value) return focusWorkerError(0, "category", "eCategory"), false;
     if (customJobSelected(form)) {
-      form.elements.job_other.value = $("workerOtherInput").value.trim();
+      form.elements.job_other.value = bilingualEditor.original("title");
       const title = form.elements.job_other.value;
       if (OUT_OF_SCOPE.test(title)) return focusWorkerError(0, "job_other", "eScope"), false;
       if (/\d{4,}/.test(title)) return focusWorkerError(0, "job_other", "eId"), false;
@@ -402,7 +427,7 @@ function validateWorkerStep(step) {
   }
   if (step === 1) {
     form.elements.poster_name.value = $("workerNameInput").value.trim();
-    form.elements.description.value = $("workerNoteInput").value.trim();
+    form.elements.description.value = bilingualEditor.original("note");
     const name = form.elements.poster_name.value;
     if (name.length < 2 || name.length > 60) return focusWorkerError(1, "poster_name", "eName"), false;
     const ageRaw = form.elements.age.value.trim();
@@ -461,7 +486,7 @@ function renderSide() {
 function visible() {
   const q = state.q.trim().toLowerCase();
   return state.ads.filter(a => a.kind === state.kind && (!state.cat || a.category === state.cat) &&
-    (!q || [a.title, a.job_title, adJobLabel(a), a.residency_title, a.description, a.poster_name, a.area, areaLabel(a.area), catLabel(a.category)].join(" ").toLowerCase().includes(q)))
+    (!q || [a.title, a.job_title, a.title_en, a.title_ar, adJobLabel(a), a.residency_title, a.description, a.note_en, a.note_ar, a.poster_name, a.area, areaLabel(a.area), catLabel(a.category)].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => Number(Boolean(a.is_sample)) - Number(Boolean(b.is_sample)) || new Date(b.created_at) - new Date(a.created_at));
 }
 
@@ -515,7 +540,7 @@ function render() {
       ${open ? `<div class="detail">
         <div class="ticket-perf" aria-hidden="true"></div>
         <div class="detail-content">
-        <p class="detail-description" dir="auto">${esc(a.description)}</p>
+        <p class="detail-description" dir="auto">${esc(localizedAdNote(a, state.lang))}</p>
         <div class="facts detail-meta">${detailFacts}</div>
         <div class="acts">
           ${contactAction}
@@ -584,6 +609,7 @@ function openFromHash() {
 
 // ---------- post ----------
 function renderForm() {
+  bilingualEditor.render();
   const h = state.formKind === "hiring";
   const jobSelect = $("form").elements.job_title;
   if (jobSelect.dataset.formKind !== state.formKind) {
@@ -673,6 +699,8 @@ function show(view) {
 }
 
 function adValidationProblem(ad, form, hiring) {
+  const bilingual = bilingualIssue(ad, { custom: ad.job_title_custom, feePattern: FEE_PATTERN, scopePattern: OUT_OF_SCOPE });
+  if (bilingual) return { field: bilingual.field, key: bilingual.error };
   if (!ad.category) return { field: "category", key: "eCategory" };
   if (hasCustomJobTitle(ad)) {
     if (OUT_OF_SCOPE.test(ad.job_title)) return { field: "job_other", key: "eScope" };
@@ -714,14 +742,15 @@ function collectAd(form = $("form")) {
     kind: state.formKind,
     lang: state.lang,
     category: f.get("category"),
-    job_title: customJobSelected(form) ? (f.get("job_other") || "").trim() : f.get("job_title"),
+    ...bilingualEditor.collect(customJobSelected(form)),
+    job_title: customJobSelected(form) ? bilingualEditor.original("title") : f.get("job_title"),
     job_title_custom: customJobSelected(form),
     area: hiring && employerUi.business ? employerUi.business.area : (f.get("area") || ""),
     salary: salary ? Number(salary) : null,
     benefits: hiring ? BENEFITS.filter(benefit => f.get(`b_${benefit}`)) : [],
     can_transfer: hiring ? null : (f.get("can_transfer") || "unknown"),
     residency_title: hiring ? null : ((f.get("residency_title") || "").trim() || null),
-    description: (f.get("description") || "").trim(),
+    description: bilingualEditor.original("note"),
     poster_name: hiring && employerUi.business ? employerUi.business.name : (f.get("poster_name") || "").trim(),
     whatsapp: hiring && employerUi.business ? employerUi.business.whatsapp : employerUi.phone || composeInternationalPhone(f.get("contact_country"), f.get("contact_number")),
     age: hiring || !ageValue ? null : parseInt(ageValue, 10),
@@ -763,6 +792,7 @@ async function displayAdError(error) {
     eNoFeesCheck: "eNoFeesCheck", eInKuwait: "eInKuwait"
   };
   const field = error.details?.field || null;
+  if (showBilingualError(field, t(error.message))) return;
   if (state.formKind === "seeking" && (field || messages[error.message])) {
     const fieldMap = {
       category: [0, "eCategory"], job_title: [0, "eJobTitle"], job_other: [0, "eJobOther"],
@@ -823,6 +853,7 @@ async function submit(e) {
   const ad = collectAd(form);
   const problem = adValidationProblem(ad, form, state.formKind === "hiring");
   if (problem) {
+    if (showBilingualError(problem.field, t(problem.key))) return;
     if (state.formKind === "seeking") {
       const step = ["category", "job_title", "job_other"].includes(problem.field) ? 0
         : ["poster_name", "age", "residency_title", "can_transfer", "description", "area", "salary", "experience_band", "languages_spoken"].includes(problem.field) ? 1 : 2;
@@ -1063,6 +1094,7 @@ async function beginEditingAd(ad) {
   $("workerNameInput").value = ad.poster_name || "";
   $("workerNoteInput").value = ad.description || "";
   $("workerInKuwait").checked = ad.kind === "seeking";
+  bilingualEditor.load(ad);
   renderForm();
   if (ad.kind === "seeking" && !employerUi.phone && ad.whatsapp) {
     const contact = splitInternationalPhone(ad.whatsapp);

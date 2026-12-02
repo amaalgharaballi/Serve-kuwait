@@ -1,0 +1,5 @@
+.bilingual-field{display:grid;gap:8px;min-width:0;max-width:100%}
+.bilingual-field>label{margin:0;min-width:0}
+.bilingual-field [hidden],.bilingual-field[hidden]{display:none!important}
+.bilingual-field .bilingual-add{justify-self:start;min-height:36px;padding:4px 0;font-size:13px;line-height:1.5;border:0;background:none;color:#0E4C92;text-align:start;white-space:normal}
+.bilingual-field input,.bilingual-field textarea{width:100%;min-width:0;box-sizing:border-box}

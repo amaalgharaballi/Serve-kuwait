@@ -1,6 +1,7 @@
 // Fixed ad copy only. Never translate or replace poster-written text here.
 import { STRINGS } from "./i18n.js?v=ad-arabic-1";
 import { displayJobTitle } from "./job-titles.js?v=custom-title-1";
+import { translatedText } from "./bilingual-text.js?v=manual-bilingual-1";
 
 const sampleTitles = {
   "Line cook": "طباخ",
@@ -14,8 +15,10 @@ const sampleTitles = {
 
 export function localizedAdTitle(ad, language = "en") {
   if (language === "ar" && ad.is_sample && sampleTitles[ad.job_title]) return sampleTitles[ad.job_title];
+  if (ad.job_title_custom || ad.category === "other") return translatedText(ad, "title", language, "job_title");
   return displayJobTitle(ad, (STRINGS[language] || STRINGS.en).jobs);
 }
+export const localizedAdNote = (ad, language = "en") => translatedText(ad, "note", language, "description");
 
 export const localizedAdArea = (area, language = "en") =>
   (STRINGS[language] || STRINGS.en).areas?.[area] || area || "";
@@ -66,6 +69,6 @@ export function adPageMetadata(ad, language = "en", { sample = Boolean(ad.is_sam
     ? adSalaryLabels(language).salaryMissing : `${ad.salary} ${adSalaryLabels(language).salaryLabel}`;
   return {
     title: `${heading} · ${brand}`,
-    description: [sample ? strings.sampleOnly : ad.poster_name, salary, benefits, ad.description?.slice(0, 140)].filter(Boolean).join(". ")
+    description: [sample ? strings.sampleOnly : ad.poster_name, salary, benefits, localizedAdNote(ad, language).slice(0, 140)].filter(Boolean).join(". ")
   };
 }

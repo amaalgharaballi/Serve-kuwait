@@ -99,6 +99,7 @@ npm run test:brand
 npm run test:browse
 npm run test:worker-titles
 npm run test:ad-arabic
+npm run test:bilingual
 npm run test:languages
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:api
 REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:samples

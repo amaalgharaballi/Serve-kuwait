@@ -1,7 +1,7 @@
 // Shared Serve Kuwait visual primitives. Safe to use from browser and Node SSR.
 import { STRINGS } from "./i18n.js?v=ad-arabic-1";
 import { workerProfileFacts } from "./worker-fields.js?v=ad-arabic-1";
-import { localizedAdTitle, localizedAdArea, adSalaryLabels } from "./ad-labels.js?v=ad-arabic-1";
+import { localizedAdTitle, localizedAdArea, adSalaryLabels } from "./ad-labels.js?v=manual-bilingual-1";
 export const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[char]));

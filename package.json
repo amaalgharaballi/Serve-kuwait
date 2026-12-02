@@ -19,6 +19,7 @@
     "test:browse": "node scripts/test-browse-filtering.mjs",
     "test:worker-titles": "node scripts/test-worker-titles.mjs",
     "test:ad-arabic": "node scripts/test-ad-arabic.mjs",
+    "test:bilingual": "node scripts/test-bilingual.mjs",
     "test:languages": "node scripts/test-languages.mjs",
     "test:launch": "node scripts/test-launch.mjs",
     "test:launch-ui": "node scripts/test-launch-ui.mjs"
