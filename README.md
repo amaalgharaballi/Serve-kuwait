@@ -24,6 +24,7 @@ Use Replit Secrets for credentials. Never put secret values in files, client Jav
 | `WHATSAPP_VERIFY_TOKEN` | Owner-chosen Meta webhook verification secret |
 | `META_APP_SECRET` | Meta app secret for raw-body webhook signatures |
 | `SLACK_WORKERS_WEBHOOK_URL` | Existing private #workers Slack incoming webhook |
+| `TELNYX_API_KEY` | Server-only Telnyx bearer API key for WhatsApp sending |
 | `WHATSAPP_OTP_TEMPLATE` | Optional approved authentication-template name; default `serve_login` |
 | `WHATSAPP_OTP_LANG` | Optional approved template language; default `en` |
 
@@ -40,17 +41,35 @@ Email is the only visible sign-in/verification method. `WHATSAPP_LOGIN_ENABLED` 
 - `GRAPH_VERSION`: archived OTP sender API version, default `v27.0`; the new foundation is fixed at `v25.0`.
 - `PORT`: managed server port; defaults to 5000 locally.
 
-## WhatsApp Cloud API foundation
+## WhatsApp foundation — Telnyx with legacy Meta support
 
 The server-only foundation is documented in [docs/whatsapp-cloud.md](docs/whatsapp-cloud.md).
-It adds the signed `/api/whatsapp/webhook` endpoint, a private deduplicated
+It retains the signed Meta `/api/whatsapp/webhook` endpoint, a private deduplicated
 `whatsapp_messages` archive (including phone/text/raw JSON), queued #workers
-Slack alerts and guarded text/template send helpers using Graph API **v25.0**.
+Slack alerts and guarded text/template send helpers. Telnyx settings select
+`POST https://api.telnyx.com/v2/messages/whatsapp` for sending; Meta Graph
+**v25.0** remains available only when no Telnyx settings are configured.
 Both `WHATSAPP_CLOUD_ENABLED`
 and `WHATSAPP_SEND_ENABLED` default off; email-only sign-in is unchanged.
 New server secrets for later activation are `META_APP_SECRET`,
 `WHATSAPP_VERIFY_TOKEN` and `SLACK_WORKERS_WEBHOOK_URL`, alongside the existing Meta token/phone ID. Development
 tests use mocks only: `REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:whatsapp`.
+
+The Telnyx messaging-profile webhook is
+`https://servekuwait.com/api/whatsapp/telnyx` (POST only). Normal environment
+variables `TELNYX_PUBLIC_KEY` (canonical base64, exactly 32 decoded bytes) and
+`TELNYX_WHATSAPP_FROM` (the approved business number in E.164) are non-secret;
+`TELNYX_MESSAGING_PROFILE_ID` identifies the existing messaging profile and
+is included in send requests, including for a number from another carrier.
+the API key stays in Secrets. Ed25519 verifies the original bytes with
+`telnyx-timestamp|body`; timestamps more than five minutes old or in the future
+are refused. Only `message.received` WhatsApp text queues a #workers alert.
+Business-app `message.echo` and delivery/status events are archived silently.
+Signed inbound events alone establish the API reply window; manual echoes do
+not. The existing archive/ledger support this integration without any schema
+change, and all existing data is retained. Telnyx configuration never silently
+falls back to Meta if its API key is missing. See the detailed specification
+for safety gates and mocked tests.
 The optional worker checkbox stores `ads.whatsapp_opt_in` (nullable, default
 false) and server-generated `ads.whatsapp_opt_in_at`. Existing ads stay opted
 out. No other worker fields or sign-in flows changed. Existing `whatsapp_events`

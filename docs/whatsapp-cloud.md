@@ -1,26 +1,37 @@
-# WhatsApp Cloud API — development specification
+# WhatsApp foundation — Telnyx and legacy Meta
 
 This is private server infrastructure, not a chatbot, campaign or sign-in change.
 Email remains the only visible login. No webhook verifies an ad/account, no
 automatic WhatsApp reply exists, and there is no public send/archive/status API.
 Do not route authentication codes through this message-archiving sender.
 
+Before database-backed WhatsApp tests, pause the main preview workflow if it
+has real Slack delivery configured; restart it after fixture cleanup. Its
+separate worker could otherwise claim synthetic pending alerts even when the
+test child has Slack disabled. Unit tests use fake stores and need no database.
+
 ## Configuration
 
 | Secret / setting | Purpose |
 | --- | --- |
 | `WHATSAPP_TOKEN` | Meta bearer access token, required for sending |
+| `TELNYX_API_KEY` | Telnyx sending bearer key (Secret, never logged/archived) |
+| `TELNYX_PUBLIC_KEY` | Non-secret normal env var: base64-encoded raw Ed25519 public key, exactly 32 bytes |
+| `TELNYX_WHATSAPP_FROM` | Non-secret normal env var: approved coexistence business number in E.164 |
+| `TELNYX_MESSAGING_PROFILE_ID` | Non-secret normal env var: existing messaging profile UUID; needed for sending from another carrier's number |
 | `WHATSAPP_PHONE_NUMBER_ID` | Exact Meta sending/webhook phone-number ID |
 | `WHATSAPP_VERIFY_TOKEN` | Owner-chosen webhook verification secret |
 | `META_APP_SECRET` | Meta app secret for raw-body HMAC verification |
 | `SLACK_WORKERS_WEBHOOK_URL` | Incoming Slack webhook already bound to private #workers |
 | `WHATSAPP_CLOUD_ENABLED` | Foundation activation; defaults `false` |
-| `WHATSAPP_SEND_ENABLED` | Separate permission for potentially paid Meta sends; defaults `false` |
+| `WHATSAPP_SEND_ENABLED` | Separate permission for potentially paid sends; defaults `false` |
 
 Add secret values yourself in server Secrets; never paste values into chat,
 source, client code, logs or screenshots. No values are needed for mock tests.
 `WHATSAPP_APP_SECRET` is **not** the configured name; use `META_APP_SECRET`.
-The sender uses **Graph API v25.0**, independently of the old OTP `GRAPH_VERSION`.
+Any Telnyx setting selects the Telnyx sender; incomplete configuration fails
+closed and never silently falls back to Meta. With no Telnyx settings, legacy
+Meta sending uses **Graph API v25.0**, independently of the OTP `GRAPH_VERSION`.
 `WHATSAPP_LOGIN_ENABLED` remains false and independent of these settings.
 
 Missing configuration fails closed without taking down the site. Missing verify
@@ -29,10 +40,40 @@ missing configuration returns a safe unavailable error. Receiving does not need
 an access token because it authenticates Meta using the app secret.
 Missing/invalid Slack configuration leaves notifications pending.
 
-All activation/sending flags remain off in the running preview by default.
-Only isolated test processes enable the foundation, using synthetic secrets.
-Do not connect live Meta callbacks, enable real sending or change DNS as part
-of this development work. The owner will review and publish separately.
+Flags default off; deployment activation belongs to the owner. Tests use
+synthetic signing keys and mocked WhatsApp/Slack providers. Never send a real
+test message, change DNS, or publish without separate authorization.
+
+## Telnyx webhook and coexistence
+
+**POST `/api/whatsapp/telnyx`** is a second exact-path CSRF exception, protected
+by Ed25519 instead of browser cookies. The Meta endpoint remains unchanged.
+Verify `telnyx-signature-ed25519` (canonical 64-byte base64 signature) against
+the exact `telnyx-timestamp|raw-body` bytes and `TELNYX_PUBLIC_KEY`. Reject
+timestamps outside a five-minute window, including excessive future skew.
+Invalid signature: 401; invalid JSON: 400; unsupported content type: 415;
+oversized body: 413; missing verification settings: 503; foundation off: 404.
+
+Accept only `WHATSAPP` messaging events for `TELNYX_WHATSAPP_FROM`.
+`message.received` is inbound and deduplicated by the Telnyx message ID
+(`data.payload.id`), not the delivery/event ID. Archive text, media and raw
+event JSON, but queue Slack only for text. `message.echo` is outbound and
+neither alerts Slack nor opens the API's 24-hour customer-service window.
+Outbound status events archive their raw statuses; supported canonical states
+also enter the existing metadata ledger. Legacy table/checks are unchanged.
+Unknown channels/events or mismatched business numbers are acknowledged but
+ignored. Never create accounts, verify ads, auto-reply or fetch inbound media.
+
+The webhook commits the private archive/queue before its 200 acknowledgement;
+Slack runs separately, never delaying acknowledgement. Unique archive keys
+survive API-key rotation. Telnyx metadata/window fingerprints use the stable
+`SESSION_SECRET` (with API-key fallback for isolated server integrations).
+Archive and queue tables are reused: **no database schema migration is needed**.
+
+References verified for this implementation:
+- https://developers.telnyx.com/docs/messaging/whatsapp/send-messages
+- https://developers.telnyx.com/docs/messaging/whatsapp/coexistence/webhooks
+- https://developers.telnyx.com/docs/development/api-fundamentals/webhooks/receiving-webhooks
 
 ## Exact webhook
 
@@ -116,18 +157,27 @@ consent from an inbound message or an unverified contact entry. Free-form text
 also requires a signed incoming message within the preceding 24 hours.
 
 `params` accepts an array of strings/numbers (converted to body text parameters),
-Meta body parameter objects, or full header/body/button components. Meta must
+Body parameter objects, or full header/body/button components. Meta must
 have approved the template and exact language. Text is limited to 4,096 UTF-16
-units and recipients use the site's supported international phone validation.
+units (also 4,096 UTF-8 bytes for Telnyx) and recipients use the site's supported international phone validation.
 
-Requests POST only to:
+Telnyx requests POST only to `https://api.telnyx.com/v2/messages/whatsapp`:
+`{from: TELNYX_WHATSAPP_FROM, to: "+<international-digits>",
+whatsapp_message: {type, text|template}}`. Template language contains
+`{code, policy:"deterministic"}`. Acceptance reads `data.id`.
+When `TELNYX_MESSAGING_PROFILE_ID` is set, include it as `messaging_profile_id`
+in the request (required by Telnyx for a number from another carrier). The
+owner's existing profile was verified read-only against the number's `profile_id`
+and its matching webhook URL. No messaging-profile/provider settings are changed.
+
+Legacy Meta requests POST only to:
 `https://graph.facebook.com/v25.0/{WHATSAPP_PHONE_NUMBER_ID}/messages`
 with the bearer token in a server-only header, redirects disabled and a
 ten-second timeout. No public test/send endpoint exists.
 
 Outbound attempts are archived before sending; acceptance stores the message ID
 and response. Safe failures are marked failed or unknown. Credentials/headers
-are never archived. There are **no automatic Meta retries**: a timeout may mean
+are never archived. There are **no automatic provider retries**: a timeout may mean
 delivery already succeeded. Success returns acceptance/message ID only.
 
 ## Worker consent and schema safety

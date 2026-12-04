@@ -1,6 +1,6 @@
 // Development DB only. Fake Meta credentials, synthetic payloads and no sends.
 import assert from "node:assert/strict";
-import { randomUUID,createHmac } from "node:crypto";
+import { randomUUID,createHmac,generateKeyPairSync,sign } from "node:crypto";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
@@ -10,11 +10,15 @@ import { createWhatsAppStore } from "../server/whatsapp/store.js";
 import { createWhatsAppCloud } from "../server/whatsapp/index.js";
 import { cleanupExpiredAuth } from "../server/cleanup.js";
 import { createSlackAlerts } from "../server/whatsapp/slack.js";
+import { TELNYX_WEBHOOK_PATH, telnyxKeys } from "../server/whatsapp/telnyx.js";
 
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});
 assert.match(process.env.REPLIT_DEV_DATABASE_OID||"",/^\d+$/,"Confirm the development DB before this test.");
 assert.equal((await pool.query("select oid::text from pg_database where datname=current_database()")).rows[0].oid,process.env.REPLIT_DEV_DATABASE_OID);
 const appSecret=randomUUID(),verifyToken=randomUUID(),phoneId="123456789";
+const telnyxPair=generateKeyPairSync("ed25519");
+const telnyxPublic=telnyxPair.publicKey.export({format:"der",type:"spki"}).subarray(-32).toString("base64");
+const telnyxFrom="+96510000002",telnyxId=`telnyx-${randomUUID()}`;
 const config=cloudConfig({WHATSAPP_CLOUD_ENABLED:"true",WHATSAPP_SEND_ENABLED:"false",META_APP_SECRET:appSecret,
   WHATSAPP_VERIFY_TOKEN:verifyToken,WHATSAPP_PHONE_NUMBER_ID:phoneId});
 const phoneKey=fingerprint(appSecret,"phone",phoneId),children=[];
@@ -23,13 +27,23 @@ const payload=(messages=[],statuses=[],id=phoneId)=>({object:"whatsapp_business_
   metadata:{phone_number_id:id},messages,statuses}}]}]});
 const incoming={id:messageId,from:phone,type:"text",timestamp:stamp,text:{body:"Private test code 123456 نص"}};
 const signature=raw=>"sha256="+createHmac("sha256",appSecret).update(raw).digest("hex");
+const telnyxConfig={...config,provider:"telnyx",telnyxToken:"synthetic-telnyx",telnyxPublicKey:telnyxPublic,
+  telnyxFrom,ledgerSecret:appSecret,telnyxProfileId:"40000000-0000-4000-8000-000000000001"};
+const telnyxPhoneKey=telnyxKeys(telnyxConfig,phone,telnyxId).phoneKey;
+const telnyxPayload=type=>({data:{id:randomUUID(),event_type:type,occurred_at:new Date().toISOString(),payload:{
+  id:telnyxId,type:"WHATSAPP",direction:type==="message.received"?"inbound":"outbound",
+  from:{phone_number:type==="message.received"?`+${phone}`:telnyxFrom},
+  to:type==="message.received"?telnyxFrom:[{phone_number:`+${phone}`,status:"read"}],
+  body:{type:"text",text:{body:"Synthetic Telnyx test نص"}}}}});
 async function start(enabled){
   const port=await unusedPort();
   const child=spawn(process.execPath,["server/index.js"],{env:{...process.env,
-    PORT:String(port),SESSION_SECRET:randomUUID(),NODE_ENV:"development",REPLIT_DEPLOYMENT:"",
+    PORT:String(port),SESSION_SECRET:appSecret,NODE_ENV:"development",REPLIT_DEPLOYMENT:"",
     WHATSAPP_CLOUD_ENABLED:String(enabled),WHATSAPP_SEND_ENABLED:"false",WHATSAPP_LOGIN_ENABLED:"false",
     META_APP_SECRET:appSecret,WHATSAPP_VERIFY_TOKEN:verifyToken,WHATSAPP_PHONE_NUMBER_ID:phoneId,SLACK_WORKERS_WEBHOOK_URL:"",
-    WHATSAPP_TOKEN:"",RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:""},stdio:["ignore","ignore","pipe"]});
+    WHATSAPP_TOKEN:"",TELNYX_API_KEY:"synthetic-telnyx",TELNYX_PUBLIC_KEY:telnyxPublic,TELNYX_WHATSAPP_FROM:telnyxFrom,
+    TELNYX_MESSAGING_PROFILE_ID:telnyxConfig.telnyxProfileId,
+    RESEND_API_KEY:"",resend_api_key:"",EMAIL_FROM:""},stdio:["ignore","ignore","pipe"]});
   let logs="";child.stderr.on("data",chunk=>logs+=chunk);
   children.push(child);const origin=`http://127.0.0.1:${port}`;
   for(let i=0;i<150;i++){
@@ -72,6 +86,35 @@ try{
   const store=createWhatsAppStore(pool),service=createWhatsAppCloud(pool,{config});
   assert.equal((await service.sender.deliveryStatus(messageId)).status,"read");
   assert.equal((await pool.query("select count(*)::int as n from whatsapp_messages where message_id=$1",[messageId])).rows[0].n,5);
+  const telnyxUrl=app.origin+TELNYX_WEBHOOK_PATH;
+  const telnyxPost=async(value,options={})=>{
+    const raw=typeof value==="string"?value:JSON.stringify(value);
+    const stamp=options.stamp||String(Math.floor(Date.now()/1000));
+    const signature=sign(null,Buffer.from(`${stamp}|${raw}`),telnyxPair.privateKey).toString("base64");
+    return fetch(telnyxUrl,{method:"POST",headers:{"content-type":"application/json",
+      "telnyx-timestamp":stamp,"telnyx-signature-ed25519":signature,...options.headers},body:raw});
+  };
+  assert.equal((await fetch(telnyxUrl)).status,405);
+  assert.equal((await telnyxPost(telnyxPayload("message.received"),{headers:{"telnyx-signature-ed25519":"bad"}})).status,401);
+  assert.equal((await telnyxPost(telnyxPayload("message.received"),{stamp:String(Number(stamp)-301)})).status,401);
+  assert.equal((await telnyxPost("{")).status,400);
+  assert.equal((await telnyxPost(telnyxPayload("message.received"),{headers:{"content-type":"text/plain"}})).status,415);
+  const retries=await Promise.all(Array.from({length:5},()=>telnyxPost(telnyxPayload("message.received"))));
+  assert.ok(retries.every(response=>response.status===200));
+  assert.equal((await pool.query("select count(*)::int as n from whatsapp_messages where message_id=$1",[telnyxId])).rows[0].n,1);
+  assert.equal((await pool.query("select slack_alert_state from whatsapp_messages where message_id=$1",[telnyxId])).rows[0].slack_alert_state,"pending");
+  for(const type of ["message.echo","message.read","message.finalized"]){
+    const e=telnyxPayload(type);if(type==="message.finalized")e.data.payload.to[0].status="delivery_failed";
+    assert.equal((await telnyxPost(e)).status,200);
+  }
+  const telnyxRows=(await pool.query("select direction,type,status,slack_alert_state,raw from whatsapp_messages where message_id=$1",[telnyxId])).rows;
+  assert.equal(telnyxRows.length,4);
+  assert.equal(telnyxRows.filter(row=>row.slack_alert_state==="pending").length,1);
+  assert.ok(telnyxRows.filter(row=>row.direction==="out").every(row=>row.slack_alert_state===null));
+  const telnyxService=createWhatsAppCloud(null,{config:telnyxConfig,store});
+  assert.equal((await telnyxService.sender.deliveryStatus(telnyxId)).status,"read");
+  const windowKeys=telnyxKeys(telnyxConfig,phone,telnyxId);
+  assert.equal(await store.hasReplyWindow(windowKeys.contactKey,windowKeys.phoneKey),true);
   // Exercise real SQL/outbound archiving/Slack claims in a transaction-local
   // shadow table. Never claim or mutate another developer's pending alerts.
   const isolated=await pool.connect();
@@ -96,6 +139,18 @@ try{
     assert.equal(outbound.length,2);assert.ok(outbound.every(row=>row.direction==="out" && row.status==="accepted" && row.message_id==="wamid.outbound-test"));
     assert.ok(!JSON.stringify(outbound).includes("synthetic-token"));
     assert.ok(fakeRequests.every(request=>request.url===`https://graph.facebook.com/v25.0/${phoneId}/messages`));
+    const telnyxRequests=[];
+    const tx=createWhatsAppCloud(null,{config:{...telnyxConfig,sendEnabled:true},store:{...privateStore,hasOptIn:async()=>true},
+      fetchImpl:async(url,init)=>{telnyxRequests.push({url,body:JSON.parse(init.body)});return {ok:true,json:async()=>({data:{id:"synthetic-outbound-telnyx"}})};}});
+    await tx.sendWhatsApp(phone,"Synthetic Telnyx reply");
+    await tx.sendWhatsAppTemplate(phone,"approved_job","ar",["Cleaner"]);
+    assert.equal(telnyxRequests.length,2);
+    assert.ok(telnyxRequests.every(request=>request.url==="https://api.telnyx.com/v2/messages/whatsapp"));
+    assert.ok(telnyxRequests.every(request=>request.body.messaging_profile_id===telnyxConfig.telnyxProfileId));
+    const txOutbound=(await query("select wa_id,text,raw from whatsapp_messages where message_id='synthetic-outbound-telnyx'")).rows;
+    assert.equal(txOutbound.length,2);assert.ok(txOutbound.every(row=>row.wa_id===phone));
+    assert.ok(!JSON.stringify(txOutbound).includes("synthetic-telnyx"));
+    assert.equal(txOutbound.find(row=>row.text).text,"Synthetic Telnyx reply");
     await query(`insert into whatsapp_messages(event_key,direction,wa_id,type,text,status,raw,slack_alert_state)
       values('synthetic-slack','in',$1,'text',$2,'received','{}','pending')`,[phone,"x".repeat(120)]);
     const notifications=[];
@@ -140,16 +195,20 @@ try{
   const mediaRow=(await pool.query("select type,raw,slack_alert_state from whatsapp_messages where message_id=$1",[media.id])).rows[0];
   assert.equal(mediaRow.type,"image");assert.deepEqual(mediaRow.raw,media);assert.equal(mediaRow.slack_alert_state,null);
   const off=await start(false);assert.equal((await fetch(off.origin+WEBHOOK_PATH)).status,404);
+  assert.equal((await fetch(off.origin+TELNYX_WEBHOOK_PATH,{method:"POST",body:"{}"})).status,404);
   const me=await fetch(app.origin+"/api/account/me").then(r=>r.json());
   assert.equal(me.whatsappLoginEnabled,false);assert.equal(me.defaultMethod,"email");
   assert.equal((await fetch(app.origin+"/api/account/otp/request",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({method:"email",email:"nobody@example.invalid"})})).status,403,"The webhook exception must not bypass normal CSRF.");
   assert.equal((await fetch(app.origin+WEBHOOK_PATH+"/",{method:"POST",headers:{"content-type":"application/json"},body:"{}"})).status,403,"No prefix/trailing-slash CSRF bypass.");
+  assert.equal((await fetch(telnyxUrl+"/",{method:"POST",headers:{"content-type":"application/json"},body:"{}"})).status,403);
   assert.deepEqual(await summary(),before,"Webhooks must never create accounts, verify ads, or change listing counts.");
   assert.equal(app.logs(),"");
-  console.log("PASS HTTP exact webhook path/challenge/HMAC/limits, private message/status archive + Slack queue, concurrent/restarted dedup, ordering/window/metadata retention, default OFF, unchanged email login/CSRF/ads; zero provider sends.");
+  console.log("PASS Meta + Telnyx HTTP signatures/replay/CSRF, concurrent message-ID dedup, inbound/echo/status archive, silent echoes/statuses, mock sends + Slack, reply windows/retention, unchanged ads/accounts; zero real provider sends.");
 }finally{
   for(const child of children){child.kill("SIGTERM");await Promise.race([new Promise(resolve=>child.once("exit",resolve)),delay(1500)]);if(child.exitCode===null)child.kill("SIGKILL");}
   await pool.query("delete from whatsapp_events where phone_key=$1",[phoneKey]);
   await pool.query("delete from whatsapp_messages where message_id=any($1::text[])",[[messageId,`${messageId}.media`]]);
+  await pool.query("delete from whatsapp_events where phone_key=$1",[telnyxPhoneKey]);
+  await pool.query("delete from whatsapp_messages where message_id=$1",[telnyxId]);
   await pool.end();
 }

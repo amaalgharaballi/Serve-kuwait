@@ -74,15 +74,38 @@ Sample jobs are permanently retired; `SAMPLE_DATA` cannot restore them. Startup 
 
 ### WhatsApp Cloud API foundation
 
+Telnyx is now the owner's selected WhatsApp provider, with the number remaining
+in the WhatsApp Business app via coexistence. The exact POST
+`/api/whatsapp/telnyx` verifies raw-body Ed25519 using the normal non-secret
+`TELNYX_PUBLIC_KEY` env var (32 decoded bytes) and a five-minute timestamp
+window. `TELNYX_WHATSAPP_FROM` is also a normal env var; `TELNYX_API_KEY` stays
+secret. Include the existing `TELNYX_MESSAGING_PROFILE_ID` in send requests
+for this external-carrier number; it is a normal env var, not a secret. Any
+Telnyx setting selects Telnyx send helpers with no silent Meta
+fallback. The legacy Meta webhook below must keep working independently.
+Archive only matching WhatsApp messages for the configured business number,
+deduplicating incoming messages by Telnyx message ID. Queue Slack only for
+inbound text; Business-app echoes and delivery/status updates are stored
+silently. Echoes must not open the 24-hour API reply window. Reuse existing
+archive, queue and ledger tables with no schema changes. Keep consent and
+`WHATSAPP_SEND_ENABLED` enforced; never send real test messages. Production
+publishing requires the owner's separate final action and must never be
+reported as completed without deployment evidence.
+
 The server-only foundation is separate from sign-in and the retired ad-confirmation webhook. Keep `WHATSAPP_LOGIN_ENABLED=false`. `WHATSAPP_CLOUD_ENABLED` and `WHATSAPP_SEND_ENABLED` independently default false. Never automatically reply, send real test messages, create accounts or verify ads from incoming messages.
 
-Only the exact `/api/whatsapp/webhook` endpoint uses Meta raw-body HMAC instead of browser CSRF; other mutations retain existing CSRF checks. Verify with `META_APP_SECRET`, use the separate `WHATSAPP_VERIFY_TOKEN` for GET challenges, enforce payload limits and configured phone ID, and acknowledge only after commit. Do not expose webhook data or send/status methods through public APIs.
+The exact legacy `/api/whatsapp/webhook` endpoint uses Meta raw-body HMAC instead of browser CSRF; the exact Telnyx path above uses Ed25519. All other mutations retain existing CSRF checks. Verify Meta with `META_APP_SECRET`, use the separate `WHATSAPP_VERIFY_TOKEN` for GET challenges, enforce payload limits and configured phone ID, and acknowledge only after commit. Do not expose webhook data or send/status methods through public APIs.
 
 The owner's detailed specification explicitly permits storing phone/text/raw incoming messages and status events in private `whatsapp_messages`, plus a phone + first-100-character alert to the private #workers Slack webhook (`SLACK_WORKERS_WEBHOOK_URL`). These are not public APIs or stdout logs. Never print secrets, codes or personal data to server logs. Queue Slack after commit, escape mentions using plain-text blocks, deduplicate retries and leave alerts pending when Slack is unconfigured. Preserve the old `whatsapp_events` table/data; it holds separate hashed window/status metadata and retains its existing 30-day cleanup. Do not purge the new message archive automatically.
 
-Use Graph API v25.0 and env names `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_APP_SECRET`. Private `sendWhatsApp`/`sendWhatsAppTemplate` helpers archive outbound attempts/results and require a current, visible opted-in worker ad. Free-form text additionally requires a signed-event 24-hour reply window. Templates require Meta approval. Do not route authentication-code delivery through the message archive. Redact errors and never auto-retry potentially paid sends.
+The retained Meta path uses Graph API v25.0 and env names `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_APP_SECRET`. Telnyx sending uses `POST https://api.telnyx.com/v2/messages/whatsapp`. Private `sendWhatsApp`/`sendWhatsAppTemplate` helpers archive outbound attempts/results and require a current, visible opted-in worker ad. Free-form text additionally requires a signed-event 24-hour reply window. Templates require Meta approval. Do not route authentication-code delivery through the message archive. Redact errors and never auto-retry potentially paid sends.
 
-Only add the unticked, optional EN/AR worker WhatsApp job-alert consent checkbox; keep the rest of the form unchanged. Its nullable columns are `whatsapp_opt_in` (default false) and `whatsapp_opt_in_at` (server time, null when false). Existing ads stay false; missing fields from an older client preserve consent only when the contact is unchanged. Do not expose consent through public listings. The new archive table/columns/indexes are additive only; never rename/drop existing schema or update existing ads to opt them in. See `docs/whatsapp-cloud.md`; tests use a confirmed development DB and fake providers only. No publishing, real sends/Slack alerts, production changes or DNS work is authorised.
+Only add the unticked, optional EN/AR worker WhatsApp job-alert consent checkbox; keep the rest of the form unchanged. Its nullable columns are `whatsapp_opt_in` (default false) and `whatsapp_opt_in_at` (server time, null when false). Existing ads stay false; missing fields from an older client preserve consent only when the contact is unchanged. Do not expose consent through public listings. The new archive table/columns/indexes are additive only; never rename/drop existing schema or update existing ads to opt them in. See `docs/whatsapp-cloud.md`; tests use a confirmed development DB and fake providers only. No real test sends/Slack alerts or DNS work are authorised; publishing and production changes require the owner's separate approval.
+
+Before database-backed WhatsApp tests, stop any preview worker configured with
+real Slack delivery and restart after fixture cleanup. Test-child mocks alone
+do not prevent another server sharing the development DB from claiming its
+synthetic pending alerts. Never run these tests on production.
 
 Cleanup runs at startup/hourly in active server instances and uses a database lock. Expired ads are excluded on every public read, retained for owner renewal; expired/used codes, expired sessions and old rate-limit events are purged. `npm run cleanup` runs the same one-shot job.
 

@@ -22,6 +22,7 @@ import { errorPage, privacyPage } from "./public-pages.js";
 import { startCleanup } from "./cleanup.js";
 import { createWhatsAppCloud } from "./whatsapp/index.js";
 import { WEBHOOK_PATH } from "./whatsapp/protocol.js";
+import { TELNYX_WEBHOOK_PATH } from "./whatsapp/telnyx.js";
 import {
   AREAS,
   BENEFITS,
@@ -466,9 +467,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     const isRead = req.method === "GET" || req.method === "HEAD";
     if (!isProduction()) res.setHeader("X-Robots-Tag", "noindex, nofollow");
-    // External Meta requests use raw-body HMAC, never browser cookies/CSRF.
-    // Keep this exception limited to the exact webhook path.
+    // Exact provider endpoints authenticate raw bytes (Meta HMAC / Telnyx
+    // Ed25519), never browser cookies. All other mutations retain CSRF.
     if (url.pathname === WEBHOOK_PATH) return await whatsappCloud.handleWebhook(req, res, url);
+    if (url.pathname === TELNYX_WEBHOOK_PATH) return await whatsappCloud.handleTelnyxWebhook(req, res, url);
     const forbidden = csrfFailure(req);
     if (forbidden) return sendJson(res, 403, { error: forbidden });
     if (url.pathname === "/health" && isRead) {

@@ -41,3 +41,10 @@ run = ["node", "server/index.js"]
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 180000
+
+[userenv]
+
+[userenv.shared]
+TELNYX_PUBLIC_KEY = "c9nspCQ9AfXywXYL+WxVdFMvPdS/EZ5TaO3liICjhnk="
+TELNYX_WHATSAPP_FROM = "+96597762990"
+TELNYX_MESSAGING_PROFILE_ID = "4001a241-aa21-45f6-9cbf-a58c84d28a98"

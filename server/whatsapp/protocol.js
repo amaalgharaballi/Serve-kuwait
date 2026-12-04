@@ -15,6 +15,12 @@ export function cloudConfig(env = process.env) {
     appSecret: env.META_APP_SECRET || "",
     verifyToken: env.WHATSAPP_VERIFY_TOKEN || "",
     slackWebhookUrl: env.SLACK_WORKERS_WEBHOOK_URL || "",
+    provider: env.TELNYX_WHATSAPP_FROM || env.TELNYX_API_KEY || env.TELNYX_PUBLIC_KEY || env.TELNYX_MESSAGING_PROFILE_ID ? "telnyx" : "meta",
+    telnyxToken: env.TELNYX_API_KEY || "",
+    telnyxPublicKey: env.TELNYX_PUBLIC_KEY || "",
+    telnyxFrom: env.TELNYX_WHATSAPP_FROM || "",
+    telnyxProfileId: env.TELNYX_MESSAGING_PROFILE_ID || "",
+    ledgerSecret: env.SESSION_SECRET || env.TELNYX_API_KEY || "",
     version: "v25.0"
   });
 }

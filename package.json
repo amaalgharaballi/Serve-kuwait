@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "description": "A free, Craigslist-simple job board for service jobs in Kuwait (cafés, kitchens, shops, salons, commercial cleaning), for expats already living in Kuwait. Live at **https://servekuwait.com**.",
   "scripts": {
-    "test:whatsapp": "node --test scripts/test-whatsapp.mjs && node scripts/test-whatsapp-http.mjs",
+    "test:whatsapp": "node --test scripts/test-whatsapp.mjs scripts/test-telnyx.mjs && node scripts/test-whatsapp-http.mjs",
     "dev": "node server/index.js",
     "db:push": "drizzle-kit push",
     "cleanup": "node scripts/cleanup.mjs",

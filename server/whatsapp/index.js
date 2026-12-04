@@ -2,6 +2,7 @@ import { cloudConfig, sameSecret, validSignature, normalizeEvents, MAX_BODY_BYTE
 import { createWhatsAppStore } from "./store.js";
 import { createWhatsAppSender } from "./sender.js";
 import { createSlackAlerts } from "./slack.js";
+import { TELNYX_WEBHOOK_PATH, telnyxPublicKey, validTelnyxSignature, normalizeTelnyxEvents } from "./telnyx.js";
 
 function reply(res, status, value, plain = false) {
   res.writeHead(status, { "content-type": plain ? "text/plain; charset=utf-8" : "application/json; charset=utf-8",
@@ -33,6 +34,32 @@ export function createWhatsAppCloud(pool, options = {}) {
     sendWhatsAppTemplate: sender.sendWhatsAppTemplate,
     startAlerts: alerts.start,
     stopAlerts: alerts.stop,
+    async handleTelnyxWebhook(req, res, url) {
+      if (url.pathname !== TELNYX_WEBHOOK_PATH) return false;
+      if (!config.enabled) { reply(res,404,{error:"not_found"}); return true; }
+      if (req.method !== "POST") {
+        res.setHeader("allow","POST"); reply(res,405,{error:"method_not_allowed"}); return true;
+      }
+      if (!telnyxPublicKey(config.telnyxPublicKey) || !/^\+[1-9]\d{5,19}$/.test(config.telnyxFrom || "") || !config.ledgerSecret) {
+        reply(res,503,{error:"whatsapp_not_configured"}); return true;
+      }
+      try {
+        const raw = await rawBody(req);
+        if (!validTelnyxSignature(raw,req.headers["telnyx-signature-ed25519"],req.headers["telnyx-timestamp"],config.telnyxPublicKey))
+          throw new WhatsAppError("invalid_signature",401);
+        if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers["content-type"] || "")))
+          throw new WhatsAppError("unsupported_media_type",415);
+        let payload;
+        try { payload=JSON.parse(raw.toString("utf8")); } catch { throw new WhatsAppError("invalid_json"); }
+        await store.record(normalizeTelnyxEvents(payload,config));
+        setImmediate(alerts.kick);
+        reply(res,200,{received:true});
+      } catch(error) {
+        if (error instanceof WhatsAppError) reply(res,error.status,{error:error.message});
+        else { console.error("Telnyx webhook persistence failed"); reply(res,503,{error:"webhook_unavailable"}); }
+      }
+      return true;
+    },
     async handleWebhook(req, res, url) {
       if (url.pathname !== WEBHOOK_PATH) return false;
       if (!config.enabled) { reply(res, 404, { error: "not_found" }); return true; }

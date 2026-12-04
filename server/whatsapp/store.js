@@ -48,9 +48,10 @@ export function createWhatsAppStore(pool) {
     },
     async beginOutbound(payload) {
       const id = randomUUID();
+      const content = payload.whatsapp_message || payload;
       await pool.query(`insert into whatsapp_messages(id,event_key,direction,wa_id,type,text,status,raw)
         values($1,$2,'out',$3,$4,$5,'pending',$6::jsonb)`,
-      [id,`outbound:${id}`,payload.to,payload.type,payload.type === "text" ? payload.text.body : null,JSON.stringify({request:payload})]);
+      [id,`outbound:${id}`,payload.to.replace(/^\+/,""),content.type,content.type === "text" ? content.text.body : null,JSON.stringify({request:payload})]);
       return id;
     },
     async finishOutbound(id, status, messageId, extra) {

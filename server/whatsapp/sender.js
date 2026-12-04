@@ -1,11 +1,15 @@
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../../public/phone.js";
 import { fingerprint, WhatsAppError } from "./protocol.js";
+import { telnyxKeys } from "./telnyx.js";
 
 export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fetch, now = () => new Date() }) {
+  const telnyx = config.provider === "telnyx";
   function destination(to, optInConfirmed) {
     if (!config.enabled) throw new WhatsAppError("whatsapp_cloud_disabled", 503);
     if (!config.sendEnabled) throw new WhatsAppError("whatsapp_sending_disabled", 503);
-    if (!config.token || !config.appSecret || !/^\d{5,32}$/.test(config.phoneId) || !/^v\d+\.\d+$/.test(config.version))
+    if (telnyx ? (!config.telnyxToken || !config.ledgerSecret || !/^\+[1-9]\d{5,19}$/.test(config.telnyxFrom || "") ||
+        (config.telnyxProfileId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(config.telnyxProfileId))) :
+        (!config.token || !config.appSecret || !/^\d{5,32}$/.test(config.phoneId) || !/^v\d+\.\d+$/.test(config.version)))
       throw new WhatsAppError("whatsapp_not_configured", 503);
     const phone = normalizeInternationalPhone(to);
     if (!isValidInternationalPhone(phone)) throw new WhatsAppError("invalid_recipient");
@@ -13,7 +17,9 @@ export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fet
     return phone;
   }
   async function post(to, content) {
-    const payload = { messaging_product: "whatsapp", recipient_type: "individual", to, ...content };
+    const payload = telnyx ? {from:config.telnyxFrom,to:`+${to}`,whatsapp_message:content,
+      ...(config.telnyxProfileId?{messaging_profile_id:config.telnyxProfileId}:{})} :
+      { messaging_product: "whatsapp", recipient_type: "individual", to, ...content };
     let outboundId;
     try { outboundId = await store.beginOutbound(payload); }
     catch { throw new WhatsAppError("whatsapp_state_unavailable", 503); }
@@ -21,9 +27,10 @@ export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fet
     try {
     let response;
     try {
-      response = await fetchImpl(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
+      response = await fetchImpl(telnyx ? "https://api.telnyx.com/v2/messages/whatsapp" :
+        `https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
-        headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${telnyx ? config.telnyxToken : config.token}`, "content-type": "application/json" },
         body: JSON.stringify(payload)
       });
     } catch {
@@ -36,7 +43,7 @@ export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fet
     }
     let result;
     try { result = await response.json(); } catch { throw new WhatsAppError("whatsapp_invalid_response", 502); }
-    messageId = result?.messages?.[0]?.id;
+    messageId = telnyx ? result?.data?.id : result?.messages?.[0]?.id;
     if (typeof messageId !== "string" || !messageId || messageId.length > 1024)
       throw new WhatsAppError("whatsapp_invalid_response", 502);
     accepted = true;
@@ -59,9 +66,12 @@ export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fet
   const sender = {
     async sendText({ to, text, optInConfirmed = false }) {
       const phone = destination(to, optInConfirmed);
-      if (typeof text !== "string" || !text.trim() || text.length > 4096) throw new WhatsAppError("invalid_message");
-      const contactKey = fingerprint(config.appSecret, "contact", config.phoneId, phone);
-      const phoneKey = fingerprint(config.appSecret, "phone", config.phoneId);
+      if (typeof text !== "string" || !text.trim() || text.length > 4096 || (telnyx && Buffer.byteLength(text,"utf8")>4096))
+        throw new WhatsAppError("invalid_message");
+      const {contactKey,phoneKey} = telnyx ? telnyxKeys(config,phone) : {
+        contactKey:fingerprint(config.appSecret,"contact",config.phoneId,phone),
+        phoneKey:fingerprint(config.appSecret,"phone",config.phoneId)
+      };
       let windowOpen;
       try { windowOpen = await store.hasReplyWindow(contactKey, phoneKey, now()); }
       catch { throw new WhatsAppError("whatsapp_state_unavailable", 503); }
@@ -78,16 +88,18 @@ export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fet
           components.some(component => !component || typeof component !== "object" || Array.isArray(component) ||
             !["header", "body", "button"].includes(component.type)))
         throw new WhatsAppError("invalid_template");
-      return post(phone, { type: "template", template: { name, language: { code: language }, components } });
+      return post(phone, { type: "template", template: { name,
+        language: { code: language,...(telnyx?{policy:"deterministic"}:{}) }, components } });
     },
     async deliveryStatus(messageId) {
-      if (!config.enabled || !config.appSecret) throw new WhatsAppError("whatsapp_not_configured", 503);
+      if (!config.enabled || !(telnyx ? config.ledgerSecret : config.appSecret)) throw new WhatsAppError("whatsapp_not_configured", 503);
       if (typeof messageId !== "string" || !messageId || messageId.length > 1024) throw new WhatsAppError("invalid_message_id");
       try {
-        return await store.deliveryStatus(
-          fingerprint(config.appSecret, "message", config.phoneId, messageId),
-          fingerprint(config.appSecret, "phone", config.phoneId)
-        );
+        const keys = telnyx ? telnyxKeys(config,null,messageId) : {
+          messageKey:fingerprint(config.appSecret,"message",config.phoneId,messageId),
+          phoneKey:fingerprint(config.appSecret,"phone",config.phoneId)
+        };
+        return await store.deliveryStatus(keys.messageKey,keys.phoneKey);
       } catch { throw new WhatsAppError("whatsapp_state_unavailable", 503); }
     },
     async sendWhatsApp(to, text) {
