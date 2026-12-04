@@ -83,6 +83,10 @@ secret. Include the existing `TELNYX_MESSAGING_PROFILE_ID` in send requests
 for this external-carrier number; it is a normal env var, not a secret. Any
 Telnyx setting selects Telnyx send helpers with no silent Meta
 fallback. The legacy Meta webhook below must keep working independently.
+Temporary Telnyx rejection diagnostics log only fixed reason/status/route
+identifiers, never header values, payloads or identities. Disable with normal
+env `TELNYX_WEBHOOK_DIAGNOSTICS=false` after diagnosing the real signature
+failure. Verification uses Unix seconds and raw Buffer bytes before JSON parsing.
 Archive only matching WhatsApp messages for the configured business number,
 deduplicating incoming messages by Telnyx message ID. Queue Slack only for
 inbound text; Business-app echoes and delivery/status updates are stored

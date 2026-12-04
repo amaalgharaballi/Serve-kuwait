@@ -54,6 +54,15 @@ timestamps outside a five-minute window, including excessive future skew.
 Invalid signature: 401; invalid JSON: 400; unsupported content type: 415;
 oversized body: 413; missing verification settings: 503; foundation off: 404.
 
+Temporary diagnostics emit one structured `telnyx_webhook_rejected` line per
+rejection, with only the fixed route, HTTP status and an allowlisted reason.
+Reasons distinguish missing/malformed headers, non-second timestamps, expired
+or future timestamps, invalid configured public keys and signature mismatch.
+No header values, keys, bodies, identities or exception text are logged.
+Set normal env `TELNYX_WEBHOOK_DIAGNOSTICS=false` to disable after diagnosis.
+The cryptographic input is the unchanged timestamp header, an ASCII `|`, then
+the exact Buffer bytes collected from the request stream before `JSON.parse`.
+
 Accept only `WHATSAPP` messaging events for `TELNYX_WHATSAPP_FROM`.
 `message.received` is inbound and deduplicated by the Telnyx message ID
 (`data.payload.id`), not the delivery/event ID. Archive text, media and raw

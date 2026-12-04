@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { cloudConfig } from "../server/whatsapp/protocol.js";
 import { createWhatsAppCloud } from "../server/whatsapp/index.js";
 import { createWhatsAppSender } from "../server/whatsapp/sender.js";
-import { telnyxPublicKey, validTelnyxSignature, normalizeTelnyxEvents, TELNYX_WEBHOOK_PATH, telnyxKeys } from "../server/whatsapp/telnyx.js";
+import { telnyxPublicKey, validTelnyxSignature, telnyxSignatureFailure, normalizeTelnyxEvents, TELNYX_WEBHOOK_PATH, telnyxKeys } from "../server/whatsapp/telnyx.js";
 
 const keys=generateKeyPairSync("ed25519");
 const publicKey=keys.publicKey.export({format:"der",type:"spki"}).subarray(-32).toString("base64");
@@ -41,6 +41,29 @@ test("old and future signatures outside five minutes are rejected even when cryp
     assert.equal(validTelnyxSignature(raw,signed(raw,stamp),stamp,publicKey,now),false);
   }
   assert.equal(validTelnyxSignature(raw,signed(raw),"NaN",publicKey,now),false);
+});
+test("specific rejection reasons distinguish Unix seconds, base64 errors and wrong keys without exposing inputs",()=>{
+  const raw=Buffer.from("{}"),sig=signed(raw);
+  const failure=(signature=sig,stamp=timestamp,key=publicKey,body=raw)=>
+    telnyxSignatureFailure(body,signature,stamp,key,now);
+  assert.equal(failure(),"");
+  assert.equal(failure(sig,""),"timestamp_missing");
+  assert.equal(failure(sig,String(now)),"timestamp_invalid","JavaScript milliseconds must not be accepted as seconds");
+  assert.equal(failure(sig,String(Number(timestamp)-301)),"timestamp_expired");
+  assert.equal(failure(sig,String(Number(timestamp)+301)),"timestamp_future");
+  assert.equal(failure(""),"signature_missing");
+  assert.equal(failure("not-base64"),"signature_malformed");
+  assert.equal(failure(sig,timestamp,"invalid-key"),"public_key_invalid");
+  const otherKey=generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"}).subarray(-32).toString("base64");
+  assert.equal(failure(sig,timestamp,otherKey),"signature_mismatch");
+  assert.equal(failure(sig,timestamp,publicKey,raw.toString()),"raw_body_invalid");
+});
+test("signature covers whitespace, JSON escapes, key order and exact UTF-8 bytes, not equivalent parsed JSON",()=>{
+  const raw=Buffer.from(' { "z": "\\u0646",\r\n "a": "عربي 😀" }\r\n');
+  assert.equal(validTelnyxSignature(raw,signed(raw),timestamp,publicKey,now),true);
+  const serialized=Buffer.from(JSON.stringify(JSON.parse(raw.toString("utf8"))));
+  assert.equal(validTelnyxSignature(serialized,signed(raw),timestamp,publicKey,now),false);
+  assert.equal(validTelnyxSignature(raw,signed(raw),String(now),publicKey,now),false);
 });
 test("Telnyx selection never silently falls back to Meta when its key is missing",()=>{
   const chosen=cloudConfig({TELNYX_WHATSAPP_FROM:config.telnyxFrom,WHATSAPP_TOKEN:"synthetic-meta-token"});
@@ -85,7 +108,7 @@ test("non-text inbound media is archived, not fabricated into a Slack text",()=>
 });
 test("handler authenticates before persistence, awaits commit but not Slack/network delivery",async()=>{
   const stored=[];let committed=false;
-  const service=createWhatsAppCloud(null,{config,store:{record:async events=>{await Promise.resolve();stored.push(...events);committed=true;}}});
+  const service=createWhatsAppCloud(null,{config,logger:{warn:()=>{}},store:{record:async events=>{await Promise.resolve();stored.push(...events);committed=true;}}});
   const raw=Buffer.from(JSON.stringify(envelope()));
   async function invoke(signature=signed(raw),stamp=timestamp){
     const req=Readable.from([raw]);req.method="POST";
@@ -97,6 +120,44 @@ test("handler authenticates before persistence, awaits commit but not Slack/netw
   const response=await invoke();assert.equal(response.status,200);assert.deepEqual(response.body,{received:true});
   assert.equal(stored.length,1);assert.ok(!JSON.stringify(response).includes(contact));
   await service.stopAlerts();
+});
+test("temporary rejection logs contain only allowlisted reasons; chunked raw UTF-8 verifies before JSON parsing",async()=>{
+  const logs=[],stored=[];
+  const raw=Buffer.from(JSON.stringify(envelope(),null,2)+"\r\n");
+  const split=raw.indexOf(Buffer.from("ن"))+1;
+  const service=createWhatsAppCloud(null,{config,logger:{warn:line=>logs.push(JSON.parse(line))},
+    store:{record:async events=>stored.push(...events)}});
+  async function invoke(body=raw,signature=signed(body),stamp=timestamp,target=service){
+    const req=Readable.from([body.subarray(0,split),body.subarray(split)]);req.method="POST";
+    req.headers={"content-type":"application/json","telnyx-signature-ed25519":signature,"telnyx-timestamp":stamp};
+    const res={writeHead(status){this.status=status;},end(body){this.body=JSON.parse(body);}};
+    await target.handleTelnyxWebhook(req,res,new URL(TELNYX_WEBHOOK_PATH,"https://example.invalid"));return res;
+  }
+  assert.equal((await invoke()).status,200);assert.equal(stored.length,1);assert.equal(logs.length,0);
+  const compact=Buffer.from(JSON.stringify(JSON.parse(raw.toString("utf8"))));
+  assert.equal((await invoke(compact,signed(raw))).status,401);
+  assert.equal(logs.at(-1).reason,"signature_mismatch");
+  assert.equal((await invoke(raw,signed(raw),"")).status,401);
+  assert.equal(logs.at(-1).reason,"timestamp_missing");
+  const badJson=Buffer.from("{");
+  assert.equal((await invoke(badJson,"bad")).status,401,"Reject signature before parsing invalid JSON");
+  assert.equal(logs.at(-1).reason,"signature_malformed");
+  assert.equal((await invoke(badJson)).status,400);
+  assert.equal(logs.at(-1).reason,"invalid_json");
+  for(const entry of logs){
+    assert.deepEqual(Object.keys(entry).sort(),["event","reason","route","status"]);
+    assert.equal(entry.event,"telnyx_webhook_rejected");assert.equal(entry.route,TELNYX_WEBHOOK_PATH);
+  }
+  const output=JSON.stringify(logs);
+  for(const secret of [publicKey,config.telnyxToken,config.ledgerSecret,signed(raw),contact,"نص Hello",timestamp])
+    assert.ok(!output.includes(secret),"No header, credential, phone or message value may be logged");
+  const silentLogs=[];
+  const silent=createWhatsAppCloud(null,{config:{...config,telnyxDiagnostics:false},
+    logger:{warn:line=>silentLogs.push(line)},store:{}});
+  assert.equal((await invoke(raw,"bad",timestamp,silent)).status,401);
+  assert.equal(silentLogs.length,0);
+  assert.equal(stored.length,1);
+  await service.stopAlerts();await silent.stopAlerts();
 });
 test("Telnyx sends use its documented endpoint, E.164 addressing, payload and response ID, never Meta",async()=>{
   const requests=[],archived=[];

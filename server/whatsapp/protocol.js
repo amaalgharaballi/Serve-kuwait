@@ -20,6 +20,7 @@ export function cloudConfig(env = process.env) {
     telnyxPublicKey: env.TELNYX_PUBLIC_KEY || "",
     telnyxFrom: env.TELNYX_WHATSAPP_FROM || "",
     telnyxProfileId: env.TELNYX_MESSAGING_PROFILE_ID || "",
+    telnyxDiagnostics: env.TELNYX_WEBHOOK_DIAGNOSTICS !== "false",
     ledgerSecret: env.SESSION_SECRET || env.TELNYX_API_KEY || "",
     version: "v25.0"
   });

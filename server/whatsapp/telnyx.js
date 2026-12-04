@@ -17,17 +17,30 @@ export function telnyxPublicKey(encoded) {
   } catch { return null; }
 }
 
-export function validTelnyxSignature(raw, signature, timestamp, publicKey, now = Date.now()) {
-  if (typeof timestamp !== "string" || !/^\d{1,12}$/.test(timestamp) ||
-      Math.abs(now - Number(timestamp) * 1000) > FIVE_MINUTES ||
-      typeof signature !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return false;
+// Empty string means verified. Reasons are fixed identifiers, never inputs.
+export function telnyxSignatureFailure(raw, signature, timestamp, publicKey, now = Date.now()) {
+  if (timestamp === undefined || timestamp === "") return "timestamp_missing";
+  if (typeof timestamp !== "string" || !/^\d{1,12}$/.test(timestamp)) return "timestamp_invalid";
+  // Telnyx signs Unix seconds, not JavaScript milliseconds. Preserve the
+  // original header bytes below rather than reformatting the signed value.
+  const age = now - Number(timestamp) * 1000;
+  if (age > FIVE_MINUTES) return "timestamp_expired";
+  if (age < -FIVE_MINUTES) return "timestamp_future";
+  if (!Number.isFinite(age)) return "timestamp_invalid";
+  if (signature === undefined || signature === "") return "signature_missing";
+  if (typeof signature !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return "signature_malformed";
   const key = telnyxPublicKey(publicKey);
-  if (!key) return false;
+  if (!key) return "public_key_invalid";
+  if (!Buffer.isBuffer(raw)) return "raw_body_invalid";
   try {
     const bytes = Buffer.from(signature,"base64");
-    return bytes.length === 64 && bytes.toString("base64") === signature &&
-      verify(null,Buffer.concat([Buffer.from(`${timestamp}|`),raw]),key,bytes);
-  } catch { return false; }
+    if (bytes.length !== 64 || bytes.toString("base64") !== signature) return "signature_malformed";
+    return verify(null,Buffer.concat([Buffer.from(`${timestamp}|`),raw]),key,bytes) ? "" : "signature_mismatch";
+  } catch { return "verification_error"; }
+}
+
+export function validTelnyxSignature(raw, signature, timestamp, publicKey, now = Date.now()) {
+  return telnyxSignatureFailure(raw,signature,timestamp,publicKey,now) === "";
 }
 
 export function telnyxKeys(config, contact, messageId) {

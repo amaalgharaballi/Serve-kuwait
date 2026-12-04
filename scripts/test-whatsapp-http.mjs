@@ -98,6 +98,10 @@ try{
   assert.equal((await telnyxPost(telnyxPayload("message.received"),{headers:{"telnyx-signature-ed25519":"bad"}})).status,401);
   assert.equal((await telnyxPost(telnyxPayload("message.received"),{stamp:String(Number(stamp)-301)})).status,401);
   assert.equal((await telnyxPost("{")).status,400);
+  const pretty=JSON.stringify(telnyxPayload("message.received"),null,2)+"\r\n";
+  assert.equal((await telnyxPost(pretty)).status,200,"Raw pretty-printed JSON verifies without reserialization.");
+  const millis=String(Date.now());
+  assert.equal((await telnyxPost(telnyxPayload("message.received"),{stamp:millis})).status,401,"Timestamp must be Unix seconds.");
   assert.equal((await telnyxPost(telnyxPayload("message.received"),{headers:{"content-type":"text/plain"}})).status,415);
   const retries=await Promise.all(Array.from({length:5},()=>telnyxPost(telnyxPayload("message.received"))));
   assert.ok(retries.every(response=>response.status===200));
@@ -202,7 +206,16 @@ try{
   assert.equal((await fetch(app.origin+WEBHOOK_PATH+"/",{method:"POST",headers:{"content-type":"application/json"},body:"{}"})).status,403,"No prefix/trailing-slash CSRF bypass.");
   assert.equal((await fetch(telnyxUrl+"/",{method:"POST",headers:{"content-type":"application/json"},body:"{}"})).status,403);
   assert.deepEqual(await summary(),before,"Webhooks must never create accounts, verify ads, or change listing counts.");
-  assert.equal(app.logs(),"");
+  const diagnostics=app.logs().trim().split("\n").filter(Boolean).map(line=>JSON.parse(line));
+  assert.ok(diagnostics.some(entry=>entry.reason==="signature_malformed"));
+  assert.ok(diagnostics.some(entry=>entry.reason==="timestamp_invalid"));
+  for(const entry of diagnostics){
+    assert.deepEqual(Object.keys(entry).sort(),["event","reason","route","status"]);
+    assert.equal(entry.event,"telnyx_webhook_rejected");
+    assert.equal(entry.route,TELNYX_WEBHOOK_PATH);
+  }
+  for(const value of [telnyxPublic,"synthetic-telnyx",appSecret,phone,telnyxId])
+    assert.ok(!app.logs().includes(value),"Rejection logs must not contain private values.");
   console.log("PASS Meta + Telnyx HTTP signatures/replay/CSRF, concurrent message-ID dedup, inbound/echo/status archive, silent echoes/statuses, mock sends + Slack, reply windows/retention, unchanged ads/accounts; zero real provider sends.");
 }finally{
   for(const child of children){child.kill("SIGTERM");await Promise.race([new Promise(resolve=>child.once("exit",resolve)),delay(1500)]);if(child.exitCode===null)child.kill("SIGKILL");}
