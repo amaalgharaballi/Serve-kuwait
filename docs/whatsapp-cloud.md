@@ -58,6 +58,8 @@ Temporary diagnostics emit one structured `telnyx_webhook_rejected` line per
 rejection, with only the fixed route, HTTP status and an allowlisted reason.
 Reasons distinguish missing/malformed headers, non-second timestamps, expired
 or future timestamps, invalid configured public keys and signature mismatch.
+A 32-byte key can still belong to the wrong signing identity: compare the
+account's public key exactly and case-sensitively, including lookalike characters.
 No header values, keys, bodies, identities or exception text are logged.
 Set normal env `TELNYX_WEBHOOK_DIAGNOSTICS=false` to disable after diagnosis.
 The cryptographic input is the unchanged timestamp header, an ASCII `|`, then

@@ -24,8 +24,15 @@ const fakeStore=overrides=>({hasOptIn:async()=>true,hasReplyWindow:async()=>true
   finishOutbound:async()=>{},...overrides});
 
 test("operator public key is exactly 32 bytes; malformed public keys fail closed",()=>{
-  assert.ok(telnyxPublicKey("c9nspCQ9AfXywXYL+WxVdFMvPdS/EZ5TaO3liICjhnk="));
+  assert.ok(telnyxPublicKey("c9nspCQ9AfXywXYL+WxVdFMvPdS/EZ5TaO3lilCjhnk="));
   for(const value of ["",null,"x".repeat(44),Buffer.alloc(31).toString("base64"),publicKey+"\n"])assert.equal(telnyxPublicKey(value),null);
+});
+test("visually similar public-key characters still identify different signing keys",()=>{
+  const correct=telnyxPublicKey("c9nspCQ9AfXywXYL+WxVdFMvPdS/EZ5TaO3lilCjhnk=");
+  const mistyped=telnyxPublicKey("c9nspCQ9AfXywXYL+WxVdFMvPdS/EZ5TaO3liICjhnk=");
+  assert.ok(correct);assert.ok(mistyped);
+  assert.notDeepEqual(correct.export({format:"der",type:"spki"}),mistyped.export({format:"der",type:"spki"}),
+    "Base64 shape and length alone cannot establish the correct account signing key");
 });
 test("raw-byte Ed25519 verification includes timestamp, UTF-8, and the pipe separator",()=>{
   const raw=Buffer.from(JSON.stringify(envelope()));
