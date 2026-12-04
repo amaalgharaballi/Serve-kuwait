@@ -413,6 +413,24 @@ async function main() {
     assert.equal(simpleOwned.ad.can_transfer, "unknown");
     assert.equal(simpleOwned.ad.experience_band, "3-5");
     assert.deepEqual(simpleOwned.ad.languages_spoken, ["en", "ar"]);
+    assert.equal(simpleOwned.ad.whatsapp_opt_in,false);
+    assert.equal(simpleOwned.ad.whatsapp_opt_in_at,null);
+    const consentEdit=async patch=>{
+      const response=await fetch(`${origin}/api/ads/${simpleId}`,{method:"PUT",headers:{cookie:seeking.cookie,"content-type":"application/json"},
+        body:JSON.stringify({...simpleWorker,...patch})});
+      assert.equal(response.status,200);
+      return (await fetch(`${origin}/api/account/ads/${simpleId}`,{headers:{cookie:seeking.cookie}}).then(r=>r.json())).ad;
+    };
+    const optedIn=await consentEdit({whatsapp_opt_in:true,whatsapp_opt_in_at:"1970-01-01T00:00:00Z"});
+    assert.equal(optedIn.whatsapp_opt_in,true);
+    assert.ok(Date.now()-new Date(optedIn.whatsapp_opt_in_at).getTime()<60000,"Opt-in time is server-generated.");
+    const preserved=await consentEdit({});
+    assert.equal(preserved.whatsapp_opt_in_at,optedIn.whatsapp_opt_in_at,"Older clients must not erase consent during unrelated edits.");
+    const withdrawn=await consentEdit({whatsapp_opt_in:false});
+    assert.equal(withdrawn.whatsapp_opt_in,false);assert.equal(withdrawn.whatsapp_opt_in_at,null);
+    const publicConsent=(await fetch(`${origin}/api/ads`).then(r=>r.json())).find(ad=>ad.id===simpleId);
+    assert.equal(Object.hasOwn(publicConsent,"whatsapp_opt_in"),false);
+    assert.equal(Object.hasOwn(publicConsent,"whatsapp_opt_in_at"),false);
     const simplePage = await requestWithHost(port, `/a/${simpleId}?lang=ar`, "servekuwait.com");
     assert.match(simplePage.body, /خبرة 3–5 سنوات/);
     assert.match(simplePage.body, /إنجليزي، عربي/);

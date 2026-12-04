@@ -1,5 +1,6 @@
 export const WORKER_FLOW_STRINGS = {
   en: {
+    whatsappOptIn: "Serve Kuwait can message me on WhatsApp about jobs that match my profile",
     inviteButton: "Post a worker ad", stepCount: "Step {n} of 3", progressLabel: "Posting progress", stepNames: ["The work", "About you", "Contact & preview"],
     workHeading: "What work do you do?", workHint: "Choose a type, then the job that fits you.",
     chooseJob: "Choose your job", somethingElse: "Something else…", otherLabel: "Your job title", otherPlaceholder: "For example, food prep supervisor",
@@ -20,6 +21,7 @@ export const WORKER_FLOW_STRINGS = {
     extraCountryName: "WhatsApp number", previewUnavailable: "Your ad preview will appear here."
   },
   ar: {
+    whatsappOptIn: "أوافق أن تتواصل معي Serve Kuwait عبر واتساب بخصوص وظائف تناسب ملفي",
     inviteButton: "انشر إعلان باحث عن عمل", stepCount: "الخطوة {n} من 3", progressLabel: "مراحل نشر الإعلان", stepNames: ["العمل", "نبذة عنك", "التواصل والمعاينة"],
     workHeading: "ما العمل الذي تقوم به؟", workHint: "اختر نوع العمل، ثم الوظيفة المناسبة لك.",
     chooseJob: "اختر وظيفتك", somethingElse: "وظيفة أخرى…", otherLabel: "المسمى الوظيفي", otherPlaceholder: "مثال: مشرف تحضير طعام",

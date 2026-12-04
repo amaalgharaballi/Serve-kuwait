@@ -12,7 +12,7 @@ import { createBilingualEditor } from "./bilingual-editor.js?v=manual-bilingual-
 import { bilingualIssue } from "./bilingual-text.js?v=manual-bilingual-2";
 import { createHiringForm, hiringProblems } from "./hiring-form.js?v=hiring-audit-1";
 import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "./worker-fields.js?v=ad-arabic-1";
-import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=custom-title-1";
+import { WORKER_FLOW_STRINGS } from "./worker-flow-i18n.js?v=whatsapp-consent-1";
 import { triggerDomeSuccess } from "./page-behavior.js?v=brand-2";
 import { LAUNCH_STRINGS } from "./launch-i18n.js?v=launch-2";
 import { renderWorkerAds, renderPersonalAccountDetails, accountText } from "./account-view.js?v=retired-samples-1";
@@ -319,6 +319,7 @@ function renderWorkerFlow() {
   $("workerAboutHeading").textContent = wt("aboutHeading");
   $("workerContactHeading").textContent = wt("contactHeading");
   $("workerContactHint").textContent = wt("contactHint");
+  $("workerWhatsAppOptInText").textContent = wt("whatsappOptIn");
   $("workerJobsHeading").textContent = wt("chooseJob");
   $("workerOtherLabel").textContent = wt("otherLabel");
   $("workerOtherInput").placeholder = wt("otherPlaceholder");
@@ -790,6 +791,7 @@ function collectAd(form = $("form")) {
   if (!hiring) {
     ad.experience_band = state.workerExperience;
     ad.languages_spoken = [...state.workerLanguages];
+    ad.whatsapp_opt_in = $("workerWhatsAppOptIn").checked;
   }
   return ad;
 }
@@ -1137,6 +1139,7 @@ async function beginEditingAd(ad) {
   $("workerNameInput").value = ad.poster_name || "";
   $("workerNoteInput").value = ad.description || "";
   $("workerInKuwait").checked = ad.kind === "seeking";
+  $("workerWhatsAppOptIn").checked = ad.whatsapp_opt_in === true;
   bilingualEditor.load(ad);
   renderForm();
   if (ad.kind === "seeking" && !employerUi.phone && ad.whatsapp) {

@@ -21,6 +21,9 @@ Use Replit Secrets for credentials. Never put secret values in files, client Jav
 | `ADMIN_IDS` | Comma-, semicolon- or newline-separated verified login emails and/or full international phone numbers |
 | `WHATSAPP_TOKEN` | Meta Cloud API access token; add when Meta approves delivery |
 | `WHATSAPP_PHONE_NUMBER_ID` | Meta sending phone-number ID |
+| `WHATSAPP_VERIFY_TOKEN` | Owner-chosen Meta webhook verification secret |
+| `META_APP_SECRET` | Meta app secret for raw-body webhook signatures |
+| `SLACK_WORKERS_WEBHOOK_URL` | Existing private #workers Slack incoming webhook |
 | `WHATSAPP_OTP_TEMPLATE` | Optional approved authentication-template name; default `serve_login` |
 | `WHATSAPP_OTP_LANG` | Optional approved template language; default `en` |
 
@@ -34,8 +37,25 @@ Email is the only visible sign-in/verification method. `WHATSAPP_LOGIN_ENABLED` 
 
 - `DEV_FIXED_OTP`: defaults on in development. `000000` works only after requesting a code, only when that method's provider token/key is absent. A WhatsApp token disables its shortcut immediately; a Resend key disables the email shortcut immediately. Production refuses both shortcuts even if this setting is on.
 - Sample listings are retired. No sample catalog or seeder is shipped, and `SAMPLE_DATA` no longer enables anything. Startup and scheduled cleanup empty only the dedicated `sample_jobs` table; real `ads`, accounts and businesses are not deleted or changed. Retired sample pages return 404. Republish to apply this data-only cleanup to the live database. No new schema change is needed.
-- `GRAPH_VERSION`: optional Meta API version, default `v27.0`.
+- `GRAPH_VERSION`: archived OTP sender API version, default `v27.0`; the new foundation is fixed at `v25.0`.
 - `PORT`: managed server port; defaults to 5000 locally.
+
+## WhatsApp Cloud API foundation
+
+The server-only foundation is documented in [docs/whatsapp-cloud.md](docs/whatsapp-cloud.md).
+It adds the signed `/api/whatsapp/webhook` endpoint, a private deduplicated
+`whatsapp_messages` archive (including phone/text/raw JSON), queued #workers
+Slack alerts and guarded text/template send helpers using Graph API **v25.0**.
+Both `WHATSAPP_CLOUD_ENABLED`
+and `WHATSAPP_SEND_ENABLED` default off; email-only sign-in is unchanged.
+New server secrets for later activation are `META_APP_SECRET`,
+`WHATSAPP_VERIFY_TOKEN` and `SLACK_WORKERS_WEBHOOK_URL`, alongside the existing Meta token/phone ID. Development
+tests use mocks only: `REPLIT_DEV_DATABASE_OID=<confirmed-development-database-oid> npm run test:whatsapp`.
+The optional worker checkbox stores `ads.whatsapp_opt_in` (nullable, default
+false) and server-generated `ads.whatsapp_opt_in_at`. Existing ads stay opted
+out. No other worker fields or sign-in flows changed. Existing `whatsapp_events`
+data/table remain intact. The new archive table and two nullable columns are
+development-only schema changes until the owner reviews and republishes.
 
 ## Database and publishing
 
@@ -82,7 +102,7 @@ npm run cleanup
 
 ## Security and public pages
 
-All mutations, including sign-in and reporting, require a signed-cookie CSRF token and same-origin checks. The browser gets its CSRF token from `/api/account/me`; cookies are Secure, HttpOnly and SameSite=Lax. OTPs and provider responses are never logged. Server errors are generic and logs contain only error classifications.
+All browser mutations, including sign-in and reporting, require a signed-cookie CSRF token and same-origin checks. The exact Meta webhook endpoint instead requires raw-body HMAC authentication, never browser cookies. The browser gets its CSRF token from `/api/account/me`; cookies are Secure, HttpOnly and SameSite=Lax. OTPs and provider responses are never logged. Server errors are generic and logs contain only error classifications.
 
 Every response has CSP, nosniff, a referrer policy, HSTS and a permissions policy. Production forbids framing; development allows only Replit preview embedding. Scripts, styles and fonts are self-hosted. HTML/API responses are not shared-cacheable; fonts and versioned assets have long immutable caching.
 

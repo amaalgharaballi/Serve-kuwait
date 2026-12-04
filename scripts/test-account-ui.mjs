@@ -387,6 +387,16 @@ try {
   assert.equal(await evaluate('document.querySelector("#workerNameInput").value'), "Test Worker");
   await click("#workerStepNext");
   await until('!document.querySelector("#workerInlineAuth").hidden', "inline sign-in");
+  assert.equal(await evaluate('document.querySelector("#workerWhatsAppOptIn").checked'),false);
+  assert.equal(await evaluate('document.querySelector("#workerWhatsAppOptIn").required'),false);
+  assert.equal(await evaluate('document.querySelector("#workerWhatsAppOptInText").textContent'),
+    "Serve Kuwait can message me on WhatsApp about jobs that match my profile");
+  await fill("#lang","ar");
+  assert.equal(await evaluate('document.querySelector("#workerWhatsAppOptInText").textContent'),
+    "أوافق أن تتواصل معي Serve Kuwait عبر واتساب بخصوص وظائف تناسب ملفي");
+  await checkLayout("worker WhatsApp consent Arabic RTL");
+  await fill("#lang","en");
+  await click("#workerWhatsAppOptIn");
   await click("#workerInKuwait");
   await checkLayout("worker form and inline sign-in");
   await fill("#workerLoginPhone", phones[0].slice(3));
@@ -418,6 +428,8 @@ try {
   await checkLayout("My ads");
   await checkLayout("worker ad actions");
   const workerAdId = await evaluate(`fetch("/api/account/ads").then(r=>r.json()).then(data=>data.ads.find(ad=>ad.description.startsWith(${JSON.stringify(marker)})).id)`);
+  const consent=await evaluate(`fetch("/api/account/ads/${workerAdId}").then(r=>r.json()).then(data=>({optedIn:data.ad.whatsapp_opt_in,at:data.ad.whatsapp_opt_in_at}))`);
+  assert.equal(consent.optedIn,true);assert.ok(consent.at);
   await checkPublicLayout(`/a/${workerAdId}`, "public worker ad");
   assert.equal(await evaluate('document.querySelector("#accountBtn").textContent'), "My account");
   await click("#accountBtn");
@@ -425,6 +437,7 @@ try {
   await menuAction("data-my-ad-action", "edit");
   await until('!document.querySelector("#post").hidden && !document.querySelector("#form").hidden', "worker edit");
   assert.equal(await evaluate('document.querySelector("[name=salary_s]").value'), "220");
+  assert.equal(await evaluate('document.querySelector("#workerWhatsAppOptIn").checked'),true);
   await click("#workerStepNext");
   assert.equal(await evaluate('document.querySelector("[data-experience=\\"3-5\\"]").getAttribute("aria-pressed")'), "true");
   assert.equal(await evaluate('document.querySelector("[data-language=en]").getAttribute("aria-pressed")'), "true");
@@ -432,8 +445,10 @@ try {
   await fill("[name=salary_s]", "230");
   await fill("#workerNoteInput", `${marker} edited worker with more cafe experience.`);
   await click("#workerStepNext");
+  await click("#workerWhatsAppOptIn");
   await click("#workerStepNext");
   await until('!document.querySelector("#done").hidden', "worker updated");
+  assert.equal(await evaluate(`fetch("/api/account/ads/${workerAdId}").then(r=>r.json()).then(data=>data.ad.whatsapp_opt_in)`),false);
   assert.equal(await evaluate('document.querySelector("#done h1").textContent'), "Your ad has been updated");
   await click("#manageAds");
   await until('document.querySelector("[data-my-ad-action=renew]")', "worker manager");

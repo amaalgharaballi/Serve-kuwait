@@ -72,9 +72,21 @@ Sample jobs are permanently retired; `SAMPLE_DATA` cannot restore them. Startup 
 
 ## Cleanup, security and presentation
 
+### WhatsApp Cloud API foundation
+
+The server-only foundation is separate from sign-in and the retired ad-confirmation webhook. Keep `WHATSAPP_LOGIN_ENABLED=false`. `WHATSAPP_CLOUD_ENABLED` and `WHATSAPP_SEND_ENABLED` independently default false. Never automatically reply, send real test messages, create accounts or verify ads from incoming messages.
+
+Only the exact `/api/whatsapp/webhook` endpoint uses Meta raw-body HMAC instead of browser CSRF; other mutations retain existing CSRF checks. Verify with `META_APP_SECRET`, use the separate `WHATSAPP_VERIFY_TOKEN` for GET challenges, enforce payload limits and configured phone ID, and acknowledge only after commit. Do not expose webhook data or send/status methods through public APIs.
+
+The owner's detailed specification explicitly permits storing phone/text/raw incoming messages and status events in private `whatsapp_messages`, plus a phone + first-100-character alert to the private #workers Slack webhook (`SLACK_WORKERS_WEBHOOK_URL`). These are not public APIs or stdout logs. Never print secrets, codes or personal data to server logs. Queue Slack after commit, escape mentions using plain-text blocks, deduplicate retries and leave alerts pending when Slack is unconfigured. Preserve the old `whatsapp_events` table/data; it holds separate hashed window/status metadata and retains its existing 30-day cleanup. Do not purge the new message archive automatically.
+
+Use Graph API v25.0 and env names `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_APP_SECRET`. Private `sendWhatsApp`/`sendWhatsAppTemplate` helpers archive outbound attempts/results and require a current, visible opted-in worker ad. Free-form text additionally requires a signed-event 24-hour reply window. Templates require Meta approval. Do not route authentication-code delivery through the message archive. Redact errors and never auto-retry potentially paid sends.
+
+Only add the unticked, optional EN/AR worker WhatsApp job-alert consent checkbox; keep the rest of the form unchanged. Its nullable columns are `whatsapp_opt_in` (default false) and `whatsapp_opt_in_at` (server time, null when false). Existing ads stay false; missing fields from an older client preserve consent only when the contact is unchanged. Do not expose consent through public listings. The new archive table/columns/indexes are additive only; never rename/drop existing schema or update existing ads to opt them in. See `docs/whatsapp-cloud.md`; tests use a confirmed development DB and fake providers only. No publishing, real sends/Slack alerts, production changes or DNS work is authorised.
+
 Cleanup runs at startup/hourly in active server instances and uses a database lock. Expired ads are excluded on every public read, retained for owner renewal; expired/used codes, expired sessions and old rate-limit events are purged. `npm run cleanup` runs the same one-shot job.
 
-All mutations require CSRF and same-origin checks. Cookies are Secure/HttpOnly/SameSite=Lax. Every response has CSP, nosniff, referrer policy and HSTS. Production frame-ancestors is none; development permits Replit preview embedding. Keep assets self-hosted, no remote Google Fonts dependency. Use immutable caching only for fonts/versioned assets and no shared caching for account/HTML/API responses.
+All browser mutations require CSRF and same-origin checks; the exact Meta webhook instead requires raw-body HMAC as documented above. Cookies are Secure/HttpOnly/SameSite=Lax. Every response has CSP, nosniff, referrer policy and HSTS. Production frame-ancestors is none; development permits Replit preview embedding. Keep assets self-hosted, no remote Google Fonts dependency. Use immutable caching only for fonts/versioned assets and no shared caching for account/HTML/API responses.
 
 Preserve gulf blue `#0E4C92`, gulf-wave `#2A64A8`, sand `#F2B33D`, ink `#14213D`, muted `#5A6478`, warm page `#F7F5F0`, white, Dome S and the Readex Pro brand stack. Ship only 400/500/600, font-display swap, no faux bold. All server HTML needs shared CSS, Latin font preloads, plus Arabic preloads for Arabic/Urdu. Keep home/ad/business social metadata, canonical URLs, privacy footer links, branded errors, worker/sample/admin noindex and current sitemap/robots rules.
 

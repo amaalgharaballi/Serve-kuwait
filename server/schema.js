@@ -5,6 +5,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   uniqueIndex,
   text,
@@ -75,6 +76,9 @@ export const ads = pgTable("ads", {
   posterName: text("poster_name").notNull(),
   whatsapp: text("whatsapp").notNull(),
   whatsappVerified: boolean("whatsapp_verified").notNull().default(false),
+  // Nullable and default-false: existing ads do not acquire consent.
+  whatsappOptIn: boolean("whatsapp_opt_in").default(false),
+  whatsappOptInAt: timestamp("whatsapp_opt_in_at", { withTimezone: true }),
   age: integer("age"),
   experienceBand: text("experience_band"),
   languagesSpoken: text("languages_spoken").array().notNull().default(sql`'{}'::text[]`),
@@ -197,4 +201,52 @@ export const adStats = pgTable("ad_stats", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, table => [
   check("ad_stats_nonnegative_check", sql`${table.views} >= 0 and ${table.contactTaps} >= 0`)
+]);
+
+// Additive, private metadata ledger. Never store raw messages or phone numbers.
+export const whatsappEvents = pgTable("whatsapp_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  dedupKey: text("dedup_key").notNull(),
+  messageKey: text("message_key").notNull(),
+  contactKey: text("contact_key").notNull(),
+  phoneKey: text("phone_key").notNull(),
+  kind: text("kind").notNull(),
+  status: text("status"),
+  messageType: text("message_type"),
+  eventAt: timestamp("event_at", { withTimezone: true }).notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  uniqueIndex("whatsapp_events_dedup_uidx").on(table.dedupKey),
+  index("whatsapp_events_message_idx").on(table.messageKey, table.phoneKey),
+  index("whatsapp_events_contact_idx").on(table.contactKey, table.phoneKey, table.eventAt),
+  index("whatsapp_events_received_idx").on(table.receivedAt),
+  check("whatsapp_events_kind_check", sql`${table.kind} in ('incoming','status')`),
+  check("whatsapp_events_status_required_check", sql`${table.kind} <> 'status' or ${table.status} is not null`),
+  check("whatsapp_events_status_check", sql`(${table.kind}='incoming' and ${table.status} is null) or (${table.kind}='status' and ${table.status} in ('sent','delivered','read','failed'))`)
+]);
+
+// Private archive plus a durable Slack notification queue. No public API.
+// Keep whatsapp_events and all existing data intact.
+export const whatsappMessages = pgTable("whatsapp_messages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  direction: text("direction").notNull(),
+  waId: text("wa_id").notNull(),
+  messageId: text("message_id"),
+  type: text("type").notNull(),
+  text: text("text"),
+  status: text("status").notNull(),
+  raw: jsonb("raw").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  eventKey: text("event_key").notNull(),
+  slackAlertState: text("slack_alert_state"),
+  slackAttempts: integer("slack_attempts").notNull().default(0),
+  slackNextAttemptAt: timestamp("slack_next_attempt_at", { withTimezone: true }),
+  slackClaimedAt: timestamp("slack_claimed_at", { withTimezone: true }),
+  slackSentAt: timestamp("slack_sent_at", { withTimezone: true })
+}, table => [
+  uniqueIndex("whatsapp_messages_event_uidx").on(table.eventKey),
+  index("whatsapp_messages_provider_idx").on(table.messageId),
+  index("whatsapp_messages_slack_idx").on(table.slackAlertState, table.slackNextAttemptAt),
+  check("whatsapp_messages_direction_check", sql`${table.direction} in ('in','out')`),
+  check("whatsapp_messages_slack_check", sql`${table.slackAlertState} is null or ${table.slackAlertState} in ('pending','sending','sent','failed')`)
 ]);

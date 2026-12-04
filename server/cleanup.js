@@ -1,6 +1,6 @@
 import { retireSampleJobs } from "./sample-jobs.js";
 
-export async function cleanupExpiredAuth(pool) {
+export async function cleanupExpiredAuth(pool, { whatsappEnabled = false } = {}) {
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -13,6 +13,7 @@ export async function cleanupExpiredAuth(pool) {
     const events = await client.query("delete from employer_otp_send_events where created_at<now()-interval '2 hours'");
     const sessions = await client.query("delete from employer_sessions where expires_at<=now()");
     await retireSampleJobs(client);
+    if (whatsappEnabled) await client.query("delete from whatsapp_events where received_at<now()-interval '30 days'");
     await client.query("commit");
     // Expired ads are retained for owners to renew. Every public read filters expires_at.
     return { challenges: challenges.rowCount, events: events.rowCount, sessions: sessions.rowCount };
@@ -22,8 +23,8 @@ export async function cleanupExpiredAuth(pool) {
   } finally { client.release(); }
 }
 
-export function startCleanup(pool) {
-  const run = () => cleanupExpiredAuth(pool).catch(error => {
+export function startCleanup(pool, options = {}) {
+  const run = () => cleanupExpiredAuth(pool, options).catch(error => {
     console.error("Scheduled cleanup failed", error.code || error.name);
   });
   void run();
