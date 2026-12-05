@@ -307,7 +307,7 @@ test("the 30-day check-in sends one template per opt-in ad cycle and archives fa
     env:{WHATSAPP_RENEWAL_TEMPLATE:"ad_renewal_check"},now:()=>new Date("2026-12-05T12:00:00Z")});
   assert.equal(worker.enabled,true);
   await worker.kick();
-  assert.deepEqual(sends.map(x=>x.language),["en","ar"]);
+  assert.deepEqual(sends.map(x=>x.language),["en_US","ar"]);
   assert.ok(sends.every(x=>x.name==="ad_renewal_check"));
   assert.equal(updates[0][1],"sent");
   assert.equal(updates[1][1],"send_failed");

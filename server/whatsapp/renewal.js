@@ -31,11 +31,11 @@ export function createRenewalWorker({pool,cloud,sender,env=process.env,now=()=>n
           values($1,$2,'out',$3,'renewal_checkin',null,'queued',$4::jsonb,null,$5)
           on conflict(event_key) do nothing returning id`,
       [id,eventKey,String(ad.whatsapp || "").replace(/^\+/,""),
-        JSON.stringify({renewal:{ad_id:ad.id,template,language:ad.lang==="ar"?"ar":"en"}}),date]);
+        JSON.stringify({renewal:{ad_id:ad.id,template,language:ad.lang==="ar"?"ar":"en_US"}}),date]);
       if (!claim.rowCount) continue; // Another instance owns this ad's cycle.
       let status="send_failed",extra={};
       try {
-        const result=await sender.sendWhatsAppTemplate(ad.whatsapp,template,ad.lang==="ar"?"ar":"en",[]);
+        const result=await sender.sendWhatsAppTemplate(ad.whatsapp,template,ad.lang==="ar"?"ar":"en_US",[]);
         status="sent";extra={provider_message_id:result.messageId};
       } catch(error) {
         // recipient_opt_in_required (STOP or revoked), window/template issues:
