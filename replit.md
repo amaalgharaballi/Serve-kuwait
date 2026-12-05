@@ -111,19 +111,23 @@ Use production-only normal env `WHATSAPP_AGENT_MODE=live` and cap 200;
 development stays shadow. The owner must verify the production sending Secret
 is true and Republish; approval to activate the mode is not permission to send
 real test messages. Preserve all STOP/takeover/hand-off/window/daily guards.
-Changing a professional role must confirm proposed reused details before
-matching; persist `confirming` snapshots and field names in private draft
-metadata. Short area/company corrections are intake, not name greetings.
+The agent is a conversational recruiter persona ("Ahmed"): the model writes
+each reply and uses the server tools `search_workers`, `save_request`,
+`get_request` and `handoff` (≤5 bounded steps per inbound). Tool inputs are
+validated server-side and replies pass a scrubber (servekuwait.com links only,
+no phone-length digit runs). Repeat employers are confirmed conversationally
+through `get_request`; never silently reuse details for a different role.
 Sent replies go to Slack as `sent: ...` only after provider acceptance.
 Never claim a live pending draft, suppressed reply or uncertain failure was
 sent; shadow remains `would reply`. Keep this monitoring durable/idempotent.
 
-Classify employers/workers/other, collect employer requirements privately,
-and match only public live worker role/category/area data. Never expose worker
+Collect employer requirements conversationally and privately, and match only
+public live worker role/category/area data. Never expose worker
 phones or rank by nationality/visa/protected traits. Do not create/edit ads
-from chat. Replies stay short and only about Serve Kuwait hiring. Repeated unclear intent,
-angry, human/payment/pricing/contract/visa messages go to Ahmad in #workers and
-pause 24 hours; manual Business-app echoes suppress replies for 12 hours.
+from chat. Replies stay short and only about Serve Kuwait hiring. Angry,
+human/payment/pricing/contract/visa messages are regex-forced to Ahmad in
+#workers without the model and pause 24 hours; the model hands off via its
+`handoff` tool for anything else it cannot safely answer; manual Business-app echoes suppress replies for 12 hours.
 STOP persists indefinitely and blocks later ad-opt-in sends too.
 
 Worker matching is strict: same role in the same area, then the same role

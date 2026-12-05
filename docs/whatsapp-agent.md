@@ -16,7 +16,9 @@ events for the configured business number.
   At the cap, one durable Slack notice is queued for that day and new automatic
   replies go quiet until midnight. Calls already reserved may finish. Urgent
   safety topics still notify staff/pause the chat, but send no automatic reply.
-  Greeting/name clarifications do not consume Anthropic calls.
+  The welcome picker and its follow-up question do not consume Anthropic
+  calls. One inbound message may use up to five calls (conversation + tool
+  steps), so size the cap accordingly.
 - Existing `WHATSAPP_CLOUD_ENABLED=true` enables foundation/agent processing.
 - Existing `WHATSAPP_SEND_ENABLED=true` is additionally required for live sends.
   If this kill switch is off, even `live` operates draft-only.
@@ -25,10 +27,15 @@ events for the configured business number.
   `SLACK_WORKERS_WEBHOOK_URL` retain their current meaning.
 - Model: exactly `claude-sonnet-5-5`, without silent model substitution.
 
-The owner can edit `server/whatsapp/agent-prompt.txt`. The model classifies intent
-and extracts structured intake. Server-controlled English/Arabic text supplies
-the replies, so an untrusted message cannot make it answer general questions,
-publish ads, call tools or expose contacts. Context is limited to eight short
+The owner can edit `server/whatsapp/agent-prompt.txt`. The model is "Ahmed",
+a conversational recruiter persona: it writes each reply itself and may call
+four server-defined tools — `search_workers`, `save_request`, `get_request`
+and `handoff` — in up to five bounded steps per inbound message. Every tool
+input is validated server-side (approved roles/areas/categories, bounded
+fields) and every outgoing reply passes a server scrubber that strips
+non-servekuwait.com links and phone-number-length digit runs and bounds the
+length. Regex safety rails (STOP, human request, anger, payment/visa topics)
+run before the model and never depend on it. Context is limited to 24 short
 turns; shadow drafts are not fabricated customer-visible conversation turns.
 No ad contact fields, private notes, age, nationality or residency fields are
 selected for candidate matching or passed to the model. Message text itself is
@@ -56,17 +63,14 @@ numbers, are used in API metadata.
   and business name. Additional requirements are optional. Volunteered
   nationality/visa needs can be recorded, but visa questions go to a human.
   These attributes are never used to rank/filter workers.
-- Switching to a different professional role requires an explicit confirmation
-  before reusing the earlier area/company/salary/start details. The proposal
-  is saved as a `confirming` request snapshot, with the field names in the
-  associated private draft metadata; no additional schema is needed. Yes/نعم
-  resumes without a model call; no/لا clears the unconfirmed details and asks
-  again. Corrections update the proposal and ask again before matching.
-  Pending confirmation survives restarts and never overrides a safety hand-off.
-  Short area/company answers in intake must not be mistaken for name greetings.
-- Match replies name the number of candidates and their locations in natural
-  EN/AR language, and explicitly direct businesses to servekuwait.com to contact
-  them. Other areas are identified without inventing geographic proximity.
+- Repeat employers are recognised through `get_request`: the model sees the
+  last saved intake and confirms reuse conversationally ("same salary and area
+  as last time?") instead of a yes/no form. It must never silently reuse old
+  details for a different role; corrections simply update the request.
+- Match replies are written by the model from `search_workers` results only:
+  at most three candidates, each with its exact public listing link, other
+  areas identified honestly, and businesses directed to servekuwait.com to
+  contact them. The scrubber guarantees no foreign links or phone numbers.
 - Matches use only live, visible worker ads. Exact roles in the requested area
   come first, then the same role elsewhere (explicitly labelled). Only when
   there are no same-role workers anywhere may a curated close role in the
@@ -89,21 +93,21 @@ numbers, are used in API metadata.
   business-initiated WhatsApp sender; existing 24-hour/consent rules remain.
 - Workers get concise English/Arabic help and a direct link to the existing
   free worker posting flow. Existing posting verification is unchanged.
-- Greetings, introductions, bare names, "hi", "test" and a first unclear
-  message get a friendly English/Arabic question about hiring versus looking
-  for work, without pausing the chat. Only two consecutive unclear messages
-  cause an unclear-intent hand-off; a clear intent resets the durable count.
-  Complaints/anger, human requests, money/pricing, contracts and visa/residency
-  questions still produce an immediate hand-off mentioning Ahmad in #workers.
-  Hand-offs pause 24 hours. Media messages also go to a human.
+- Greetings and unclear messages get a natural model-written clarifying
+  question without pausing the chat; the prompt instructs a hand-off after two
+  messages it cannot understand. Complaints/anger, human requests,
+  money/pricing, contracts and visa/residency questions produce an immediate
+  regex-forced hand-off mentioning Ahmad in #workers, without consulting the
+  model. The model can also hand off itself via the `handoff` tool with its
+  own polite close. Hand-offs pause 24 hours. Media messages go to a human.
 - A Business-app `message.echo` pauses automation for 12 hours. Echoes/status
   callbacks are never treated as new inbound triggers.
 - STOP (and the supported Arabic equivalents) stops automation indefinitely,
   including during a hand-off, and blocks the existing ad-opt-in send helpers.
   Human staff must review a subsequent request to resume; later greetings
   do not silently restore consent.
-- Maximum one reply per inbound archive row; ten reply reservations per chat
-  per **Kuwait calendar day**, including shadow drafts and failed attempts.
+- Maximum one reply per inbound archive row; fifteen reply reservations per
+  chat per **Kuwait calendar day**, including shadow drafts and failed attempts.
   Counting conservatively also bounds model usage. No retry of interrupted
   work or ambiguous outbound sends.
 - Free-form API replies require a verified incoming message less than 24 hours
@@ -132,7 +136,7 @@ value is exactly `true` in Publishing before republishing. Agent tooling
 can confirm Secret existence, not inspect that value. No test recipient
 allowlist is enabled: all signed, eligible inbound chats use the same guards.
 This authorization does not bypass STOP, human takeover, hand-off pauses,
-ten replies per chat/day, global 200 calls/day or the 24-hour inbound window.
+fifteen replies per chat/day, global 200 calls/day or the 24-hour inbound window.
 
 ## Persistence and deployment review
 
@@ -150,7 +154,8 @@ The foundation assistant uses these private tables:
    exceed the configured call cap. Cap notifications use a unique archive key.
 
 The clarification/cap update adds only the nullable
-`whatsapp_agent_chats.unclear_count integer DEFAULT 0` column and the new
+`whatsapp_agent_chats.unclear_count integer DEFAULT 0` column (retained but no
+longer incremented since the conversational rebuild) and the new
 `whatsapp_agent_daily_usage` table. Existing pauses are not automatically
 cleared, and no existing messages, ads, accounts or counters are deleted.
 The first-chat language update additionally adds the nullable private

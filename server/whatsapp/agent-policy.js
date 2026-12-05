@@ -3,7 +3,7 @@ import { AREAS, CATEGORIES, OUT_OF_SCOPE } from "../../public/config.js";
 import { localizedAdTitle, localizedAdArea } from "../../public/ad-labels.js";
 import {selectWorkerMatches,requestRoleLabel} from "./agent-matching.js";
 
-export const MAX_AGENT_REPLIES = 10;
+export const MAX_AGENT_REPLIES = 15;
 export const HOURS = 3600000;
 export const requestFields = ["role","category","area","salary_min","salary_max","salary_range_text","start_date","nationality_visa_needs","company_name"];
 export const faqTopics = ["post","how","manage","contact","privacy","duration","scope","unknown"];
@@ -79,6 +79,37 @@ export function validateDecision(value,lang) {
   const handoffReason=value.handoff_reason ?? "unclear";
   if(!handoffReasons.includes(handoffReason)) throw Error("invalid_agent_decision");
   return {...value,handoff_reason:handoffReason,summary:plainText(value.summary,500),request:result};
+}
+// Tolerant field cleaner for model-supplied save_request input: invalid or
+// out-of-range values become null instead of failing the conversation.
+export function cleanRequestFields(value={}) {
+  const result={};
+  for (const field of requestFields) {
+    const v=value?.[field];
+    if (v==null) { result[field]=null; continue; }
+    if (field.startsWith("salary_") && field!=="salary_range_text") {
+      result[field]=Number.isInteger(v) && v>=0 && v<=10000 ? v : null;
+    } else if (typeof v!=="string" || !v.trim()) result[field]=null;
+    else if (field==="category") result[field]=CATEGORIES.some(c=>c.key===v)?v:null;
+    else if (field==="area") result[field]=AREAS.includes(v)?v:null;
+    else result[field]=plainText(v,field==="role"?80:field==="company_name"?120:500,false) || null;
+  }
+  if (result.salary_min!=null && result.salary_max!=null && result.salary_min>result.salary_max)
+    result.salary_max=null;
+  return result;
+}
+// Outbound safety net for model-written replies: only servekuwait.com links,
+// no phone-number-length digit runs outside links, bounded length.
+export function scrubReply(text) {
+  const value=String(text || "").replace(/[\u0000-\u0008\u000b-\u001f\u007f​-‏‪-‮⁦-⁩]/g," ");
+  const scrubbed=value.split(/(https?:\/\/\S+)/gi).map((part,index)=>{
+    if (index%2) return /^https:\/\/servekuwait\.com\//i.test(part) ? part : "[link removed]";
+    return part.replace(/\+?[\d٠-٩۰-۹][\d٠-٩۰-۹\s().-]{5,}[\d٠-٩۰-۹]/g,run=>
+      /^(?:\d{4}[\/.-]\d{1,2}[\/.-]\d{1,2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})$/.test(run.trim()) ? run :
+      (run.match(/[\d٠-٩۰-۹]/g) || []).length>=7 ? "[number removed]" : run);
+  }).join("");
+  const bounded=Array.from(scrubbed.trim()).slice(0,1200).join("").trim();
+  return bounded || null;
 }
 export function mergeRequest(previous={}, current={}) {
   return Object.fromEntries(requestFields.map(key=>[key,current[key]??previous[key]??null]));

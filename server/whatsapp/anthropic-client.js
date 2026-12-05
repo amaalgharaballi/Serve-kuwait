@@ -1,44 +1,107 @@
 import { readFileSync } from "node:fs";
 import { AREAS, CATEGORIES } from "../../public/config.js";
-import { faqTopics, requestFields, handoffReasons } from "./agent-policy.js";
+import { requestFields, handoffReasons } from "./agent-policy.js";
 
 const nullableString={type:["string","null"]};
 const requestProperties=Object.fromEntries(requestFields.map(key=>[key,
   ["salary_min","salary_max"].includes(key)?{type:["integer","null"]}:nullableString]));
-const schema={type:"object",additionalProperties:false,required:["classification","language","action","faq","summary","request","handoff_reason"],
-  properties:{classification:{type:"string",enum:["employer","worker","other"]},language:{type:"string",enum:["en","ar"]},
-    action:{type:"string",enum:["intake","worker_help","decline","handoff","clarify"]},faq:{type:"string",enum:faqTopics},
-    handoff_reason:{type:"string",enum:handoffReasons},
-    summary:{type:"string"},request:{type:"object",additionalProperties:false,required:requestFields,properties:requestProperties}}};
+
+export const agentTools=[
+  {name:"search_workers",
+    description:"Search the live worker listings. Call it as soon as you know the role; area narrows it. "+
+      "Returns up to 3 candidates with their exact public listing links, or an honest empty result. "+
+      "Call it again whenever the employer changes role, area or adds a requirement.",
+    input_schema:{type:"object",additionalProperties:false,required:["role"],
+      properties:{role:{type:"string",description:"Role they are hiring for, e.g. Barista"},
+        area:{...nullableString,description:"Kuwait area from the approved list, or null"},
+        category:{...nullableString,description:"Approved category key if known, or null"}}}},
+  {name:"save_request",
+    description:"Save or update this employer's hiring request with whatever details are known so far. "+
+      "Only pass facts the employer stated or confirmed in this conversation; omit or null unknown fields. "+
+      "Call it as details accumulate, and always when there is no current match so the team can source candidates.",
+    input_schema:{type:"object",additionalProperties:false,required:[],properties:requestProperties}},
+  {name:"get_request",
+    description:"Fetch what this employer told us in earlier conversations (their last saved hiring request), so you don't re-ask.",
+    input_schema:{type:"object",additionalProperties:false,required:[],properties:{}}},
+  {name:"handoff",
+    description:"Notify the human team that this chat needs them (payment/pricing, contracts, visa/legal, complaints, "+
+      "human requested, sensitive, or two messages you could not understand). After calling it, close with one short polite line.",
+    input_schema:{type:"object",additionalProperties:false,required:["reason","summary"],
+      properties:{reason:{type:"string",enum:handoffReasons.filter(r=>r!=="unclear").concat("unclear")},
+        summary:{type:"string",description:"One or two factual sentences for the team"}}}}
+];
+
+function apiMessages(history,text){
+  const turns=[];
+  for(const entry of history){
+    const content=String(entry.content || "").trim();
+    if(!content)continue;
+    const role=entry.role==="assistant"?"assistant":"user";
+    if(turns.length && turns[turns.length-1].role===role)
+      turns[turns.length-1].content+="\n"+content;
+    else turns.push({role,content});
+  }
+  if(!turns.length || turns[0].role!=="user")turns.unshift({role:"user",content:"[chat opened]"});
+  if(turns[turns.length-1].role==="user")turns[turns.length-1].content+="\n"+text;
+  else turns.push({role:"user",content:text});
+  return turns.map(turn=>({role:turn.role,content:turn.content.slice(0,4000)}));
+}
 
 export function createAnthropicClient({config,fetchImpl=globalThis.fetch}) {
+  async function call({system,messages,chatKey}) {
+    if (!config.apiKey) throw Error("anthropic_not_configured");
+    let response;
+    try {
+      response=await fetchImpl("https://api.anthropic.com/v1/messages",{
+        method:"POST",redirect:"error",signal:AbortSignal.timeout(30000),
+        headers:{"x-api-key":config.apiKey,"anthropic-version":"2026-10-21","content-type":"application/json"},
+        body:JSON.stringify({model:config.model,max_tokens:700,system,tools:agentTools,
+          metadata:{user_id:chatKey},messages})
+      });
+    } catch { throw Error("anthropic_unavailable"); }
+    if (!response.ok) {
+      try { await response.body?.cancel(); } catch {}
+      throw Error("anthropic_unavailable");
+    }
+    let result;
+    try { result=await response.json(); } catch { throw Error("anthropic_invalid_response"); }
+    if (!Array.isArray(result.content) || !["end_turn","tool_use","max_tokens"].includes(result.stop_reason))
+      throw Error("anthropic_invalid_response");
+    return result;
+  }
   return {
-    async decide({text,language,history=[],previous={},chatKey}) {
-      if (!config.apiKey) throw Error("anthropic_not_configured");
+    // Conversational recruiter loop. `execute(name,input)` runs one tool and
+    // returns a JSON-safe result; `take()` reserves one budgeted API call.
+    async converse({language,history=[],text,chatKey,execute,take}) {
       const prompt=readFileSync(new URL("./agent-prompt.txt",import.meta.url),"utf8");
-      let response;
-      try {
-        response=await fetchImpl("https://api.anthropic.com/v1/messages",{
-          method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),
-          headers:{"x-api-key":config.apiKey,"anthropic-version":"2026-10-21","content-type":"application/json"},
-          body:JSON.stringify({model:config.model,max_tokens:1000,
-            system:prompt+"\nApproved categories: "+JSON.stringify(CATEGORIES.map(c=>({key:c.key,titles:c.titles})))+
-              "\nApproved areas: "+JSON.stringify(AREAS),
-            metadata:{user_id:chatKey},output_config:{format:{type:"json_schema",schema}},
-            messages:[{role:"user",content:JSON.stringify({language,previous_intake:previous,history,
-              current_inbound:text.slice(0,4000)})}]})
-        });
-      } catch { throw Error("anthropic_unavailable"); }
-      if (!response.ok) {
-        try { await response.body?.cancel(); } catch {}
-        throw Error("anthropic_unavailable");
+      const system=prompt+
+        "\nConversation language chosen by the sender: "+(language==="ar"?"Arabic":"English")+
+        "\nApproved categories: "+JSON.stringify(CATEGORIES.map(c=>({key:c.key,titles:c.titles})))+
+        "\nApproved areas: "+JSON.stringify(AREAS);
+      const messages=apiMessages(history,text);
+      for (let turn=0;turn<5;turn++) {
+        if (!(await take())) throw Error("agent_budget_exhausted");
+        const result=await call({system,messages,chatKey});
+        const content=result.content.filter(block=>block.type==="text" || block.type==="tool_use");
+        const uses=content.filter(block=>block.type==="tool_use");
+        if (result.stop_reason==="tool_use" && uses.length) {
+          messages.push({role:"assistant",content});
+          const results=[];
+          for (const use of uses) {
+            let output;
+            try { output=await execute(use.name,use.input || {}); }
+            catch { output={error:"tool_failed"}; }
+            results.push({type:"tool_result",tool_use_id:use.id,
+              content:JSON.stringify(output ?? {}).slice(0,8000)});
+          }
+          messages.push({role:"user",content:results});
+          continue;
+        }
+        const reply=content.filter(block=>block.type==="text").map(block=>block.text).join("").trim();
+        if (!reply || reply.length>6000) throw Error("anthropic_invalid_response");
+        return reply;
       }
-      let result;
-      try { result=await response.json(); } catch { throw Error("anthropic_invalid_response"); }
-      if (result.stop_reason!=="end_turn" || !Array.isArray(result.content)) throw Error("anthropic_invalid_response");
-      const json=result.content.filter(c=>c.type==="text").map(c=>c.text).join("");
-      if (json.length>20000) throw Error("anthropic_invalid_response");
-      try { return JSON.parse(json); } catch { throw Error("anthropic_invalid_response"); }
+      throw Error("agent_loop_exhausted");
     }
   };
 }

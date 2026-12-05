@@ -99,7 +99,7 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
           (direction='in' and raw #>> '{data,event_type}'='message.received') or
           (direction='out' and raw #>> '{data,event_type}'='message.echo') or
           (direction='out' and type='text' and status='accepted' and raw #>> '{request,from}'=$4))
-        order by created_at desc,id desc limit 8`,[row.wa_id,row.inbound_id,row.created_at,business])).rows.reverse()
+        order by created_at desc,id desc limit 24`,[row.wa_id,row.inbound_id,row.created_at,business])).rows.reverse()
         .map(m=>({role:m.direction==="in"?"user":"assistant",content:plainText(m.text,700,false)}));
       return {...state,previous,history,hasAgentReply};
     },
