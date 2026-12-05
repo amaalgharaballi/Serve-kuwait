@@ -43,12 +43,13 @@ store.takeAnthropicCall=async()=>true;
 const empty=()=>Object.fromEntries(requestFields.map(key=>[key,null]));
 const baseDecision={classification:"worker",language:"en",action:"worker_help",faq:"post",
   summary:"Worker wants to post a free ad",request:empty()};
-let ownsFixtures=false,aiCalls=0,sends=0,slackPayloads=[],ownedBudgetDays=[];
+let ownsFixtures=false,aiCalls=0,sends=0,slackPayloads=[],ownedBudgetDays=[],beforeAcceptance=null;
 const sender=createWhatsAppSender({config,store:messages,now,fetchImpl:async(url,options)=>{
   assert.equal(url,"https://api.telnyx.com/v2/messages/whatsapp");
   const body=JSON.parse(options.body);
   assert.ok(phones.some(p=>"+"+p===body.to));
   assert.equal(body.from,business);
+  if(beforeAcceptance)await beforeAcceptance(body);
   sends++;return new Response(JSON.stringify({data:{id:"synthetic-agent-"+randomUUID()}}));
 }});
 function payload(contact,type,text,at=new Date(+now()-1000)){
@@ -136,6 +137,7 @@ try{
   const liveDraft=(await pool.query("select * from whatsapp_messages where event_key=$1",
     [`agent-draft:${saved[0].source_message_id}`])).rows[0];
   assert.equal(liveDraft.status,"sent");
+  assert.equal(liveDraft.slack_alert_state,"pending","Every accepted live reply queues a sent monitoring alert.");
   console.log("PASS employer intake persists; live reply uses only live public worker links, never contacts.");
 
   // Shadow drafts are not fabricated 'assistant' turns in customer history.
@@ -285,7 +287,20 @@ try{
   await sourceBot("shadow").kick();
   assert.equal((await pool.query("select 1 from employer_requests where source_message_id=$1",[sourceInput.inbound_id])).rowCount,1);
   const liveInput=await archive(payload(sixthPhone,"message.received","Please keep looking for this position"));
+  beforeAcceptance=async()=>{
+    // Exercise the real claim query, restricted to this fixture draft.
+    const queued=(await pool.query("select id from whatsapp_messages where event_key=$1",
+      [`agent-draft:${liveInput.inbound_id}`])).rows[0];
+    const restricted=createWhatsAppStore({query(sql,params){
+      return sql.startsWith("with candidate as (")
+        ?pool.query(sql.replace("select id from whatsapp_messages where ",
+          "select id from whatsapp_messages where id=$1 and "),[queued.id])
+        :pool.query(sql,params);
+    }});
+    assert.equal(await restricted.claimAlert(),null,"Live drafts must not reach Slack as sent before provider acceptance.");
+  };
   await sourceBot("live").kick();
+  beforeAcceptance=null;
   sourceDraft=(await pool.query("select * from whatsapp_messages where event_key=$1",
     [`agent-draft:${liveInput.inbound_id}`])).rows[0];
   assert.equal(sourceDraft.slack_alert_state,"pending","Live no-match results must alert Slack too.");
@@ -298,6 +313,23 @@ try{
     [`agent-draft:${greeting.inbound_id}`])).rows[0];
   assert.equal(sourceDraft.raw.agent.sourcing,false,"Do not repeat sourcing tags on unrelated greetings.");
   console.log("PASS open request saved with summary, deduplicated source alert in shadow/live, no pause, and status preserved.");
+
+  const cookRequest={...empty(),role:"Cook audit "+account.slice(0,6),category:"kitchen"};
+  const newRole=await archive(payload(sixthPhone,"message.received","Now I need a cook"));
+  await bot("shadow",()=>({...baseDecision,classification:"employer",action:"intake",request:cookRequest})).kick();
+  const confirmation=(await pool.query("select * from employer_requests where source_message_id=$1",[newRole.inbound_id])).rows[0];
+  assert.equal(confirmation.status,"confirming");
+  const confirmedStore=createAgentStore(pool,{business,secret,now});
+  confirmedStore.agentBudget=async()=>true;confirmedStore.takeAnthropicCall=async()=>true;
+  const confirmCalls=aiCalls,confirmationInput=await archive(payload(sixthPhone,"message.received","yes"));
+  await bot("shadow",()=>{throw Error("Confirmation must not require the model");},confirmedStore).kick();
+  assert.equal(aiCalls,confirmCalls);
+  const afterConfirmation=(await pool.query("select * from employer_requests where source_message_id=$1",
+    [confirmationInput.inbound_id])).rows[0];
+  assert.equal(afterConfirmation.role,cookRequest.role);assert.equal(afterConfirmation.area,"Salmiya");
+  assert.equal(afterConfirmation.company_name,unfilled.company_name);
+  assert.equal(afterConfirmation.status,"open");
+  console.log("PASS new-role reuse waits for confirmation across a restart, then resumes in the chosen language.");
 
   // Isolate global counters from the owner's real current-day usage.
   let budgetClock=new Date(Date.UTC(3000+Number.parseInt(account.slice(0,3),16),0,2,0));
@@ -323,15 +355,13 @@ try{
   console.log("PASS global concurrent Anthropic cap, one queued notice per day, midnight reset and cap zero.");
 
   // The existing durable Slack queue also handles drafts. No real webhook.
-  const scopedMessages={...messages,async claimAlert(){
-    return (await pool.query(`with candidate as (
-      select id from whatsapp_messages where (wa_id=any($1::text[]) or event_key=any($2::text[]))
-      and slack_alert_state='pending' order by created_at for update skip locked limit 1)
-      update whatsapp_messages m set slack_alert_state='sending',slack_claimed_at=now(),
-      slack_attempts=slack_attempts+1 from candidate c where m.id=c.id
-      returning m.id,m.wa_id,m.text,m.slack_attempts,m.type,m.direction,m.raw`,
-    [phones,ownedBudgetDays.map(day=>`agent-daily-cap:${day}`)])).rows[0] || null;
-  }};
+  const scopedMessages=createWhatsAppStore({query(sql,params){
+    return sql.startsWith("with candidate as (")
+      ?pool.query(sql.replace("select id from whatsapp_messages where ",
+        "select id from whatsapp_messages where (wa_id=any($1::text[]) or event_key=any($2::text[])) and "),
+        [phones,ownedBudgetDays.map(day=>`agent-daily-cap:${day}`)])
+      :pool.query(sql,params);
+  }});
   const alerts=createSlackAlerts({enabled:true,webhookUrl:"https://hooks.slack.com/services/SYNTHETIC/ONLY/FAKE",
     store:scopedMessages,fetchImpl:async(url,options)=>{
       const body=JSON.parse(options.body);slackPayloads.push(body);
@@ -339,18 +369,22 @@ try{
     }});
   const pendingDrafts=(await pool.query(`select count(*)::int n from whatsapp_messages
     where wa_id=any($1::text[]) and type='agent_draft' and slack_alert_state='pending'`,[phones])).rows[0].n;
-  for(let i=0;i<5;i++)await alerts.kick();
+  for(let i=0;i<10;i++)await alerts.kick();
   await alerts.stop();
   assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("would reply")));
   assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("<@U0CKX2WQ5DL>")));
   const sourcingAlerts=slackPayloads.filter(p=>p.text==="Open hiring request: candidates needed");
-  assert.equal(sourcingAlerts.length,2,"One sourcing alert per distinct no-match input, including live mode.");
-  assert.ok(sourcingAlerts.every(p=>JSON.stringify(p).includes("<@U0CKX2WQ5DL>") &&
-    JSON.stringify(p).includes(unfilled.role) && JSON.stringify(p).includes("250")));
+  const unfilledAlerts=sourcingAlerts.filter(p=>JSON.stringify(p).includes(unfilled.role));
+  assert.equal(unfilledAlerts.length,2,"One sourcing alert per distinct no-match input, including live mode.");
+  assert.ok(unfilledAlerts.every(p=>JSON.stringify(p).includes("<@U0CKX2WQ5DL>") && JSON.stringify(p).includes("250")));
+  assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("sent:") && !JSON.stringify(p).includes("would reply")));
   assert.equal(slackPayloads.filter(p=>p.text.includes("daily Anthropic call cap reached")).length,2,
     "One cap notification on each of the two deliberately exhausted fixture days.");
   assert.equal((await pool.query(`select 1 from whatsapp_messages where wa_id=any($1::text[])
     and type='agent_draft' and slack_alert_state='sent'`,[phones])).rowCount,pendingDrafts);
+  await store.finishDraft(liveDraft.id,"sent");
+  assert.equal((await pool.query("select slack_alert_state from whatsapp_messages where id=$1",
+    [liveDraft.id])).rows[0].slack_alert_state,"sent","Repeated completion cannot queue duplicate sent alerts.");
   assert.deepEqual((await pool.query(`select c.relname,a.attname,pg_get_expr(d.adbin,d.adrelid) as expr
     from pg_attrdef d join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum
     join pg_class c on c.oid=d.adrelid where c.relname in ('ads','sample_jobs')

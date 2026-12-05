@@ -56,6 +56,17 @@ numbers, are used in API metadata.
   and business name. Additional requirements are optional. Volunteered
   nationality/visa needs can be recorded, but visa questions go to a human.
   These attributes are never used to rank/filter workers.
+- Switching to a different professional role requires an explicit confirmation
+  before reusing the earlier area/company/salary/start details. The proposal
+  is saved as a `confirming` request snapshot, with the field names in the
+  associated private draft metadata; no additional schema is needed. Yes/نعم
+  resumes without a model call; no/لا clears the unconfirmed details and asks
+  again. Corrections update the proposal and ask again before matching.
+  Pending confirmation survives restarts and never overrides a safety hand-off.
+  Short area/company answers in intake must not be mistaken for name greetings.
+- Match replies name the number of candidates and their locations in natural
+  EN/AR language, and explicitly direct businesses to servekuwait.com to contact
+  them. Other areas are identified without inventing geographic proximity.
 - Matches use only live, visible worker ads. Exact roles in the requested area
   come first, then the same role elsewhere (explicitly labelled). Only when
   there are no same-role workers anywhere may a curated close role in the
@@ -105,6 +116,23 @@ numbers, are used in API metadata.
 - Shadow drafts and hand-offs use the existing durable Slack queue.
   Summaries/drafts are plain-text Slack blocks; only the fixed Ahmad mention
   is rendered as Slack markup. Provider errors/bodies are never logged.
+- Every provider-accepted live reply queues a `sent: ...` monitoring entry
+  after its draft is committed as sent. Live pending drafts cannot be claimed
+  by Slack before acceptance. Shadow stays `would reply: ...`; suppression is
+  `not sent`, and a failed/ambiguous delivery is `delivery unconfirmed`, never
+  falsely labelled sent. Repeated send completion cannot requeue a sent alert.
+
+### Owner-approved live rollout
+
+Production uses normal env `WHATSAPP_AGENT_MODE=live` and
+`WHATSAPP_AGENT_DAILY_CAP=200`; development still defaults to shadow.
+These production settings take effect on the owner's next Republish.
+`WHATSAPP_SEND_ENABLED` is owner-managed as a Secret: verify its production
+value is exactly `true` in Publishing before republishing. Agent tooling
+can confirm Secret existence, not inspect that value. No test recipient
+allowlist is enabled: all signed, eligible inbound chats use the same guards.
+This authorization does not bypass STOP, human takeover, hand-off pauses,
+ten replies per chat/day, global 200 calls/day or the 24-hour inbound window.
 
 ## Persistence and deployment review
 

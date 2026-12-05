@@ -3,6 +3,7 @@ import { createAgentStore } from "./agent-store.js";
 import { createAnthropicClient } from "./anthropic-client.js";
 import { languagePlan, languageWelcome, languageChoice } from "./agent-onboarding.js";
 import {selectWorkerMatches} from "./agent-matching.js";
+import {confirmationAnswer,requestPlan,confirmationText} from "./agent-reuse.js";
 import { MAX_AGENT_REPLIES, languageFor, preflight, validateDecision, mergeRequest,
   missingField, agentText, postingUrl, formatMatches, plainText, friendlyOpening, clarifyingReply } from "./agent-policy.js";
 
@@ -45,6 +46,10 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       }
       const text=plan.kind==="selected"?plan.text:row.text;
       const opening=!forced?friendlyOpening(text):null;
+      const pendingConfirmation=state.previous.status==="confirming";
+      const intakeContext=state.previous.role && missingField(state.previous) &&
+        (state.chat?.classification==="employer" || state.previous.status==="collecting");
+      const answer=!forced && pendingConfirmation?confirmationAnswer(text):null;
       let decision,reason=forced,replyOverride=null,onboarding;
       // Before a new chat's first welcome, classify non-greeting text only to
       // catch semantic safety topics. Normal intake waits for language choice.
@@ -97,7 +102,11 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
             // Mandatory safety hand-off is independent of model availability.
           }
         }
-      } else if(opening){
+      } else if((pendingConfirmation && (answer || (opening && !opening.name))) ||
+        (intakeContext && opening && !opening.name)){
+        decision={classification:"employer",language:lang,action:"intake",faq:"unknown",
+          summary:"Continue the employer's pending detail confirmation.",request:{}};
+      } else if(opening && !pendingConfirmation && !(intakeContext && opening.name)){
         reason="unclear";
         decision={classification:state.chat?.classification || "other",language:lang,action:"clarify",faq:"unknown",
           summary:"Greeting or introduction; ask whether hiring or looking for work.",request:{}};
@@ -116,10 +125,16 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
             summary:`AI unavailable; human review needed. ${plainText(text,350)}`,request:{}};
         }
       }
-      const request=mergeRequest(state.previous,decision.request);
+      let request=mergeRequest(state.previous,decision.request);
+      let confirmationFields=state.previous.confirmation_fields || [],confirming=false;
+      if(!reason && replyOverride===null && decision.classification==="employer" && decision.action==="intake"){
+        const reuse=requestPlan(state.previous,decision.request,answer);
+        request=reuse.request;confirmationFields=reuse.fields;
+        if(reuse.fields.length){replyOverride=confirmationText(request,reuse.fields,lang);confirming=true;}
+      }
       if(replyOverride===null && !reason && !["decline","intake","worker_help"].includes(decision.action))reason="unclear";
       const unclearCount=replyOverride!==null?0:reason==="unclear"?(state.chat?.unclear_count || 0)+1:0;
-      let matchStatus=state.previous.status || "collecting",matching=null,sourcing=false;
+      let matchStatus=confirming?"confirming":pendingConfirmation && replyOverride===null && !reason?"collecting":state.previous.status || "collecting",matching=null,sourcing=false;
       let reply;
       if(replyOverride!==null)reply=replyOverride;
       else if(reason==="unclear" && unclearCount<2){
@@ -146,7 +161,7 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       } else {reason="unclear";reply=agentText(lang,"handoff");}
       if(quietForCap)reply=null;
       const deliveryMode=config.mode==="live" && !cloud.sendEnabled ? "shadow" : config.mode;
-      const draft=await store.reserve(row,{reply,decision,request,mode:deliveryMode,handoffReason:reason || null,unclearCount,onboarding,matchStatus,matching,sourcing});
+      const draft=await store.reserve(row,{reply,decision,request,mode:deliveryMode,handoffReason:reason || null,unclearCount,onboarding,matchStatus,matching,sourcing,confirmationFields});
       if (draft.reason) {await store.finish(row,"skipped",draft.reason);return;}
       kickSlack();
       if (deliveryMode==="shadow" || !draft.canSend) {
@@ -161,6 +176,7 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       try {
         const result=await sender.sendInboundReply(row.inbound_id,draft.text);
         await store.finishDraft(draft.id,"sent",{provider_message_id:result.messageId});
+        kickSlack();
         await store.finish(row,"done","sent");
       } catch {
         // The sender archives rejection/ambiguity and never retries. Do not

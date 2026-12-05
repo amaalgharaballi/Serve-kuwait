@@ -32,6 +32,8 @@ const relatedPairs=[
 ].map(pair=>pair.map(normalize));
 const generic=new Set(["","other","something else","اخر","اخري"]);
 const identity=value=>aliases.get(normalize(value)) || "custom:"+normalize(value);
+export const sameRole=(a,b)=>identity(a)===identity(b);
+export const roleCategory=role=>roles.get(identity(role))?.category || null;
 function workerRoles(worker){
   const custom=worker.job_title_custom || worker.job_title_manual || worker.category==="other";
   const values=custom

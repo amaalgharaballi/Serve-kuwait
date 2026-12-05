@@ -18,8 +18,10 @@ export function slackAlertPayload(row) {
     const sourcing=row.raw?.agent?.sourcing===true;
     const summary=String(row.raw?.agent?.summary || "").slice(0,600).replace(/[\u0000-\u001f\u007f]/g," ");
     const reply=String(row.text || "").slice(0,1300).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,"");
-    const body=`WhatsApp · +${row.wa_id}\n${summary}\n${row.raw?.agent?.mode==="shadow"?"would reply":"Reply"}: ${reply || "(no automatic reply)"}`;
-    return {text:handoff?"WhatsApp hand-off for Ahmad":sourcing?"Open hiring request: candidates needed":"WhatsApp agent: would reply",mrkdwn:false,
+    const label=row.status==="sent"?"sent":row.raw?.agent?.mode==="shadow"?"would reply":
+      row.status==="send_failed"?"delivery unconfirmed":"not sent";
+    const body=`WhatsApp · +${row.wa_id}\n${summary}\n${label}: ${reply || "(no automatic reply)"}`;
+    return {text:handoff?"WhatsApp hand-off for Ahmad":sourcing?"Open hiring request: candidates needed":`WhatsApp agent: ${label}`,mrkdwn:false,
       unfurl_links:false,unfurl_media:false,blocks:[
         ...(handoff||sourcing?[{type:"section",text:{type:"mrkdwn",text:handoff?"<@U0CKX2WQ5DL> WhatsApp hand-off":"<@U0CKX2WQ5DL> Please source candidates for this open hiring request"}}]:[]),
         {type:"section",text:{type:"plain_text",text:body,emoji:false}}]};

@@ -95,7 +95,7 @@ const english={
   salary_range_text:"What monthly salary or salary range are you offering in KD? You can say negotiable.",
   start_date:"When would you like the person to start?",
   company_name:"What is your company or business name? You can also mention any other hiring requirements (optional).",
-  matched:"Sign in as a business on the site to contact workers.",
+  matched:"Sign in as a business on servekuwait.com to contact them.",
   noMatches:"We don't have a suitable worker match yet. I've saved your request as open and asked Ahmad to source candidates. We'll message you when a match joins.",
   post:"Looking for work? Post your free ad here:",
   how:"Serve Kuwait connects service workers already in Kuwait with businesses. Posting is free. You can post your ad here:",
@@ -113,7 +113,7 @@ const arabic={
   salary_range_text:"كم الراتب الشهري أو نطاق الراتب بالدينار الكويتي؟ يمكنك قول قابل للتفاوض.",
   start_date:"متى تريد أن يبدأ الموظف العمل؟",
   company_name:"ما اسم شركتك أو نشاطك التجاري؟ يمكنك أيضاً ذكر أي متطلبات توظيف إضافية (اختياري).",
-  matched:"سجّل الدخول كصاحب عمل وأكمل ملف نشاطك للتواصل مع العمال.",
+  matched:"سجّل الدخول كصاحب عمل على servekuwait.com للتواصل معهم.",
   noMatches:"ما عندنا حالياً عامل مناسب لطلبك. حفظت طلبك مفتوحاً وبلغت أحمد للبحث عن مرشحين. بنتواصل معك إذا انضم عامل مناسب.",
   post:"تبحث عن عمل؟ انشر إعلانك مجاناً هنا:",
   how:"Serve Kuwait يربط عمال الخدمات الموجودين في الكويت بالأنشطة التجارية. النشر مجاني. انشر إعلانك هنا:",
@@ -132,31 +132,42 @@ export function formatMatches(request,selection,lang) {
   if(!selection.workers.length)return agentText(lang,"noMatches");
   const ar=lang==="ar",role=plainText(requestRoleLabel(request,lang),80);
   const area=plainText(localizedAdArea(request.area,lang),60);
-  let heading=ar?`مرشحون لوظيفة ${role} في ${area}:`:`${role} matches in ${area}:`;
+  const n=selection.workers.length;
+  const nouns={Cook:["cook","cooks"],Barista:["barista","baristas"],Waiter:["waiter","waiters"],
+    "Café attendant":["café attendant","café attendants"],"Assistant cook":["assistant cook","assistant cooks"],
+    "Cleaner (commercial)":["commercial cleaner","commercial cleaners"],Barber:["barber","barbers"],
+    "Nail technician":["nail technician","nail technicians"],"Kitchen helper":["kitchen helper","kitchen helpers"]};
+  const noun=nouns[requestRoleLabel(request,"en")]?.[n===1?0:1];
+  const intro=ar?`عندنا ${n===1?"مرشح":n+" مرشحين"} لوظيفة ${role}`:
+    `${n===1?"Here's one":"Here are "+n} ${noun || (n===1?"candidate":"candidates")+" for "+role}`;
+  const counts=new Map();
+  for(const w of selection.workers){const key=w.area && w.area!=="Other"?w.area:null;counts.set(key,(counts.get(key)||0)+1);}
+  const locations=[...counts].map(([place,count])=>{
+    if(!place)return ar?`${count===1?"مرشح":"مرشحون"} بدون منطقة محددة`:`${["","one","two","three"][count]} with area not specified`;
+    const location=plainText(localizedAdArea(place,lang),60);
+    const elsewhere=request.area && request.area!=="Other" && place!==request.area?(ar?" (منطقة أخرى)":" (another area)"):"";
+    return ar?`${count===1?"مرشح":count===2?"مرشحين":count+" مرشحين"} في ${location}${elsewhere}`:
+      `${["","one","two","three"][count]} in ${location}${elsewhere}`;
+  }).join(ar?"، ":", ");
+  let heading=`${intro}: ${locations}.`;
+  const onlyPlace=counts.size===1?[...counts.keys()][0]:null;
+  if(onlyPlace){
+    const location=plainText(localizedAdArea(onlyPlace,lang),60);
+    const elsewhere=request.area && request.area!=="Other" && onlyPlace!==request.area?(ar?" (منطقة أخرى)":" (another area)"):"";
+    heading=`${intro} ${ar?"في":"in"} ${location}${elsewhere}.`;
+  }
   if(selection.tier==="related"){
-    heading=ar?`لا يوجد تطابق لنفس وظيفة ${role} حالياً. هذه وظائف قريبة في نفس المجال، وليست مطابقة تماماً:`
-      :`No exact ${role} match yet. These are closely related roles in the same category, not exact matches:`;
-  }else if(!selection.localCount){
-    const places=[...new Set(selection.workers.filter(w=>w.area && w.area!=="Other")
-      .map(w=>plainText(localizedAdArea(w.area,lang),60)))].join(ar?"، ":", ");
+    heading=ar?`ما عندنا تطابق تام لوظيفة ${role} حالياً. عندنا ${n} مرشحين في وظائف قريبة بنفس المجال، وليست مطابقة تماماً:`
+      :`No exact ${role} match yet. Here ${n===1?"is":"are"} ${n} ${n===1?"candidate":"candidates"} in closely related roles in the same category, not exact matches:`;
+  }else if(!selection.localCount && request.area && request.area!=="Other"){
     const unknown=selection.workers.some(w=>!w.area || w.area==="Other");
-    if(!request.area || request.area==="Other"){
-      heading=ar?`مرشحون لنفس وظيفة ${role}، مع المناطق الموضّحة أدناه:`:`Same-role ${role} matches; locations are shown below:`;
-    }else if(unknown){
-      heading=ar?`لا يوجد ${role} مؤكد في ${area} حالياً. مرشحون لنفس الوظيفة${places?" في "+places:""}؛ بعض المناطق غير محددة:`
-        :`No confirmed ${role} in ${area} yet. Same-role candidates${places?" in "+places:""}; some locations are not specified:`;
-    }else{
-      heading=ar?`لا يوجد ${role} في ${area} حالياً، لكن يوجد مرشحون لنفس الوظيفة في ${places}:`
-        :`No ${role} in ${area} yet, but here are same-role matches in ${places}:`;
-    }
-  }else if(selection.localCount<selection.workers.length){
-    heading=ar?`مرشحون لنفس وظيفة ${role}، بدءاً من ${area}. المرشحون من مناطق أخرى موضّحون:`
-      :`Same-role ${role} matches, starting in ${area}. Other-area matches are marked:`;
+    heading=(ar?`لا يوجد ${role}${unknown?" مؤكد":""} في ${area} حالياً. `:
+      `No ${unknown?"confirmed ":""}${role} in ${area} yet. `)+heading;
   }
   const lines=selection.workers.map(w=>{
     const label=selection.tier==="related"?(ar?"وظيفة قريبة: ":"Related: "):"";
     const known=w.area && w.area!=="Other";
-    const elsewhere=known && request.area && request.area!=="Other" && w.area!==request.area?(ar?" (منطقة أخرى)":" (other area)"):"";
+    const elsewhere=known && request.area && request.area!=="Other" && w.area!==request.area?(ar?" (منطقة أخرى)":" (another area)"):"";
     const location=known?plainText(localizedAdArea(w.area,lang),60):(ar?"المنطقة غير محددة":"Area not specified");
     return `${label}${plainText(localizedAdTitle(w,lang),80)} · ${location}${elsewhere} — https://servekuwait.com/a/${w.id}?lang=${lang}`;
   });

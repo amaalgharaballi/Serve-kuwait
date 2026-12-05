@@ -27,8 +27,9 @@ const inbound=(overrides={})=>({inbound_id:randomUUID(),chat_key:agentChatKey(bu
 function fixture({mode="shadow",value=decision(),state={},blocked="",sendEnabled=true,failSend=false,budgetOpen=true,slots=200}={}) {
   const calls={ai:[],reserves:[],finishes:[],drafts:[],sends:[],stops:[],slack:0,failures:[],apiReservations:0},seen=new Set();
   const chat={language:"en",unclear_count:0,...state.chat};
+  let previous={...state.previous};
   const store={
-    async snapshot(){return {hasAgentReply:true,count:0,previous:{},history:[],...state,chat:{...chat}};},
+    async snapshot(){return {hasAgentReply:true,count:0,history:[],...state,previous,chat:{...chat}};},
     async agentBudget(){return budgetOpen;},
     async takeAnthropicCall(){calls.apiReservations++;return slots-->0;},
     async workers(){return [];},
@@ -39,7 +40,9 @@ function fixture({mode="shadow",value=decision(),state={},blocked="",sendEnabled
       seen.add(row.inbound_id);
       chat.unclear_count=args.unclearCount;
       chat.language=args.decision.language;
+      chat.classification=args.decision.classification;
       if(args.onboarding!==undefined)chat.language_onboarding=args.onboarding;
+      if(args.decision.classification==="employer")previous={...args.request,status:args.matchStatus,confirmation_fields:args.confirmationFields};
       return {id:randomUUID(),text:args.reply,canSend:args.reply!==null};
     },
     async maySend(){return blocked;},
@@ -136,6 +139,47 @@ test("employer intake merges prior facts and asks the next missing required fiel
   assert.equal(missingField({...empty(),role:"Barista",area:"Salmiya",salary_range_text:"negotiable",
     start_date:"Tomorrow",company_name:"Example café"}),undefined);
 });
+test("a new role requires confirmation of reused details, and yes resumes without another model call",async()=>{
+  const previous={...empty(),role:"Barista",category:"cafe",area:"Salmiya",company_name:"Cafe X",
+    salary_min:250,salary_max:250,start_date:"ASAP",status:"matched"};
+  const f=fixture({state:{previous},value:decision({classification:"employer",action:"intake",
+    request:{...empty(),role:"Cook",category:"kitchen"}})});
+  await f.agent.process(inbound({text:"Now I need a cook"}));
+  let draft=f.calls.reserves.at(-1);
+  assert.equal(draft.matchStatus,"confirming");assert.match(draft.reply,/For Cook.*Salmiya.*Cafe X.*250.*ASAP/);
+  assert.equal(draft.matching,null);assert.equal(draft.sourcing,false);
+  await f.agent.process(inbound({text:"yes"}));
+  draft=f.calls.reserves.at(-1);
+  assert.equal(draft.request.role,"Cook");assert.equal(draft.request.area,"Salmiya");
+  assert.equal(draft.matchStatus,"open");assert.equal(f.calls.ai.length,1);
+});
+test("declining reuse clears unconfirmed values, while a correction re-prompts before matching",async()=>{
+  const previous={...empty(),role:"Barista",category:"cafe",area:"Salmiya",company_name:"Cafe X",
+    salary_min:250,start_date:"ASAP"};
+  const make=()=>fixture({state:{previous},value:input=>decision({classification:"employer",action:"intake",
+    request:input.text.includes("Hawalli")?{...empty(),area:"Hawalli"}:{...empty(),role:"Cook",category:"kitchen"}})});
+  const no=make();await no.agent.process(inbound({text:"Need a cook"}));
+  await no.agent.process(inbound({text:"no"}));
+  assert.equal(no.calls.reserves.at(-1).reply,agentText("en","area"));
+  assert.equal(no.calls.reserves.at(-1).request.company_name,null);
+  await no.agent.process(inbound({text:"Hawalli"}));
+  assert.equal(no.calls.reserves.at(-1).request.area,"Hawalli","An area answer must not be mistaken for a person's name.");
+  const correction=make();await correction.agent.process(inbound({text:"Need a cook"}));
+  await correction.agent.process(inbound({text:"Hawalli instead"}));
+  assert.equal(correction.calls.reserves.at(-1).matchStatus,"confirming");
+  assert.match(correction.calls.reserves.at(-1).reply,/Hawalli/);
+  assert.equal(correction.calls.reserves.at(-1).matching,null);
+});
+test("Arabic reuse confirmation respects language preference and safety hand-offs still override yes/no",async()=>{
+  const previous={...empty(),role:"Barista",area:"Salmiya",company_name:"Cafe X",salary_min:250,start_date:"ASAP"};
+  const f=fixture({state:{previous,chat:{language:"ar",language_onboarding:{chosen:true}}},
+    value:decision({language:"ar",classification:"employer",action:"intake",request:{...empty(),role:"Cook",category:"kitchen"}})});
+  await f.agent.process(inbound({text:"أحتاج طباخ"}));
+  assert.match(f.calls.reserves.at(-1).reply,/أعتمد هذه التفاصيل/);
+  assert.match(f.calls.reserves.at(-1).reply,/السالمية/);
+  await f.agent.process(inbound({text:"human please"}));
+  assert.equal(f.calls.reserves.at(-1).handoffReason,"human_requested");
+});
 test("complete employer intake sends public live worker links, never contacts; no protected-trait ranking",async()=>{
   const request={...empty(),role:"Barista",category:"cafe",area:"Salmiya",salary_min:200,
     salary_max:250,start_date:"ASAP",company_name:"Example café"};
@@ -162,17 +206,31 @@ test("matching ranks same-role local workers before other areas; never pads with
   assert.equal(result.tier,"same_role");
   assert.deepEqual(result.workers.map(w=>w.id),[local.id,elsewhere.id]);
   assert.equal(result.localCount,1);
-  assert.match(matchingReply(baristaRequest,result.workers,"en"),/Other-area matches are marked/);
+  assert.match(matchingReply(baristaRequest,result.workers,"en"),/one in Salmiya, one in Hawalli \(another area\)/);
   const many=Array.from({length:5},()=>worker("Barista"));
   assert.deepEqual(selectWorkerMatches(baristaRequest,[elsewhere,...many]).workers.map(w=>w.id),many.slice(0,3).map(w=>w.id));
+});
+test("match replies naturally count cooks and identify other areas without claiming they are nearby",()=>{
+  const reply=matchingReply({role:"Cook",category:"kitchen",area:"Salmiya"},
+    [worker("Cook","Salmiya",{category:"kitchen"}),worker("Cook","Mangaf",{category:"kitchen"})],"en");
+  assert.match(reply,/Here are 2 cooks: one in Salmiya, one in Mangaf \(another area\)/);
+  assert.match(reply,/Sign in as a business on servekuwait.com to contact them/);
+  assert.doesNotMatch(reply,/nearby/);
+});
+test("Slack distinguishes accepted sends, shadow drafts, suppression and uncertain failures",()=>{
+  const row={direction:"out",type:"agent_draft",wa_id:phone,text:"Hello",raw:{agent:{mode:"live"}}};
+  assert.match(JSON.stringify(slackAlertPayload({...row,status:"sent"})),/sent: Hello/);
+  assert.doesNotMatch(JSON.stringify(slackAlertPayload({...row,status:"sent"})),/would reply/);
+  assert.match(JSON.stringify(slackAlertPayload({...row,status:"send_failed"})),/delivery unconfirmed: Hello/);
+  assert.match(JSON.stringify(slackAlertPayload({...row,status:"suppressed"})),/not sent: Hello/);
 });
 test("same-role other-area replies explicitly explain the missing local match in EN and AR",()=>{
   const candidates=[worker("Barista","Hawalli"),worker("Barista","Farwaniya"),worker("Café attendant")];
   const en=matchingReply(baristaRequest,candidates,"en");
-  assert.match(en,/No Barista in Salmiya yet/);assert.match(en,/Hawalli, Farwaniya/);
+  assert.match(en,/No Barista in Salmiya yet/);assert.match(en,/Hawalli/);assert.match(en,/Farwaniya/);
   assert.doesNotMatch(en,/Café attendant/);
   const ar=matchingReply({...baristaRequest,role:"باريستا"},candidates,"ar");
-  assert.match(ar,/لا يوجد باريستا في السالمية/);assert.match(ar,/حولي، الفروانية/);
+  assert.match(ar,/لا يوجد باريستا في السالمية/);assert.match(ar,/حولي/);assert.match(ar,/الفروانية/);
   assert.doesNotMatch(ar,/Barista|Hawalli|Farwaniya|same-role|other area/);
 });
 test("optional missing/Other areas are labelled honestly, not asserted to be local or elsewhere",()=>{

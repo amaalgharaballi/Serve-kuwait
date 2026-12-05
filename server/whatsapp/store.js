@@ -71,10 +71,11 @@ export function createWhatsAppStore(pool) {
       const result = await pool.query(`with candidate as (
         select id from whatsapp_messages where ((direction='in' and type='text') or (direction='out' and type in ('agent_draft','agent_notice')))
         and (slack_alert_state='pending' or (slack_alert_state='sending' and slack_claimed_at<now()-interval '2 minutes'))
+        and not (type='agent_draft' and raw #>> '{agent,mode}'='live' and status='draft' and text is not null)
         and (slack_next_attempt_at is null or slack_next_attempt_at<=now())
         order by created_at,id for update skip locked limit 1
       ) update whatsapp_messages m set slack_alert_state='sending',slack_claimed_at=now(),slack_attempts=m.slack_attempts+1
-        from candidate c where m.id=c.id returning m.id,m.wa_id,m.text,m.slack_attempts,m.type,m.direction,m.raw`);
+        from candidate c where m.id=c.id returning m.id,m.wa_id,m.text,m.slack_attempts,m.type,m.direction,m.raw,m.status`);
       return result.rows[0] || null;
     },
     async finishAlert(id, { sent, retrySeconds = null }) {

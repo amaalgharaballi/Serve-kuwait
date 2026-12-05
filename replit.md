@@ -106,6 +106,18 @@ requires the existing send kill switch. Do not publish or activate live without
 the owner's separate go. Tests use mocked providers only. Keep the editable
 prompt in `server/whatsapp/agent-prompt.txt`; see `docs/whatsapp-agent.md`.
 
+The owner approved going live for all eligible production chats on 2026-12-05.
+Use production-only normal env `WHATSAPP_AGENT_MODE=live` and cap 200;
+development stays shadow. The owner must verify the production sending Secret
+is true and Republish; approval to activate the mode is not permission to send
+real test messages. Preserve all STOP/takeover/hand-off/window/daily guards.
+Changing a professional role must confirm proposed reused details before
+matching; persist `confirming` snapshots and field names in private draft
+metadata. Short area/company corrections are intake, not name greetings.
+Sent replies go to Slack as `sent: ...` only after provider acceptance.
+Never claim a live pending draft, suppressed reply or uncertain failure was
+sent; shadow remains `would reply`. Keep this monitoring durable/idempotent.
+
 Classify employers/workers/other, collect employer requirements privately,
 and match only public live worker role/category/area data. Never expose worker
 phones or rank by nationality/visa/protected traits. Do not create/edit ads

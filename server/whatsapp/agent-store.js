@@ -90,8 +90,10 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
         and status in ('shadow','sent') and raw #>> '{agent,business}'=$2) as present`,
       [row.wa_id,business])).rows[0].present;
       const previous=(await pool.query(`select role,category,area,salary_min,salary_max,salary_range_text,
-        start_date,nationality_visa_needs,company_name,status from employer_requests
-        where chat_key=$1 order by created_at desc,id desc limit 1`,[row.chat_key])).rows[0] || {};
+        r.start_date,r.nationality_visa_needs,r.company_name,r.status,
+        d.raw #> '{agent,confirmation_fields}' as confirmation_fields from employer_requests r
+        left join whatsapp_messages d on d.event_key='agent-draft:' || r.source_message_id::text
+        where r.chat_key=$1 order by r.created_at desc,r.id desc limit 1`,[row.chat_key])).rows[0] || {};
       const history=(await pool.query(`select direction,text from whatsapp_messages where wa_id=$1
         and id<>$2 and created_at<=$3 and text is not null and (
           (direction='in' and raw #>> '{data,event_type}'='message.received') or
@@ -113,7 +115,7 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
       await pool.query(`update whatsapp_agent_chats set stopped=true,updated_at=$2 where chat_key=$1`,
         [row.chat_key,now()]);
     },
-    async reserve(row,{reply,decision,request,mode,handoffReason=null,unclearCount=0,onboarding,matchStatus="collecting",matching=null,sourcing=false}) {
+    async reserve(row,{reply,decision,request,mode,handoffReason=null,unclearCount=0,onboarding,matchStatus="collecting",matching=null,sourcing=false,confirmationFields=[]}) {
       const client=await pool.connect();
       try {
         await client.query("begin");
@@ -143,7 +145,7 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
         const id=randomUUID();
         const raw={agent:{inbound_id:row.inbound_id,business,mode,classification:decision.classification,
           language:decision.language,summary:plainText(decision.summary,500),handoff:!!handoffReason,
-          reason:handoffReason,request,sourcing,matching}};
+          reason:handoffReason,request,sourcing,matching,confirmation_fields:confirmationFields}};
         const result=await client.query(`insert into whatsapp_messages
           (id,event_key,direction,wa_id,type,text,status,raw,slack_alert_state,created_at)
           values($1,$2,'out',$3,'agent_draft',$4,$5,$6::jsonb,$7,$8)
@@ -163,7 +165,8 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
       return claim.rowCount ? "" : "claim_lost";
     },
     async finishDraft(id,status,extra={}) {
-      await pool.query(`update whatsapp_messages set status=$2,raw=raw || $3::jsonb
+      await pool.query(`update whatsapp_messages set status=$2,raw=raw || $3::jsonb,
+        slack_alert_state=case when $2='sent' and status is distinct from 'sent' then 'pending' else slack_alert_state end
         where id=$1 and type='agent_draft'`,[id,status,JSON.stringify(extra)]);
     },
     async handoffFailure(row,id) {

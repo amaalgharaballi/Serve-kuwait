@@ -62,6 +62,13 @@ No category-only padding; at most three ads. No match saves an open request
 and tags Ahmad for sourcing in Slack, including live mode, without pausing
 the conversation. See `docs/whatsapp-agent.md` for the nullable request-status
 schema addition and the unchanged consent/window restrictions.
+
+New roles confirm any proposed reused hiring details before matching. Live
+reply monitoring in #workers says `sent: ...` only after provider acceptance;
+shadow drafts still say `would reply: ...`. For the approved production launch,
+use production env `WHATSAPP_AGENT_MODE=live`, daily cap `200`, and verify the
+production `WHATSAPP_SEND_ENABLED` Secret is `true`, then Republish.
+Development remains shadow; automated tests never call real providers.
 Run `npm run test:whatsapp-agent` against a confirmed development DB, with
 the preview worker stopped. Publishing/live activation needs owner review.
 
