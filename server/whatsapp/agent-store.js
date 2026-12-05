@@ -105,9 +105,12 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
     },
     async workers() {
       // Contact fields, notes, nationality, age and residency are deliberately
-      // not selected or used for ranking.
+      // not selected or used for ranking. Public ad facts the worker chose to
+      // publish (experience band, languages, asking salary, transferability
+      // and their own description) are passed through for honest pitches.
       return (await pool.query(`select id,kind,hidden,expires_at,created_at,category,job_title,
-        title_en,title_ar,(job_title_custom or coalesce(job_title_manual,false)) as job_title_custom,area
+        title_en,title_ar,(job_title_custom or coalesce(job_title_manual,false)) as job_title_custom,area,
+        description,salary,experience_band,languages_spoken,can_transfer
         from ads where kind='seeking' and hidden=false and expires_at>$1
         order by created_at desc,id desc`,[now()])).rows;
     },

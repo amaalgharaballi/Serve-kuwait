@@ -8,6 +8,10 @@ import { localizedAdTitle, localizedAdArea } from "../../public/ad-labels.js";
 import { MAX_AGENT_REPLIES, languageFor, preflight, mergeRequest, requestFields,
   cleanRequestFields, scrubReply, handoffReasons, agentText, plainText, clarifyingReply } from "./agent-policy.js";
 
+const LANGUAGE_NAMES={en:"English",ar:"Arabic",hi:"Hindi",ur:"Urdu",tl:"Tagalog",
+  ml:"Malayalam",bn:"Bengali",ne:"Nepali",si:"Sinhala",ta:"Tamil"};
+const EXPERIENCE_LABELS={"0-1":"under 1 year","1-3":"1-3 years","3-5":"3-5 years","5+":"5+ years"};
+
 export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthropic,sender,kickSlack=()=>{}}) {
   const enabled=cloud.enabled && cloud.provider==="telnyx" && config.mode!=="off";
   store ||= createAgentStore(pool,{business:cloud.telnyxFrom,secret:cloud.ledgerSecret});
@@ -64,6 +68,12 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
             candidates:selection.workers.map(w=>({
               title:plainText(localizedAdTitle(w,lang),80,false),
               area:w.area && w.area!=="Other"?plainText(localizedAdArea(w.area,lang),60,false):null,
+              experience:EXPERIENCE_LABELS[w.experience_band] || null,
+              languages:Array.isArray(w.languages_spoken) && w.languages_spoken.length
+                ? w.languages_spoken.map(code=>LANGUAGE_NAMES[code] || code) : null,
+              asking_salary:w.salary?plainText(w.salary,60,false):null,
+              visa:w.can_transfer==="ready"?"transferable":w.can_transfer==="needs_release"?"needs release":null,
+              about:w.description?plainText(w.description,160):null,
               posted:String(w.created_at).slice(0,10),
               link:`https://servekuwait.com/a/${w.id}?lang=${lang}`})),
             note:selection.tier==="related"?"Closely related roles, not exact matches. Say so honestly."

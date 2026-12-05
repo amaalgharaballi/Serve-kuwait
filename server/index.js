@@ -21,6 +21,7 @@ import { applySecurityHeaders, csrfFailure, getClientIp, isProduction, keyedHash
 import { errorPage, privacyPage } from "./public-pages.js";
 import { startCleanup } from "./cleanup.js";
 import { createWhatsAppCloud } from "./whatsapp/index.js";
+import { alertMatchingOpenRequests } from "./whatsapp/sourcing.js";
 import { WEBHOOK_PATH } from "./whatsapp/protocol.js";
 import { TELNYX_WEBHOOK_PATH } from "./whatsapp/telnyx.js";
 import {
@@ -314,6 +315,9 @@ async function handleApi(req, res, url) {
         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`, values);
       if (businessId) await client.query("insert into ad_stats (ad_id) values ($1) on conflict (ad_id) do nothing", [id]);
       await client.query("commit");
+      // Post-commit, fire-and-forget: never delays or fails the posting reply.
+      setImmediate(()=>alertMatchingOpenRequests(pool,{...validated.ad,id})
+        .catch(()=>console.error("Open-request match check failed")));
       return sendJson(res, 201, { id, status: "live" });
     } catch (error) {
       await client.query("rollback").catch(() => {});

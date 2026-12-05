@@ -10,8 +10,10 @@ export function validSlackWebhook(value) {
 export function slackAlertPayload(row) {
   if(row.type==="agent_notice" && row.direction==="out") {
     const text=String(row.text || "").slice(0,1800);
-    return {text,mrkdwn:false,unfurl_links:false,unfurl_media:false,
-      blocks:[{type:"section",text:{type:"plain_text",text,emoji:false}}]};
+    const match=row.raw?.agent_notice?.kind==="worker_match";
+    return {text:match?"New worker matches an open hiring request":text,mrkdwn:false,unfurl_links:false,unfurl_media:false,
+      blocks:[...(match?[{type:"section",text:{type:"mrkdwn",text:"<@U0CKX2WQ5DL> New worker matches an open hiring request"}}]:[]),
+        {type:"section",text:{type:"plain_text",text,emoji:false}}]};
   }
   if(row.type==="agent_draft" && row.direction==="out"){
     const handoff=row.raw?.agent?.handoff===true;

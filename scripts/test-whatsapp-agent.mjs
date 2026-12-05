@@ -7,6 +7,7 @@ import {cloudConfig} from "../server/whatsapp/protocol.js";
 import {languageWelcome} from "../server/whatsapp/agent-onboarding.js";
 import {selectWorkerMatches} from "../server/whatsapp/agent-matching.js";
 import {slackAlertPayload} from "../server/whatsapp/slack.js";
+import {alertMatchingOpenRequests} from "../server/whatsapp/sourcing.js";
 import {requestFields,agentChatKey,dayStart,HOURS,preflight,matchingReply,plainText,
   agentText,scrubReply,cleanRequestFields,MAX_AGENT_REPLIES} from "../server/whatsapp/agent-policy.js";
 
@@ -255,6 +256,49 @@ test("invalid tool input degrades gracefully: unknown area ignored, unknown tool
   f.store.workers=async()=>[];
   await f.agent.process(inbound());
   assert.match(f.calls.reserves[0].reply,/Which area/);
+});
+test("candidates carry the worker's own public ad facts, scrubbed, for honest pitches",async()=>{
+  const rich=worker("Barista","Salmiya",{experience_band:"1-3",languages_spoken:["en","ar"],
+    salary:"280 KD",can_transfer:"ready",description:"Specialty coffee, latte art. Call me on 97712345 anytime."});
+  const f=fixture({script:async({execute})=>{
+    const found=await execute("search_workers",{role:"Barista",area:"Salmiya"});
+    const c=found.candidates[0];
+    assert.equal(c.experience,"1-3 years");
+    assert.deepEqual(c.languages,["English","Arabic"]);
+    assert.equal(c.asking_salary,"280 KD");
+    assert.equal(c.visa,"transferable");
+    assert.match(c.about,/Specialty coffee/);
+    assert.doesNotMatch(c.about,/97712345/);
+    return "One barista in Salmiya with 1-3 years, speaks Arabic and English.";
+  }});
+  f.store.workers=async()=>[rich];
+  await f.agent.process(inbound({text:"Barista in Salmiya please"}));
+  assert.match(f.calls.reserves[0].reply,/1-3 years/);
+});
+test("a new matching worker ad queues one deduplicated Ahmad notice per open request",async()=>{
+  const requests=[
+    {id:"req-1",chat_key:"ck1",wa_id:"96560021007",language:"en",role:"Barista",category:"cafe",
+      area:"Salmiya",salary_range_text:null,salary_min:250,salary_max:250,created_at:"2026-12-05T10:00:00Z"},
+    {id:"req-2",chat_key:"ck2",wa_id:"96560021008",language:"ar",role:"Cook",category:"kitchen",
+      area:"Hawalli",salary_range_text:"negotiable",salary_min:null,salary_max:null,created_at:"2026-12-04T10:00:00Z"}];
+  const inserts=[];
+  const pool={async query(sql,params){
+    if(sql.includes("from (")){return {rows:requests};}
+    inserts.push(params);return {rowCount:1};
+  }};
+  const ad={id:randomUUID(),kind:"seeking",category:"cafe",job_title:"Barista",area:"Salmiya",
+    job_title_custom:false,created_at:new Date()};
+  const result=await alertMatchingOpenRequests(pool,ad,{now:()=>new Date("2026-12-05T12:00:00Z")});
+  assert.equal(result.matched,1);
+  assert.equal(inserts.length,1);
+  assert.equal(inserts[0][1],`worker-match:${ad.id}:req-1`);
+  assert.match(inserts[0][2],/Barista/);assert.match(inserts[0][2],/\+96560021007/);
+  assert.match(inserts[0][2],/servekuwait\.com\/a\//);
+  assert.doesNotMatch(inserts[0][2],/Cook|96560021008/);
+  const payload=slackAlertPayload({type:"agent_notice",direction:"out",text:inserts[0][2],
+    raw:{agent_notice:{kind:"worker_match"}}});
+  assert.match(JSON.stringify(payload),/<@U0CKX2WQ5DL>/);
+  assert.equal((await alertMatchingOpenRequests(pool,{...ad,kind:"hiring"})).matched,0);
 });
 test("matching ranks same-role local workers before other areas; never pads with related or unrelated roles",()=>{
   const local=worker("Barista"),elsewhere=worker("Barista","Hawalli");
