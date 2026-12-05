@@ -2,7 +2,7 @@ import { agentConfig } from "./agent-config.js";
 import { createAgentStore } from "./agent-store.js";
 import { createAnthropicClient } from "./anthropic-client.js";
 import { languagePlan, languageWelcome } from "./agent-onboarding.js";
-import { selectWorkerMatches } from "./agent-matching.js";
+import { selectWorkerMatches, sameRole } from "./agent-matching.js";
 import { AREAS, CATEGORIES } from "../../public/config.js";
 import { localizedAdTitle, localizedAdArea } from "../../public/ad-labels.js";
 import { MAX_AGENT_REPLIES, languageFor, preflight, mergeRequest, requestFields,
@@ -37,18 +37,25 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       // The recruiter conversation records its side effects here. Every tool
       // input is validated server-side; the model never sees contact fields.
       const trace={handoff:null,request:null,saved:false,searches:[]};
+      // Details from an earlier request never silently follow a different role:
+      // once the role changes, the working request starts clean and only holds
+      // what this conversation's messages supplied.
+      const requestBase=role=>trace.request ||
+        (role && state.previous.role && !sameRole(role,state.previous.role)
+          ? mergeRequest({},{}) : mergeRequest(state.previous,{}));
       async function execute(name,input={}) {
         if(name==="get_request"){
           const previous=Object.fromEntries(requestFields.map(key=>[key,state.previous[key]??null]));
           return {found:!!state.previous.role,request:previous,status:state.previous.status || null};
         }
         if(name==="search_workers"){
-          const base=trace.request || mergeRequest(state.previous,{});
           const role=plainText(String(input.role || ""),80,false);
           if(!role)return {error:"role_required"};
+          const base=requestBase(role);
           const request={...base,role,
             area:AREAS.includes(input.area)?input.area:null,
             category:CATEGORIES.some(c=>c.key===input.category)?input.category:base.category};
+          trace.request=request;
           const selection=selectWorkerMatches(request,await store.workers(request));
           trace.searches.push({request,tier:selection.tier,worker_ids:selection.workers.map(w=>w.id)});
           if(selection.tier==="out_of_scope")
@@ -63,7 +70,8 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
               :selection.tier==="none"?"No match right now. Be honest, call save_request, and say the team will look.":""};
         }
         if(name==="save_request"){
-          trace.request=mergeRequest(trace.request || state.previous,cleanRequestFields(input));
+          const cleaned=cleanRequestFields(input);
+          trace.request=mergeRequest(requestBase(cleaned.role),cleaned);
           trace.saved=true;
           return {saved:true,request:trace.request};
         }
@@ -113,10 +121,8 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
         }
       }
       // Derive the hiring-request record and Slack context from the tool trace.
-      const request=mergeRequest(state.previous,trace.request || {});
+      const request=trace.request ? mergeRequest({},trace.request) : mergeRequest(state.previous,{});
       const search=trace.searches[trace.searches.length-1];
-      if(search && !trace.request)Object.assign(request,mergeRequest(request,
-        {role:search.request.role,area:search.request.area,category:search.request.category}));
       const employer=trace.saved || trace.searches.length>0;
       const classification=employer?"employer":state.chat?.classification || "other";
       let matchStatus=state.previous.status || "collecting",matching=null,sourcing=false;

@@ -185,6 +185,33 @@ test("no match saves an open request, queues sourcing, and keeps the model's hon
     raw:{agent:{sourcing:true,mode:"shadow",summary:draft.decision.summary}}});
   assert.match(JSON.stringify(alert),/<@U0CKX2WQ5DL>/);
 });
+test("a role change never inherits the previous request's company, dates or salary",async()=>{
+  const previous={role:"Barista",category:"cafe",area:"Salmiya",salary_min:250,salary_max:250,
+    salary_range_text:null,start_date:"next week",nationality_visa_needs:null,company_name:"Cafe X",status:"matched"};
+  const f=fixture({state:{previous,chat:{...onboarded,classification:"employer"}},script:async({execute})=>{
+    const found=await execute("search_workers",{role:"Barber",area:null});
+    assert.equal(found.tier,"none");
+    const saved=await execute("save_request",{role:"Barber",salary_max:600});
+    assert.equal(saved.request.company_name,null);
+    assert.equal(saved.request.start_date,null);
+    assert.equal(saved.request.salary_min,null);
+    return "No barber right now — I've saved the request and the team will look.";
+  }});
+  f.store.workers=async()=>[];
+  await f.agent.process(inbound({text:"Now I need a barber, max 600"}));
+  const draft=f.calls.reserves[0];
+  assert.equal(draft.request.company_name,null);
+  assert.equal(draft.request.start_date,null);
+  assert.equal(draft.request.salary_max,600);
+  assert.doesNotMatch(draft.decision.summary,/Cafe X|next week/);
+  const same=fixture({state:{previous,chat:{...onboarded,classification:"employer"}},script:async({execute})=>{
+    const saved=await execute("save_request",{role:"Barista",area:"Hawalli"});
+    assert.equal(saved.request.company_name,"Cafe X","Same role keeps confirmed details.");
+    return "Same barista setup, now for Hawalli — on it.";
+  }});
+  await same.agent.process(inbound({text:"Another barista, Hawalli this time"}));
+  assert.equal(same.calls.reserves[0].request.company_name,"Cafe X");
+});
 test("the handoff tool pauses the chat with the model's own polite close and factual summary",async()=>{
   const f=fixture({script:async({execute})=>{
     await execute("handoff",{reason:"payment",summary:"Employer asks about invoices."});
