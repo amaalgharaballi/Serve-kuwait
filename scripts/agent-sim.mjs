@@ -26,7 +26,9 @@ const turns=args.filter(a=>!a.startsWith("--"));
 assert(turns.length,"Give at least one user message as an argument.");
 
 const mk=(job_title,area,extra={})=>({id:randomUUID(),kind:"seeking",hidden:false,category:"cafe",
-  job_title,area,expires_at:new Date(Date.now()+86400000),created_at:new Date(Date.now()-3*86400000),...extra});
+  job_title,area,expires_at:new Date(Date.now()+86400000),created_at:new Date(Date.now()-3*86400000),
+  experience_band:"1-3",languages_spoken:["en"],salary:"250 KD",can_transfer:"ready",
+  description:"Hardworking and reliable, available immediately.",...extra});
 const sets={
   none:[],
   default:[
@@ -60,10 +62,17 @@ async function execute(name,input={}){
     const selection=selectWorkerMatches(request,workers);
     if(selection.tier==="out_of_scope")
       return {tier:"out_of_scope",candidates:[],note:"We do not cover this kind of role. Decline politely."};
+    const names={en:"English",ar:"Arabic",hi:"Hindi",ur:"Urdu",tl:"Tagalog",ml:"Malayalam",bn:"Bengali",ne:"Nepali",si:"Sinhala",ta:"Tamil"};
+    const bands={"0-1":"under 1 year","1-3":"1-3 years","3-5":"3-5 years","5+":"5+ years"};
     return {tier:selection.tier,
       candidates:selection.workers.map(w=>({
         title:plainText(localizedAdTitle(w,lang),80,false),
         area:w.area && w.area!=="Other"?plainText(localizedAdArea(w.area,lang),60,false):null,
+        experience:bands[w.experience_band] || null,
+        languages:Array.isArray(w.languages_spoken) && w.languages_spoken.length?w.languages_spoken.map(c=>names[c] || c):null,
+        asking_salary:w.salary?plainText(w.salary,60,false):null,
+        visa:w.can_transfer==="ready"?"transferable":w.can_transfer==="needs_release"?"needs release":null,
+        about:w.description?plainText(w.description,160):null,
         posted:String(w.created_at).slice(0,10),
         link:`https://servekuwait.com/a/${w.id}?lang=${lang}`})),
       note:selection.tier==="related"?"Closely related roles, not exact matches. Say so honestly."
