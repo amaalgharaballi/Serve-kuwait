@@ -3,7 +3,8 @@ import { AREAS, CATEGORIES, OUT_OF_SCOPE } from "../../public/config.js";
 import { localizedAdTitle, localizedAdArea } from "../../public/ad-labels.js";
 import {selectWorkerMatches,requestRoleLabel} from "./agent-matching.js";
 
-export const MAX_AGENT_REPLIES = 15;
+const chatCapEnv = Number.parseInt(process.env.WHATSAPP_AGENT_CHAT_CAP || "", 10);
+export const MAX_AGENT_REPLIES = Number.isInteger(chatCapEnv) && chatCapEnv >= 1 && chatCapEnv <= 500 ? chatCapEnv : 15;
 export const HOURS = 3600000;
 export const requestFields = ["role","category","area","salary_min","salary_max","salary_range_text","start_date","nationality_visa_needs","company_name"];
 export const faqTopics = ["post","how","manage","contact","privacy","duration","scope","unknown"];
