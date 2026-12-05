@@ -53,7 +53,7 @@ export function createAnthropicClient({config,fetchImpl=globalThis.fetch}) {
     let response;
     try {
       response=await fetchImpl("https://api.anthropic.com/v1/messages",{
-        method:"POST",redirect:"error",signal:AbortSignal.timeout(30000),
+        method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),
         headers:{"x-api-key":config.apiKey,"anthropic-version":"2026-10-21","content-type":"application/json"},
         body:JSON.stringify({model:config.model,max_tokens:700,system,tools:agentTools,
           metadata:{user_id:chatKey},messages})
