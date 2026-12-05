@@ -8,6 +8,7 @@ import {languageWelcome} from "../server/whatsapp/agent-onboarding.js";
 import {selectWorkerMatches} from "../server/whatsapp/agent-matching.js";
 import {slackAlertPayload} from "../server/whatsapp/slack.js";
 import {alertMatchingOpenRequests} from "../server/whatsapp/sourcing.js";
+import {createRenewalWorker} from "../server/whatsapp/renewal.js";
 import {requestFields,agentChatKey,dayStart,HOURS,preflight,matchingReply,plainText,
   agentText,scrubReply,cleanRequestFields,MAX_AGENT_REPLIES} from "../server/whatsapp/agent-policy.js";
 
@@ -283,6 +284,40 @@ test("candidates carry the worker's own public ad facts, scrubbed, for honest pi
   f.store.workers=async()=>[rich];
   await f.agent.process(inbound({text:"Barista in Salmiya please"}));
   assert.match(f.calls.reserves[0].reply,/1-3 years/);
+});
+test("the 30-day check-in sends one template per opt-in ad cycle and archives failures without retry",async()=>{
+  const ads=[{id:randomUUID(),whatsapp:"96550001111",lang:"en",expires_at:new Date("2026-12-05T10:00:00Z")},
+    {id:randomUUID(),whatsapp:"96550002222",lang:"ar",expires_at:new Date("2026-12-05T09:00:00Z")}];
+  const claimed=new Set(),updates=[],sends=[];
+  const pool={async query(sql,params){
+    if(sql.includes("from ads a"))return {rows:ads};
+    if(sql.startsWith("insert into whatsapp_messages")){
+      if(claimed.has(params[1]))return {rowCount:0};
+      claimed.add(params[1]);return {rowCount:1,rows:[{id:params[0]}]};
+    }
+    if(sql.startsWith("update whatsapp_messages")){updates.push(params);return {rowCount:1};}
+    throw Error("unexpected sql");
+  }};
+  const sender={async sendWhatsAppTemplate(to,name,language){
+    sends.push({to,name,language});
+    if(to==="96550002222")throw Error("recipient_opt_in_required");
+    return {messageId:"synthetic-renewal"};
+  }};
+  const worker=createRenewalWorker({pool,cloud:{enabled:true,provider:"telnyx",sendEnabled:true},sender,
+    env:{WHATSAPP_RENEWAL_TEMPLATE:"ad_renewal_check"},now:()=>new Date("2026-12-05T12:00:00Z")});
+  assert.equal(worker.enabled,true);
+  await worker.kick();
+  assert.deepEqual(sends.map(x=>x.language),["en","ar"]);
+  assert.ok(sends.every(x=>x.name==="ad_renewal_check"));
+  assert.equal(updates[0][1],"sent");
+  assert.equal(updates[1][1],"send_failed");
+  assert.doesNotMatch(String(updates[1][2]),/synthetic|Error:/);
+  await worker.kick(); // Claimed cycles are never re-sent.
+  assert.equal(sends.length,2);
+  assert.equal(createRenewalWorker({pool,cloud:{enabled:true,provider:"telnyx",sendEnabled:true},sender,
+    env:{}}).enabled,false,"Off until the template name is configured.");
+  assert.equal(createRenewalWorker({pool,cloud:{enabled:true,provider:"telnyx",sendEnabled:false},sender,
+    env:{WHATSAPP_RENEWAL_TEMPLATE:"ad_renewal_check"}}).enabled,false,"Kill switch wins.");
 });
 test("a new matching worker ad queues one deduplicated Ahmad notice per open request",async()=>{
   const requests=[

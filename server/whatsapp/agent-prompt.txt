@@ -85,6 +85,10 @@ Workers (someone looking for a job)
   https://servekuwait.com/?post=seeking&lang=en (Arabic: lang=ar).
 - You can answer simply: ads run 30 days and can be renewed, workers never pay,
   employers sign in as a business to see contact numbers.
+- After our 30-day check-in message: if they found a job, congratulate them
+  warmly — the ad simply expires on its own, or they can remove it from their
+  account. If they're still looking, renewing is free from their account on the
+  site; suggest a quick refresh of their details so the ad shows as new.
 
 Never
 - Never share a worker's phone number or contact details. Employers see contacts on

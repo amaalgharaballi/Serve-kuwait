@@ -4,6 +4,7 @@ import { createWhatsAppSender } from "./sender.js";
 import { createSlackAlerts } from "./slack.js";
 import { TELNYX_WEBHOOK_PATH, telnyxPublicKey, telnyxSignatureFailure, normalizeTelnyxEvents } from "./telnyx.js";
 import { createWhatsAppAgent } from "./agent.js";
+import { createRenewalWorker } from "./renewal.js";
 
 const TELNYX_REJECTION_REASONS = new Set([
   "feature_disabled","method_not_allowed","public_key_invalid","sender_not_configured","ledger_not_configured",
@@ -37,6 +38,7 @@ export function createWhatsAppCloud(pool, options = {}) {
   const sender = createWhatsAppSender({ config, store, fetchImpl: options.fetchImpl, now: options.now });
   const agent=options.agent || (pool?createWhatsAppAgent({pool,cloud:config,config:options.agentConfig,
     sender,kickSlack:alerts.kick}):null);
+  const renewal=options.renewal || (pool?createRenewalWorker({pool,cloud:config,sender,env:options.env}):null);
   function rejectTelnyx(res, status, error, reason = error) {
     if (config.telnyxDiagnostics !== false) {
       // Temporary diagnostics: fixed identifiers only. Never pass an exception,
@@ -53,8 +55,8 @@ export function createWhatsAppCloud(pool, options = {}) {
     sender,
     sendWhatsApp: sender.sendWhatsApp,
     sendWhatsAppTemplate: sender.sendWhatsAppTemplate,
-    startAlerts(){alerts.start();agent?.start();},
-    async stopAlerts(){await Promise.all([alerts.stop(),agent?.stop()]);},
+    startAlerts(){alerts.start();agent?.start();renewal?.start();},
+    async stopAlerts(){await Promise.all([alerts.stop(),agent?.stop(),renewal?.stop()]);},
     async handleTelnyxWebhook(req, res, url) {
       if (url.pathname !== TELNYX_WEBHOOK_PATH) return false;
       if (!config.enabled) return rejectTelnyx(res,404,"not_found","feature_disabled");
