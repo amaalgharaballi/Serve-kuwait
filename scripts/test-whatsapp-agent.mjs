@@ -182,6 +182,15 @@ test("no match saves an open request, queues sourcing, and keeps the model's hon
   assert.equal(draft.handoffReason,null);assert.equal(draft.matching.tier,"none");
   assert.match(draft.reply,/saved your request/);
   assert.match(draft.decision.summary,/Barista.*Salmiya.*250.*ASAP.*Test café/);
+  const specific=fixture({script:async({execute})=>{
+    await execute("search_workers",{role:"Cook",area:"Salmiya"});
+    await execute("save_request",{role:"Cook",area:"Salmiya",requirements:"must bake banana bread for a café"});
+    return "None of our cooks mention baking, to be honest. I've saved your request and the team will look for one who bakes.";
+  }});
+  specific.store.workers=async()=>[];
+  await specific.agent.process(inbound({text:"I need a cook that can make banana bread"}));
+  assert.match(specific.calls.reserves[0].decision.summary,/Needs: must bake banana bread/);
+  assert.doesNotMatch(specific.calls.reserves[0].decision.summary,/Start:|Business:/);
   const alert=slackAlertPayload({direction:"out",type:"agent_draft",wa_id:phone,text:draft.reply,
     raw:{agent:{sourcing:true,mode:"shadow",summary:draft.decision.summary}}});
   assert.match(JSON.stringify(alert),/<@U0CKX2WQ5DL>/);

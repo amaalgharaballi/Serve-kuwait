@@ -40,7 +40,7 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       }
       // The recruiter conversation records its side effects here. Every tool
       // input is validated server-side; the model never sees contact fields.
-      const trace={handoff:null,request:null,saved:false,searches:[]};
+      const trace={handoff:null,request:null,saved:false,searches:[],requirements:null};
       // Details from an earlier request never silently follow a different role:
       // once the role changes, the working request starts clean and only holds
       // what this conversation's messages supplied.
@@ -83,7 +83,9 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
           const cleaned=cleanRequestFields(input);
           trace.request=mergeRequest(requestBase(cleaned.role),cleaned);
           trace.saved=true;
-          return {saved:true,request:trace.request};
+          if(typeof input.requirements==="string" && input.requirements.trim())
+            trace.requirements=plainText(input.requirements,200,false);
+          return {saved:true,request:trace.request,requirements:trace.requirements};
         }
         if(name==="handoff"){
           trace.handoff={reason:handoffReasons.includes(input.reason)?input.reason:"sensitive_topic",
@@ -142,7 +144,10 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
         if(matchStatus==="open" && !reason){
           sourcing=true;
           const salary=request.salary_range_text || `${request.salary_min ?? "?"}–${request.salary_max ?? request.salary_min ?? "?"} KD/month`;
-          summary=`Open hiring request: ${plainText(request.role,80)} · ${plainText(request.area,60)} · Salary: ${plainText(salary,80,false)} · Start: ${plainText(request.start_date,80)} · Business: ${plainText(request.company_name,120)}`;
+          summary=`Open hiring request: ${plainText(request.role,80)} · ${plainText(request.area,60)} · Salary: ${plainText(salary,80,false)}`+
+            (trace.requirements?` · Needs: ${trace.requirements}`:"")+
+            (request.start_date?` · Start: ${plainText(request.start_date,80)}`:"")+
+            (request.company_name?` · Business: ${plainText(request.company_name,120)}`:"");
         }
       } else if(trace.saved)matchStatus="collecting";
       if(!summary)summary=`${classification}: ${plainText(reply,300)}`;

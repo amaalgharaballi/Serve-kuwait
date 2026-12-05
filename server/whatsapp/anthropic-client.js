@@ -19,7 +19,8 @@ export const agentTools=[
     description:"Save or update this employer's hiring request with whatever details are known so far. "+
       "Only pass facts the employer stated or confirmed in this conversation; omit or null unknown fields. "+
       "Call it as details accumulate, and always when there is no current match so the team can source candidates.",
-    input_schema:{type:"object",additionalProperties:false,required:[],properties:requestProperties}},
+    input_schema:{type:"object",additionalProperties:false,required:[],properties:{...requestProperties,
+      requirements:{...nullableString,description:"The employer's specific needs in plain words (skills like baking, experience, languages, schedule), so the team sources for exactly that"}}}},
   {name:"get_request",
     description:"Fetch what this employer told us in earlier conversations (their last saved hiring request), so you don't re-ask.",
     input_schema:{type:"object",additionalProperties:false,required:[],properties:{}}},
