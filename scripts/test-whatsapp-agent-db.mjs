@@ -1,0 +1,213 @@
+// Development only. Main preview must be stopped: another Slack worker could
+// otherwise claim synthetic alerts even though every provider here is mocked.
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import pg from "pg";
+import {cloudConfig} from "../server/whatsapp/protocol.js";
+import {telnyxKeys,normalizeTelnyxEvents} from "../server/whatsapp/telnyx.js";
+import {createWhatsAppStore} from "../server/whatsapp/store.js";
+import {createAgentStore} from "../server/whatsapp/agent-store.js";
+import {createWhatsAppAgent} from "../server/whatsapp/agent.js";
+import {createWhatsAppSender} from "../server/whatsapp/sender.js";
+import {createSlackAlerts} from "../server/whatsapp/slack.js";
+import {agentConfig} from "../server/whatsapp/agent-config.js";
+import {agentChatKey,HOURS,requestFields} from "../server/whatsapp/agent-policy.js";
+
+assert.match(process.env.REPLIT_DEV_DATABASE_OID || "",/^\d+$/,"Confirm the development DB OID first.");
+assert.notEqual(process.env.NODE_ENV,"production","Never run against production.");
+assert.ok(!["1","true"].includes(process.env.REPLIT_DEPLOYMENT),"Never run in a deployment.");
+const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});
+const digits=String(Math.floor(Math.random()*899999)+100000);
+const phone="96551"+digits,secondPhone="96552"+digits,business="+96553"+digits;
+const thirdPhone="96554"+digits;
+const phones=[phone,secondPhone,thirdPhone],secret=randomUUID(),account=randomUUID();
+const config={...cloudConfig({WHATSAPP_CLOUD_ENABLED:"true",WHATSAPP_SEND_ENABLED:"true",
+  TELNYX_API_KEY:"synthetic-token-only",SESSION_SECRET:secret,TELNYX_WHATSAPP_FROM:business}),
+  telnyxProfileId:"40000000-0000-4000-8000-000000000001"};
+const chatKeys=phones.map(p=>agentChatKey(business,p,secret));
+const baseline=new Date();let clock=new Date(+baseline);
+const now=()=>new Date(+clock);
+const messages=createWhatsAppStore(pool);
+const store=createAgentStore(pool,{business,secret,now});
+const empty=()=>Object.fromEntries(requestFields.map(key=>[key,null]));
+const baseDecision={classification:"worker",language:"en",action:"worker_help",faq:"post",
+  summary:"Worker wants to post a free ad",request:empty()};
+let ownsFixtures=false,aiCalls=0,sends=0,providerRows=[],slackPayloads=[];
+const sender=createWhatsAppSender({config,store:messages,now,fetchImpl:async(url,options)=>{
+  assert.equal(url,"https://api.telnyx.com/v2/messages/whatsapp");
+  const body=JSON.parse(options.body);
+  assert.ok(phones.some(p=>"+"+p===body.to));
+  assert.equal(body.from,business);
+  sends++;return new Response(JSON.stringify({data:{id:"synthetic-agent-"+randomUUID()}}));
+}});
+function payload(contact,type,text,at=new Date(+now()-1000)){
+  return {data:{id:randomUUID(),event_type:type,occurred_at:at.toISOString(),payload:{
+    id:randomUUID(),type:"WHATSAPP",direction:type==="message.received"?"inbound":"outbound",
+    from:{phone_number:type==="message.received"?"+"+contact:business},
+    to:type==="message.received"?business:[{phone_number:"+"+contact,status:"delivered"}],
+    body:{type:"text",text:{body:text}}}}};
+}
+async function archive(raw){
+  const events=normalizeTelnyxEvents(raw,config,+now());
+  assert.equal(events.length,1);
+  await messages.record(events);
+  return (await pool.query("select id as inbound_id,wa_id,text,type,raw,created_at from whatsapp_messages where event_key=$1",
+    [events[0].archiveKey])).rows[0];
+}
+function bot(mode,decide=()=>baseDecision){
+  return createWhatsAppAgent({pool,cloud:config,config:agentConfig({WHATSAPP_AGENT_MODE:mode,ANTHROPIC_API_KEY:"synthetic"}),
+    store,sender,anthropic:{async decide(input){aiCalls++;return decide(input);}}});
+}
+try{
+  assert.equal((await pool.query("select oid::text from pg_database where datname=current_database()")).rows[0].oid,
+    process.env.REPLIT_DEV_DATABASE_OID);
+  assert.equal((await pool.query("select 1 from whatsapp_messages where wa_id=any($1::text[])",[phones])).rowCount,0);
+  assert.equal((await pool.query("select 1 from whatsapp_agent_chats where business_number=$1",[business])).rowCount,0);
+  ownsFixtures=true;
+  const defaultsBefore=(await pool.query(`select c.relname,a.attname,pg_get_expr(d.adbin,d.adrelid) as expr
+    from pg_attrdef d join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum
+    join pg_class c on c.oid=d.adrelid where c.relname in ('ads','sample_jobs')
+    order by c.relname,a.attname`)).rows;
+  const raw=payload(phone,"message.received","I want to post an ad");
+  const first=await archive(raw);
+  await archive({...raw,data:{...raw.data,id:randomUUID()}}); // Provider retry.
+  await store.enqueue();await store.enqueue();
+  assert.equal((await pool.query("select 1 from whatsapp_agent_jobs where inbound_id=$1",[first.inbound_id])).rowCount,1);
+  const claimed=(await Promise.all([store.claim(),store.claim()])).filter(Boolean);
+  assert.equal(claimed.length,1,"Concurrent workers cannot own the same chat.");
+  const shadow=bot("shadow");
+  await shadow.process(claimed[0]);
+  await shadow.process(claimed[0]); // A duplicate cannot create/send another reply.
+  assert.equal(sends,0);
+  let drafts=(await pool.query(`select * from whatsapp_messages where wa_id=$1 and type='agent_draft'`,[phone])).rows;
+  assert.equal(drafts.length,1);assert.equal(drafts[0].status,"shadow");
+  assert.equal(drafts[0].slack_alert_state,"pending");
+  assert.match(drafts[0].text,/post=seeking/);
+  console.log("PASS durable duplicate/concurrent claims; shadow archives one draft and never sends.");
+
+  // Only new account/ad fixtures, never modify an existing listing.
+  await pool.query("insert into accounts(id,email) values($1,$2)",[account,`agent-${account}@example.test`]);
+  const uniqueRole="Barista audit "+account.slice(0,6),adIds=[];
+  for(const [area,hidden,expired] of [["Salmiya",false,false],["Hawalli",false,false],
+    ["Salmiya",true,false],["Salmiya",false,true]]){
+    const id=randomUUID();adIds.push(id);
+    await pool.query(`insert into ads(id,account_id,kind,lang,category,job_title,job_title_custom,
+      title_en,title_ar,title,area,description,poster_name,whatsapp,can_transfer,whatsapp_opt_in,hidden,expires_at)
+      values($1,$2,'seeking','en','cafe',$3,true,$3,'باريستا تجريبي',$3,$4,
+        'Synthetic agent test only','Synthetic worker',$5,'ready',true,$6,$7)`,
+    [id,account,uniqueRole,area,secondPhone,hidden,new Date(+now()+(expired?-HOURS:24*HOURS))]);
+  }
+  const request={...empty(),role:uniqueRole,category:"cafe",area:"Salmiya",salary_min:220,salary_max:260,
+    start_date:"Next week",company_name:"Synthetic café"};
+  const employer=bot("live",()=>({...baseDecision,classification:"employer",action:"intake",request}));
+  await archive(payload(phone,"message.received","I want to hire a barista"));
+  await employer.kick();
+  assert.equal(sends,1,"Employers with no worker opt-in ad can reply to their own verified inbound.");
+  const saved=(await pool.query("select * from employer_requests where chat_key=$1",[chatKeys[0]])).rows;
+  assert.equal(saved.length,1);assert.equal(saved[0].salary_max,260);assert.equal(saved[0].company_name,"Synthetic café");
+  const sent=(await pool.query(`select * from whatsapp_messages where wa_id=$1 and direction='out'
+    and type='text' and status='accepted'`,[phone])).rows;
+  assert.equal(sent.length,1);assert.match(sent[0].text,new RegExp(adIds[0]));
+  assert.doesNotMatch(sent[0].text,new RegExp(adIds[2]+"|"+adIds[3]+"|"+secondPhone));
+  assert.ok(sent[0].raw.agent_inbound_id);
+  const liveDraft=(await pool.query("select * from whatsapp_messages where event_key=$1",
+    [`agent-draft:${saved[0].source_message_id}`])).rows[0];
+  assert.equal(liveDraft.status,"sent");
+  console.log("PASS employer intake persists; live reply uses only live public worker links, never contacts.");
+
+  // Shadow drafts are not fabricated 'assistant' turns in customer history.
+  const checkRow={...first,chat_key:chatKeys[0]};
+  const history=await store.snapshot(checkRow);
+  assert.ok(history.history.every(h=>!h.content.includes("post=seeking")));
+  for(let i=0;i<7;i++){
+    await pool.query(`insert into whatsapp_messages
+      (id,event_key,direction,wa_id,type,text,status,raw) values($1,$2,'out',$3,'agent_draft','Synthetic budget draft','shadow',$4::jsonb)`,
+    [randomUUID(),"synthetic-budget:"+randomUUID(),phone,JSON.stringify({agent:{business}})]);
+  }
+  assert.equal((await store.snapshot(checkRow)).count,9);
+  const budgetFirst=await archive(payload(phone,"message.received","Looking for work"));
+  const budgetSecond=await archive(payload(phone,"message.received","How do I post?"));
+  const callsBefore=aiCalls,sendsBefore=sends;
+  await Promise.all([bot("live").kick(),bot("live").kick()]);
+  assert.equal(sends-sendsBefore,1);assert.equal(aiCalls-callsBefore,1);
+  assert.equal((await store.snapshot(checkRow)).count,10);
+  const budgetStates=(await pool.query("select status,reason from whatsapp_agent_jobs where inbound_id=any($1::uuid[])",
+    [[budgetFirst.inbound_id,budgetSecond.inbound_id]])).rows;
+  assert.ok(budgetStates.some(j=>j.reason==="daily_limit"));
+  console.log("PASS multiple instances respect the ten-per-Kuwait-day budget before inference/sending.");
+
+  const echo=await archive(payload(phone,"message.echo","Manual reply"));
+  await store.enqueue();
+  assert.equal((await pool.query("select 1 from whatsapp_agent_jobs where inbound_id=$1",[echo.inbound_id])).rowCount,0);
+  assert.equal((await store.snapshot(checkRow)).reason,"human_takeover");
+  clock=new Date(+baseline+11*HOURS);
+  assert.equal((await store.snapshot(checkRow)).reason,"human_takeover");
+  clock=new Date(+baseline+13*HOURS);
+  assert.equal((await store.snapshot(checkRow)).reason,undefined);
+  clock=new Date(+baseline+25*HOURS);
+  assert.equal((await store.snapshot(checkRow)).reason,"window_closed");
+  clock=new Date(+baseline);
+  console.log("PASS echoes never queue an agent; takeover lasts 12 hours and inbound windows close after 24.");
+
+  const humanRow=await archive(payload(secondPhone,"message.received","Please get Ahmad, a human"));
+  const humanBot=bot("live");
+  const beforeHuman=sends;
+  await humanBot.kick();assert.equal(sends,beforeHuman+1);
+  const chat=(await pool.query("select * from whatsapp_agent_chats where chat_key=$1",[chatKeys[1]])).rows[0];
+  assert.equal(+new Date(chat.paused_until),+baseline+24*HOURS);
+  assert.equal(chat.pause_source_id,humanRow.inbound_id);
+  await archive(payload(secondPhone,"message.received","Hello again"));
+  const beforePause=aiCalls;
+  await humanBot.kick();assert.equal(aiCalls,beforePause);assert.equal(sends,beforeHuman+1);
+  assert.equal(await messages.hasOptIn(secondPhone),true);
+  await archive(payload(secondPhone,"message.received","STOP"));
+  await humanBot.kick();
+  assert.equal(await messages.hasOptIn(secondPhone),false);
+  await assert.rejects(sender.sendInboundReply(humanRow.inbound_id,"No send after STOP"),/inbound_reply_not_allowed/);
+  assert.equal((await pool.query("select stopped from whatsapp_agent_chats where chat_key=$1",[chatKeys[1]])).rows[0].stopped,true);
+  console.log("PASS hand-off pauses 24 hours; STOP wins during a pause and prevents later opt-in helper sends.");
+
+  // A real DB echo committed while inference runs must suppress the draft.
+  await archive(payload(thirdPhone,"message.received","I want to post an ad"));
+  const beforeRace=sends;
+  await bot("live",async()=>{
+    await archive(payload(thirdPhone,"message.echo","Human took over during inference"));
+    return baseDecision;
+  }).kick();
+  assert.equal(sends,beforeRace);
+  assert.equal((await pool.query("select 1 from whatsapp_messages where wa_id=$1 and type='agent_draft'",[thirdPhone])).rowCount,0);
+  console.log("PASS a committed human echo during inference prevents both drafting and sending.");
+
+  // The existing durable Slack queue also handles drafts. No real webhook.
+  const scopedMessages={...messages,async claimAlert(){
+    return (await pool.query(`with candidate as (
+      select id from whatsapp_messages where wa_id=any($1::text[])
+      and slack_alert_state='pending' order by created_at for update skip locked limit 1)
+      update whatsapp_messages m set slack_alert_state='sending',slack_claimed_at=now(),
+      slack_attempts=slack_attempts+1 from candidate c where m.id=c.id
+      returning m.id,m.wa_id,m.text,m.slack_attempts,m.type,m.direction,m.raw`,[phones])).rows[0] || null;
+  }};
+  const alerts=createSlackAlerts({enabled:true,webhookUrl:"https://hooks.slack.com/services/SYNTHETIC/ONLY/FAKE",
+    store:scopedMessages,fetchImpl:async(url,options)=>{
+      const body=JSON.parse(options.body);slackPayloads.push(body);
+      return new Response("ok");
+    }});
+  await alerts.kick();await alerts.kick();await alerts.stop();
+  assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("would reply")));
+  assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("<@U0CKX2WQ5DL>")));
+  assert.equal((await pool.query(`select 1 from whatsapp_messages where wa_id=any($1::text[])
+    and type='agent_draft' and slack_alert_state='sent'`,[phones])).rowCount,2);
+  assert.deepEqual((await pool.query(`select c.relname,a.attname,pg_get_expr(d.adbin,d.adrelid) as expr
+    from pg_attrdef d join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum
+    join pg_class c on c.oid=d.adrelid where c.relname in ('ads','sample_jobs')
+    order by c.relname,a.attname`)).rows,defaultsBefore);
+  console.log("PASS mocked Slack delivers drafts and Ahmad hand-offs; existing table defaults remain unchanged.");
+} finally {
+  if(ownsFixtures){
+    await pool.query("delete from accounts where id=$1",[account]);
+    await pool.query("delete from whatsapp_messages where wa_id=any($1::text[])",[phones]);
+    await pool.query("delete from whatsapp_events where phone_key=$1",[telnyxKeys(config,phone).phoneKey]);
+    await pool.query("delete from whatsapp_agent_chats where chat_key=any($1::text[])",[chatKeys]);
+  }
+  await pool.end();
+}

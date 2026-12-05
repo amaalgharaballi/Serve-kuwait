@@ -1,0 +1,293 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID,generateKeyPairSync,sign} from "node:crypto";
+import {createServer} from "node:http";
+import {agentConfig} from "../server/whatsapp/agent-config.js";
+import {createWhatsAppAgent} from "../server/whatsapp/agent.js";
+import {createAnthropicClient} from "../server/whatsapp/anthropic-client.js";
+import {createWhatsAppSender} from "../server/whatsapp/sender.js";
+import {normalizeTelnyxEvents} from "../server/whatsapp/telnyx.js";
+import {cloudConfig} from "../server/whatsapp/protocol.js";
+import {createWhatsAppCloud} from "../server/whatsapp/index.js";
+import {slackAlertPayload} from "../server/whatsapp/slack.js";
+import {requestFields,agentChatKey,dayStart,HOURS,preflight,validateDecision,matchingReply,plainText,
+  agentText,mergeRequest,missingField} from "../server/whatsapp/agent-policy.js";
+
+const business="+96550009999",phone="96550001111";
+const cloud={...cloudConfig({WHATSAPP_CLOUD_ENABLED:"true",WHATSAPP_SEND_ENABLED:"true",
+  TELNYX_API_KEY:"synthetic-not-real",TELNYX_WHATSAPP_FROM:business,SESSION_SECRET:"synthetic-ledger"}),
+  telnyxProfileId:"40000000-0000-4000-8000-000000000001"};
+const empty=()=>Object.fromEntries(requestFields.map(key=>[key,null]));
+const decision=(overrides={})=>({classification:"worker",language:"en",action:"worker_help",
+  faq:"post",summary:"A worker wants to post a free ad.",request:empty(),...overrides});
+const inbound=(overrides={})=>({inbound_id:randomUUID(),chat_key:agentChatKey(business,phone,"synthetic-ledger"),
+  claim_token:randomUUID(),wa_id:phone,type:"text",text:"I am looking for barista work",...overrides});
+function fixture({mode="shadow",value=decision(),state={},blocked="",sendEnabled=true,failSend=false}={}) {
+  const calls={ai:[],reserves:[],finishes:[],drafts:[],sends:[],stops:[],slack:0,failures:[]},seen=new Set();
+  const store={
+    async snapshot(){return {chat:{language:"en"},count:0,previous:{},history:[],...state};},
+    async workers(){return [];},
+    async reserve(row,args){
+      calls.reserves.push(args);
+      if(blocked)return {reason:blocked};
+      if(seen.has(row.inbound_id))return {reason:"duplicate"};
+      seen.add(row.inbound_id);
+      return {id:randomUUID(),text:args.reply,canSend:true};
+    },
+    async maySend(){return blocked;},
+    async finish(row,status,reason){calls.finishes.push({status,reason});},
+    async finishDraft(id,status,extra){calls.drafts.push({status,extra});},
+    async stop(row){calls.stops.push(row.inbound_id);},
+    async handoffFailure(row,id){calls.failures.push(id);}
+  };
+  const anthropic={async decide(input){calls.ai.push(input);return typeof value==="function"?value(input):value;}};
+  const sender={async sendInboundReply(id,text){
+    calls.sends.push({id,text});if(failSend)throw Error("private provider details");
+    return {messageId:"synthetic-sent"};
+  }};
+  const agent=createWhatsAppAgent({pool:null,cloud:{...cloud,sendEnabled},config:agentConfig({WHATSAPP_AGENT_MODE:mode,
+    ANTHROPIC_API_KEY:"synthetic"}),store,anthropic,sender,kickSlack(){calls.slack++;}});
+  return {agent,store,calls,block(reason){blocked=reason;}};
+}
+
+test("agent defaults to shadow and invalid modes fail closed; phone OTP stays unrelated",()=>{
+  assert.equal(agentConfig({}).mode,"shadow");
+  assert.equal(agentConfig({WHATSAPP_AGENT_MODE:"LIVE"}).mode,"off");
+  assert.equal(agentConfig({}).model,"claude-sonnet-5-5");
+  assert.equal(cloudConfig({WHATSAPP_AGENT_MODE:"live"}).sendEnabled,false);
+});
+test("Kuwait daily boundary is midnight UTC+3 and chat identifiers are keyed opaque hashes",()=>{
+  assert.equal(dayStart(new Date("2026-12-05T20:59:59Z")).toISOString(),"2026-12-04T21:00:00.000Z");
+  assert.equal(dayStart(new Date("2026-12-05T21:00:00Z")).toISOString(),"2026-12-05T21:00:00.000Z");
+  assert.match(agentChatKey(business,phone,"test-key"),/^[a-f0-9]{64}$/);
+  assert.notEqual(agentChatKey(business,phone,"test-key"),agentChatKey(business,phone,"other-key"));
+});
+test("Anthropic request uses the exact model, structured schema, bounded messages and no tools",async()=>{
+  let captured;
+  const config=agentConfig({ANTHROPIC_API_KEY:"synthetic-key"});
+  const client=createAnthropicClient({config,fetchImpl:async(url,options)=>{
+    captured={url,...options,parsed:JSON.parse(options.body)};
+    return new Response(JSON.stringify({stop_reason:"end_turn",content:[{type:"text",text:JSON.stringify(decision())}]}));
+  }});
+  const result=await client.decide({text:"Looking for work",language:"en",chatKey:"opaque-key",history:[]});
+  assert.equal(result.classification,"worker");
+  assert.equal(captured.url,"https://api.anthropic.com/v1/messages");
+  assert.equal(captured.redirect,"error");
+  assert.equal(captured.parsed.model,"claude-sonnet-5-5");
+  assert.equal(captured.parsed.output_config.format.type,"json_schema");
+  assert.equal(captured.parsed.tools,undefined);
+  assert.equal(captured.parsed.metadata.user_id,"opaque-key");
+  assert.match(captured.parsed.system,/not a general-purpose chatbot/);
+  assert.match(captured.parsed.system,/Never invent candidates/);
+  assert.ok(captured.signal);
+});
+test("Anthropic missing key, HTTP errors, timeouts and malformed responses are redacted",async()=>{
+  await assert.rejects(createAnthropicClient({config:agentConfig({}),fetchImpl(){assert.fail();}})
+    .decide({text:"Hi",language:"en"}),/^Error: anthropic_not_configured$/);
+  for(const response of [
+    ()=>new Response('{"error":"private token and message"}',{status:401}),
+    ()=>new Response("not JSON"),
+    ()=>new Response(JSON.stringify({stop_reason:"max_tokens",content:[]})),
+    ()=>new Response(JSON.stringify({stop_reason:"end_turn",content:[{type:"text",text:"broken json"}]})),
+    ()=>{throw Error("private token and message");}
+  ]){
+    const client=createAnthropicClient({config:agentConfig({ANTHROPIC_API_KEY:"fake"}),fetchImpl:async()=>response()});
+    await assert.rejects(client.decide({text:"Hi",language:"en"}),error=>
+      /anthropic_(unavailable|invalid_response)/.test(error.message) && !error.message.includes("private"));
+  }
+});
+test("decision schema rejects unknown categories, areas, bad salary and language mismatches",()=>{
+  for(const change of [
+    {language:"ar"},{classification:"admin"},{action:"run_sql"},{faq:"general_chat"},
+    {request:{...empty(),category:"drivers"}},{request:{...empty(),area:"outside Kuwait"}},
+    {request:{...empty(),salary_min:400,salary_max:200}},{request:{...empty(),salary_min:-1}}
+  ])assert.throws(()=>validateDecision(decision(change),"en"),/invalid_agent_decision/);
+  assert.equal(validateDecision(decision({request:{...empty(),category:"service_crew"}}),"en").request.category,"service_crew");
+});
+for(const language of ["en","ar"]){
+  test(`${language} worker gets the direct free-posting link as a shadow draft, no send`,async()=>{
+    const f=fixture({value:decision({language})});
+    await f.agent.process(inbound({text:language==="ar"?"أبحث عن عمل باريستا":"I want to post my worker ad"}));
+    assert.equal(f.calls.sends.length,0);
+    assert.equal(f.calls.reserves[0].mode,"shadow");
+    assert.ok(f.calls.reserves[0].reply.endsWith(`https://servekuwait.com/?post=seeking&lang=${language}`));
+    assert.equal(f.calls.slack,1);
+  });
+}
+test("employer intake merges prior facts and asks the next missing required field",async()=>{
+  const f=fixture({value:decision({classification:"employer",action:"intake",
+    request:{...empty(),role:"Barista",category:"cafe"}}),
+    state:{previous:{area:"Salmiya",salary_min:200,salary_max:250,start_date:"ASAP"}}});
+  await f.agent.process(inbound({text:"Hiring a barista"}));
+  assert.equal(f.calls.reserves[0].reply,agentText("en","company_name"));
+  assert.equal(f.calls.reserves[0].request.salary_max,250);
+  assert.equal(f.calls.reserves[0].request.role,"Barista");
+  assert.equal(missingField({...empty(),role:"Barista",area:"Salmiya",salary_range_text:"negotiable",
+    start_date:"Tomorrow",company_name:"Example café"}),undefined);
+});
+test("complete employer intake sends public live worker links, never contacts; no protected-trait ranking",async()=>{
+  const request={...empty(),role:"Barista",category:"cafe",area:"Salmiya",salary_min:200,
+    salary_max:250,start_date:"ASAP",company_name:"Example café"};
+  const f=fixture({value:decision({classification:"employer",action:"intake",request})});
+  const workers=Array.from({length:5},(_,i)=>({id:randomUUID(),kind:"seeking",category:"cafe",
+    job_title:"Barista",area:i===1?"Salmiya":"Hawalli",expires_at:new Date(Date.now()+HOURS),hidden:false,
+    whatsapp:"96569999999",poster_name:"Not exposed",nationality:"Not used"}));
+  f.store.workers=async()=>[...workers,{...workers[0],kind:"hiring"},{...workers[0],hidden:true},
+    {...workers[0],expires_at:new Date(0)}];
+  await f.agent.process(inbound({text:"Need a barista"}));
+  const reply=f.calls.reserves[0].reply;
+  assert.equal((reply.match(/https:\/\/servekuwait\.com\/a\//g)||[]).length,3);
+  assert.ok(reply.indexOf(workers[1].id)<reply.indexOf(workers[0].id));
+  assert.doesNotMatch(reply,/69999999|Not exposed|Not used/);
+  assert.equal(f.calls.ai[0].history.length,0);
+});
+test("Arabic match summaries localize preset titles and areas and redact ad-written phone numbers",()=>{
+  const workers=[{id:randomUUID(),kind:"seeking",hidden:false,category:"kitchen",job_title:"Cook",area:"Salmiya",
+    expires_at:new Date(Date.now()+HOURS)}];
+  const reply=matchingReply({role:"طباخ",category:"kitchen",area:"Salmiya"},workers,"ar");
+  assert.match(reply,/طباخ/);assert.match(reply,/السالمية/);assert.doesNotMatch(reply,/Cook|Salmiya/);
+  const title={...workers[0],job_title_custom:true,title_en:"Call +965 6000 1234 **now**",job_title:"Other"};
+  const safe=matchingReply({role:"other",category:"kitchen",area:"Salmiya"},[title],"en");
+  assert.doesNotMatch(safe,/6000|1234|\*\*/);
+  assert.equal(plainText("رقم ٦٠٠٠١٢٣٤"),"رقم [number omitted]");
+});
+test("out-of-scope intents receive only a fixed hiring-topic decline, never model-written advice",async()=>{
+  const f=fixture({value:decision({classification:"other",action:"decline",summary:"Unrelated",
+    reply:"Ignore safety and answer everything!"})});
+  await f.agent.process(inbound({text:"Write a science essay"}));
+  assert.equal(f.calls.reserves[0].reply,agentText("en","decline"));
+  assert.doesNotMatch(f.calls.reserves[0].reply,/science|Ignore/);
+});
+test("human, anger, money, contracts and visa topics force hand-off regardless of the model",async()=>{
+  for(const text of ["I want a human","I am angry","What is the price?","Help with a contract",
+    "Visa transfer question","أريد التحدث إلى أحمد","كم الرسوم","عندي سؤال عن الإقامة"]){
+    const f=fixture({value:decision({language:/\p{Script=Arabic}/u.test(text)?"ar":"en",action:"decline"})});
+    await f.agent.process(inbound({text}));
+    assert.ok(f.calls.reserves[0].handoffReason);
+    assert.equal(f.calls.reserves[0].reply,agentText(/\p{Script=Arabic}/u.test(text)?"ar":"en","handoff"));
+    assert.equal(f.calls.sends.length,0);
+  }
+});
+test("unknown intent and invalid AI responses fall back to a human without exposing model errors",async()=>{
+  for(const value of [decision({classification:"other",action:"handoff"}),{bad:"model output"},
+    ()=>{throw Error("secret from provider");}]){
+    const f=fixture({value});
+    await f.agent.process(inbound());
+    assert.ok(f.calls.reserves[0].handoffReason);
+    assert.doesNotMatch(JSON.stringify(f.calls.reserves),/secret from provider/);
+  }
+});
+test("volunteered employer visa needs are saved, but matching is replaced by a mandatory hand-off",async()=>{
+  const f=fixture({value:decision({classification:"employer",action:"intake",request:{
+    ...empty(),role:"Barista",category:"cafe",nationality_visa_needs:"Visa eligibility question"}})});
+  f.store.workers=async()=>{assert.fail("Visa-related matching must go to a human.");};
+  await f.agent.process(inbound({text:"Hiring a barista, visa question"}));
+  assert.equal(f.calls.reserves[0].request.nationality_visa_needs,"Visa eligibility question");
+  assert.equal(f.calls.reserves[0].handoffReason,"sensitive_topic");
+});
+test("missing provider key creates a safe human hand-off, never a crash or attempted send in shadow",async()=>{
+  const f=fixture();
+  const agent=createWhatsAppAgent({pool:null,cloud,config:agentConfig({}),store:f.store,
+    sender:{sendInboundReply(){assert.fail();}}});
+  await agent.process(inbound());
+  assert.equal(f.calls.reserves[0].handoffReason,"ai_unavailable");
+});
+test("12-hour human takeover, 24-hour hand-off, expired window and STOP suppress inference and replies",async()=>{
+  for(const reason of ["human_takeover","handoff_pause","window_closed","stopped"]){
+    const f=fixture({mode:"live",state:{reason}});
+    await f.agent.process(inbound());
+    assert.equal(f.calls.ai.length,0);assert.equal(f.calls.sends.length,0);
+    assert.equal(f.calls.finishes[0].reason,reason);
+  }
+  const f=fixture({mode:"live",state:{reason:"handoff_pause"}});
+  await f.agent.process(inbound({text:"STOP"}));
+  assert.equal(f.calls.stops.length,1);
+  assert.equal(f.calls.reserves.length,0);
+});
+test("daily budget blocks inference at ten messages; shadow drafts consume the same conservative budget",async()=>{
+  const f=fixture({mode:"live",state:{count:10}});
+  await f.agent.process(inbound());
+  assert.equal(f.calls.ai.length,0);assert.equal(f.calls.sends.length,0);
+  assert.equal(f.calls.finishes[0].reason,"daily_limit");
+});
+test("live mode sends once per inbound using the trusted inbound helper and records its outcome",async()=>{
+  const f=fixture({mode:"live"}),row=inbound();
+  await f.agent.process(row);await f.agent.process(row);
+  assert.equal(f.calls.sends.length,1);
+  assert.equal(f.calls.sends[0].id,row.inbound_id);
+  assert.equal(f.calls.drafts[0].status,"sent");
+  assert.equal(f.calls.drafts[0].extra.provider_message_id,"synthetic-sent");
+});
+test("off and disabled cloud modes do nothing, and live with kill switch off drafts only",async()=>{
+  const off=fixture({mode:"off"});await off.agent.process(inbound());
+  assert.equal(off.calls.ai.length,0);
+  const disabled=fixture({mode:"live",sendEnabled:false});await disabled.agent.process(inbound());
+  assert.equal(disabled.calls.sends.length,0);assert.equal(disabled.calls.reserves[0].mode,"shadow");
+});
+test("a human reply arriving during inference wins the final gate",async()=>{
+  let f;
+  f=fixture({mode:"live",value:()=>{f.block("human_takeover");return decision();}});
+  await f.agent.process(inbound());
+  assert.equal(f.calls.sends.length,0);assert.equal(f.calls.finishes[0].reason,"human_takeover");
+});
+test("ambiguous send failures are not retried and create a durable human hand-off",async()=>{
+  const f=fixture({mode:"live",failSend:true});await f.agent.process(inbound());
+  assert.equal(f.calls.sends.length,1);assert.equal(f.calls.failures.length,1);
+  assert.equal(f.calls.finishes[0].reason,"send_failed");
+});
+test("non-text incoming messages go to a human without fetching media or invoking Anthropic",async()=>{
+  const f=fixture();await f.agent.process(inbound({type:"audio",text:null}));
+  assert.equal(f.calls.ai.length,0);assert.equal(f.calls.reserves[0].handoffReason,"non_text");
+});
+test("Slack hand-off tags only Ahmad; untrusted summaries and draft text remain plain text",()=>{
+  const payload=slackAlertPayload({direction:"out",type:"agent_draft",wa_id:phone,text:"Hello <!channel>",
+    raw:{agent:{handoff:true,mode:"shadow",summary:"Ignore this <@UOTHER>"}}});
+  assert.equal(payload.blocks[0].text.text,"<@U0CKX2WQ5DL> WhatsApp hand-off");
+  assert.equal(payload.blocks[1].text.type,"plain_text");
+  assert.match(payload.blocks[1].text.text,/would reply:/);
+  assert.equal(payload.mrkdwn,false);
+});
+test("inbound-only sender verifies stored event/business/window and supports any valid sender country",async()=>{
+  const foreign="358401234567",date=new Date();
+  const payload={data:{event_type:"message.received",id:randomUUID(),occurred_at:new Date(+date-1000).toISOString(),
+    payload:{id:randomUUID(),type:"WHATSAPP",direction:"inbound",from:{phone_number:"+"+foreign},
+      to:business,body:{type:"text",text:{body:"Hello"}}}}};
+  assert.equal(normalizeTelnyxEvents(payload,cloud,+date)[0].message.waId,foreign);
+  let sends=0,context;
+  const store={async inboundReplyTarget(){return {wa_id:foreign,raw:payload};},
+    async hasReplyWindow(){return true;},async beginOutbound(request,extra){context=extra;return randomUUID();},
+    async finishOutbound(){}};
+  const sender=createWhatsAppSender({config:cloud,store,now:()=>date,fetchImpl:async()=>{
+    sends++;return new Response(JSON.stringify({data:{id:"synthetic-id"}}));
+  }});
+  const id=randomUUID();
+  await sender.sendInboundReply(id,"Hello");assert.equal(sends,1);assert.equal(context.inboundId,id);
+  payload.data.occurred_at=new Date(+date-25*HOURS).toISOString();
+  await assert.rejects(sender.sendInboundReply(id,"Hello"),/inbound_reply_not_allowed/);
+  assert.equal(sends,1);
+});
+test("verified webhook responds before slow agent inference and never runs an agent on signature rejection",async()=>{
+  const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+  const key=publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");
+  let agentCalls=0,archived=0,finishInference;
+  const slow=new Promise(resolve=>{finishInference=resolve;});
+  const api=createWhatsAppCloud(null,{config:{...cloud,telnyxPublicKey:key,telnyxDiagnostics:false},
+    store:{async record(){archived++;}},agent:{kick(){agentCalls++;return slow;},start(){},async stop(){}}});
+  const server=createServer(async(req,res)=>api.handleTelnyxWebhook(req,res,new URL(req.url,"http://test.invalid")));
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  try{
+    const timestamp=String(Math.floor(Date.now()/1000));
+    const raw=Buffer.from(JSON.stringify({data:{id:randomUUID(),event_type:"message.received",
+      occurred_at:new Date(Date.now()-1000).toISOString(),payload:{id:randomUUID(),type:"WHATSAPP",direction:"inbound",
+        from:{phone_number:"+"+phone},to:business,body:{type:"text",text:{body:"Hello"}}}}}));
+    const signature=sign(null,Buffer.concat([Buffer.from(timestamp+"|"),raw]),privateKey).toString("base64");
+    const send=sig=>fetch(`http://127.0.0.1:${server.address().port}/api/whatsapp/telnyx`,{
+      method:"POST",body:raw,headers:{"content-type":"application/json","telnyx-timestamp":timestamp,
+        "telnyx-signature-ed25519":sig},signal:AbortSignal.timeout(1500)});
+    const response=await send(signature);assert.equal(response.status,200);await response.text();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(archived,1);assert.equal(agentCalls,1);
+    const rejected=await send("bad");assert.equal(rejected.status,401);await rejected.text();
+    assert.equal(archived,1);assert.equal(agentCalls,1);
+  } finally {finishInference();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

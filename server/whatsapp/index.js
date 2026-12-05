@@ -3,6 +3,7 @@ import { createWhatsAppStore } from "./store.js";
 import { createWhatsAppSender } from "./sender.js";
 import { createSlackAlerts } from "./slack.js";
 import { TELNYX_WEBHOOK_PATH, telnyxPublicKey, telnyxSignatureFailure, normalizeTelnyxEvents } from "./telnyx.js";
+import { createWhatsAppAgent } from "./agent.js";
 
 const TELNYX_REJECTION_REASONS = new Set([
   "feature_disabled","method_not_allowed","public_key_invalid","sender_not_configured","ledger_not_configured",
@@ -34,6 +35,8 @@ export function createWhatsAppCloud(pool, options = {}) {
   const store = options.store || createWhatsAppStore(pool);
   const alerts = createSlackAlerts({enabled:config.enabled,webhookUrl:config.slackWebhookUrl,store,fetchImpl:options.slackFetchImpl});
   const sender = createWhatsAppSender({ config, store, fetchImpl: options.fetchImpl, now: options.now });
+  const agent=options.agent || (pool?createWhatsAppAgent({pool,cloud:config,config:options.agentConfig,
+    sender,kickSlack:alerts.kick}):null);
   function rejectTelnyx(res, status, error, reason = error) {
     if (config.telnyxDiagnostics !== false) {
       // Temporary diagnostics: fixed identifiers only. Never pass an exception,
@@ -50,8 +53,8 @@ export function createWhatsAppCloud(pool, options = {}) {
     sender,
     sendWhatsApp: sender.sendWhatsApp,
     sendWhatsAppTemplate: sender.sendWhatsAppTemplate,
-    startAlerts: alerts.start,
-    stopAlerts: alerts.stop,
+    startAlerts(){alerts.start();agent?.start();},
+    async stopAlerts(){await Promise.all([alerts.stop(),agent?.stop()]);},
     async handleTelnyxWebhook(req, res, url) {
       if (url.pathname !== TELNYX_WEBHOOK_PATH) return false;
       if (!config.enabled) return rejectTelnyx(res,404,"not_found","feature_disabled");
@@ -75,7 +78,7 @@ export function createWhatsAppCloud(pool, options = {}) {
         let payload;
         try { payload=JSON.parse(raw.toString("utf8")); } catch { throw new WhatsAppError("invalid_json"); }
         await store.record(normalizeTelnyxEvents(payload,config));
-        setImmediate(alerts.kick);
+        setImmediate(()=>{alerts.kick();agent?.kick();});
         reply(res,200,{received:true});
       } catch(error) {
         if (error instanceof WhatsAppError) rejectTelnyx(res,error.status,error.message);

@@ -1527,6 +1527,12 @@ async function startApp() {
   if (location.href === initialUrl && location.hash.startsWith("#ad-") && !$("browse").hidden) openFromHash();
   if (state.pendingContactId) await openEmployer("contact");
   else if (new URLSearchParams(location.search).get("account") === "1") await openEmployer("account");
+  else if (params.get("post") === "seeking") {
+    const url=new URL(location.href);
+    url.searchParams.delete("post");
+    history.replaceState(null,"",url.pathname+url.search+url.hash);
+    $("workerInviteBtn").click();
+  }
 }
 
 startApp();

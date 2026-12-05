@@ -40,6 +40,7 @@ async function start(enabled){
   const child=spawn(process.execPath,["server/index.js"],{env:{...process.env,
     PORT:String(port),SESSION_SECRET:appSecret,NODE_ENV:"development",REPLIT_DEPLOYMENT:"",
     WHATSAPP_CLOUD_ENABLED:String(enabled),WHATSAPP_SEND_ENABLED:"false",WHATSAPP_LOGIN_ENABLED:"false",
+    WHATSAPP_AGENT_MODE:"off",
     META_APP_SECRET:appSecret,WHATSAPP_VERIFY_TOKEN:verifyToken,WHATSAPP_PHONE_NUMBER_ID:phoneId,SLACK_WORKERS_WEBHOOK_URL:"",
     WHATSAPP_TOKEN:"",TELNYX_API_KEY:"synthetic-telnyx",TELNYX_PUBLIC_KEY:telnyxPublic,TELNYX_WHATSAPP_FROM:telnyxFrom,
     TELNYX_MESSAGING_PROFILE_ID:telnyxConfig.telnyxProfileId,

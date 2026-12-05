@@ -43,15 +43,23 @@ export function createWhatsAppStore(pool) {
     },
     async hasOptIn(phone) {
       const result = await pool.query(`select 1 from ads where kind='seeking' and whatsapp=$1
-        and whatsapp_opt_in=true and hidden=false and expires_at>now() limit 1`, [phone]);
+        and whatsapp_opt_in=true and hidden=false and expires_at>now()
+        and not exists(select 1 from whatsapp_agent_chats where wa_id=$1 and stopped=true) limit 1`, [phone]);
       return result.rowCount > 0;
     },
-    async beginOutbound(payload) {
+    async inboundReplyTarget(id) {
+      const result=await pool.query(`select m.wa_id,m.raw from whatsapp_messages m where m.id=$1
+        and m.direction='in' and m.status='received'
+        and not exists(select 1 from whatsapp_agent_chats c where c.wa_id=m.wa_id and c.stopped=true)`,[id]);
+      return result.rows[0] || null;
+    },
+    async beginOutbound(payload,context) {
       const id = randomUUID();
       const content = payload.whatsapp_message || payload;
       await pool.query(`insert into whatsapp_messages(id,event_key,direction,wa_id,type,text,status,raw)
         values($1,$2,'out',$3,$4,$5,'pending',$6::jsonb)`,
-      [id,`outbound:${id}`,payload.to.replace(/^\+/,""),content.type,content.type === "text" ? content.text.body : null,JSON.stringify({request:payload})]);
+      [id,`outbound:${id}`,payload.to.replace(/^\+/,""),content.type,content.type === "text" ? content.text.body : null,
+        JSON.stringify({request:payload,...(context?.inboundId?{agent_inbound_id:context.inboundId}:{})})]);
       return id;
     },
     async finishOutbound(id, status, messageId, extra) {
@@ -61,12 +69,12 @@ export function createWhatsAppStore(pool) {
     },
     async claimAlert() {
       const result = await pool.query(`with candidate as (
-        select id from whatsapp_messages where direction='in' and type='text'
+        select id from whatsapp_messages where ((direction='in' and type='text') or (direction='out' and type='agent_draft'))
         and (slack_alert_state='pending' or (slack_alert_state='sending' and slack_claimed_at<now()-interval '2 minutes'))
         and (slack_next_attempt_at is null or slack_next_attempt_at<=now())
         order by created_at,id for update skip locked limit 1
       ) update whatsapp_messages m set slack_alert_state='sending',slack_claimed_at=now(),slack_attempts=m.slack_attempts+1
-        from candidate c where m.id=c.id returning m.id,m.wa_id,m.text,m.slack_attempts`);
+        from candidate c where m.id=c.id returning m.id,m.wa_id,m.text,m.slack_attempts,m.type,m.direction,m.raw`);
       return result.rows[0] || null;
     },
     async finishAlert(id, { sent, retrySeconds = null }) {

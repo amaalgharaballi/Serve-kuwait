@@ -1,6 +1,7 @@
 - [International phone validation](employer-phone-validation.md) — employer and worker contacts use only the explicitly supported country codes and their configured national lengths.
 - [Worker contact access](worker-contact-access.md) — listings are public, but worker phone details and contact redirects require an employer with a business profile.
 - [Drizzle check constraints](drizzle-check-constraints.md) — verify installed expressions after schema push; expression-only changes under an unchanged check name may be ignored.
+- [Drizzle table-filter safety](drizzle-filtered-sequences.md) — table filters can still propose unrelated sequence drops; inspect all SQL before approval.
 - [Account presentation](account-presentation.md) — account management belongs on full screens; reserve pop-ups for short tasks.
 - [Browser navigation checks](browser-navigation-checks.md) — exercise in-page confirmations and wait for account refresh; visible old content does not prove readiness.
 - [Browser test isolation](browser-test-isolation.md) — persistent OTP budgets outlive test servers; give browser runs fresh test-only signing keys.

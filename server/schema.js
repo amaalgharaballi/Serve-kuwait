@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -249,4 +250,54 @@ export const whatsappMessages = pgTable("whatsapp_messages", {
   index("whatsapp_messages_slack_idx").on(table.slackAlertState, table.slackNextAttemptAt),
   check("whatsapp_messages_direction_check", sql`${table.direction} in ('in','out')`),
   check("whatsapp_messages_slack_check", sql`${table.slackAlertState} is null or ${table.slackAlertState} in ('pending','sending','sent','failed')`)
+]);
+
+// Private, additive-only agent state. Existing ads/accounts are not modified.
+export const whatsappAgentChats = pgTable("whatsapp_agent_chats", {
+  chatKey: text("chat_key").primaryKey(),
+  waId: text("wa_id").notNull(),
+  businessNumber: text("business_number").notNull(),
+  classification: text("classification"),
+  language: text("language").notNull().default("en"),
+  stopped: boolean("stopped").notNull().default(false),
+  pausedUntil: timestamp("paused_until", {withTimezone:true}),
+  pauseSourceId: uuid("pause_source_id"),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
+}, table=>[uniqueIndex("whatsapp_agent_chats_identity_uidx").on(table.businessNumber,table.waId)]);
+
+export const whatsappAgentJobs = pgTable("whatsapp_agent_jobs", {
+  inboundId: uuid("inbound_id").primaryKey(),
+  chatKey: text("chat_key").notNull(),
+  status: text("status").notNull().default("pending"),
+  reason: text("reason"),
+  claimToken: uuid("claim_token"),
+  claimedAt: timestamp("claimed_at", {withTimezone:true}),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", {withTimezone:true})
+}, table=>[
+  foreignKey({name:"whatsapp_agent_jobs_inbound_id_fkey",columns:[table.inboundId],foreignColumns:[whatsappMessages.id]}).onDelete("cascade"),
+  index("whatsapp_agent_jobs_pending_idx").on(table.status,table.createdAt),
+  uniqueIndex("whatsapp_agent_jobs_chat_processing_uidx").on(table.chatKey).where(sql`${table.status}='processing'`)
+]);
+
+export const employerRequests = pgTable("employer_requests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  sourceMessageId: uuid("source_message_id").notNull(),
+  chatKey: text("chat_key").notNull(),
+  waId: text("wa_id").notNull(),
+  language: text("language").notNull(),
+  role: text("role"),
+  category: text("category"),
+  area: text("area"),
+  salaryMin: integer("salary_min"),
+  salaryMax: integer("salary_max"),
+  salaryRangeText: text("salary_range_text"),
+  startDate: text("start_date"),
+  nationalityVisaNeeds: text("nationality_visa_needs"),
+  companyName: text("company_name"),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow()
+}, table=>[
+  foreignKey({name:"employer_requests_source_message_id_fkey",columns:[table.sourceMessageId],foreignColumns:[whatsappMessages.id]}).onDelete("cascade"),
+  uniqueIndex("employer_requests_source_uidx").on(table.sourceMessageId),
+  index("employer_requests_chat_idx").on(table.chatKey,table.createdAt)
 ]);

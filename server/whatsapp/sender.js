@@ -1,27 +1,28 @@
 import { isValidInternationalPhone, normalizeInternationalPhone } from "../../public/phone.js";
 import { fingerprint, WhatsAppError } from "./protocol.js";
-import { telnyxKeys } from "./telnyx.js";
+import { telnyxKeys, normalizeTelnyxEvents } from "./telnyx.js";
 
 export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fetch, now = () => new Date() }) {
   const telnyx = config.provider === "telnyx";
-  function destination(to, optInConfirmed) {
+  function destination(to, optInConfirmed, verifiedInbound = false) {
     if (!config.enabled) throw new WhatsAppError("whatsapp_cloud_disabled", 503);
     if (!config.sendEnabled) throw new WhatsAppError("whatsapp_sending_disabled", 503);
     if (telnyx ? (!config.telnyxToken || !config.ledgerSecret || !/^\+[1-9]\d{5,19}$/.test(config.telnyxFrom || "") ||
         (config.telnyxProfileId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(config.telnyxProfileId))) :
         (!config.token || !config.appSecret || !/^\d{5,32}$/.test(config.phoneId) || !/^v\d+\.\d+$/.test(config.version)))
       throw new WhatsAppError("whatsapp_not_configured", 503);
-    const phone = normalizeInternationalPhone(to);
-    if (!isValidInternationalPhone(phone)) throw new WhatsAppError("invalid_recipient");
+    const phone = verifiedInbound ? String(to || "").replace(/^\+/,"") : normalizeInternationalPhone(to);
+    if (verifiedInbound ? !/^[1-9]\d{5,14}$/.test(phone) : !isValidInternationalPhone(phone))
+      throw new WhatsAppError("invalid_recipient");
     if (optInConfirmed !== true) throw new WhatsAppError("recipient_opt_in_required");
     return phone;
   }
-  async function post(to, content) {
+  async function post(to, content, context) {
     const payload = telnyx ? {from:config.telnyxFrom,to:`+${to}`,whatsapp_message:content,
       ...(config.telnyxProfileId?{messaging_profile_id:config.telnyxProfileId}:{})} :
       { messaging_product: "whatsapp", recipient_type: "individual", to, ...content };
     let outboundId;
-    try { outboundId = await store.beginOutbound(payload); }
+    try { outboundId = await store.beginOutbound(payload,context); }
     catch { throw new WhatsAppError("whatsapp_state_unavailable", 503); }
     let messageId = null, accepted = false;
     try {
@@ -63,20 +64,39 @@ export function createWhatsAppSender({ config, store, fetchImpl = globalThis.fet
     if (!optedIn) throw new WhatsAppError("recipient_opt_in_required");
     return phone;
   }
+  async function textReply({to,text,optInConfirmed=false},inboundId=null) {
+    const phone=destination(to,optInConfirmed,!!inboundId);
+    if(typeof text!=="string" || !text.trim() || text.length>4096 ||
+        (telnyx && Buffer.byteLength(text,"utf8")>4096)) throw new WhatsAppError("invalid_message");
+    const {contactKey,phoneKey}=telnyx ? telnyxKeys(config,phone) : {
+      contactKey:fingerprint(config.appSecret,"contact",config.phoneId,phone),
+      phoneKey:fingerprint(config.appSecret,"phone",config.phoneId)};
+    let open;
+    try{open=await store.hasReplyWindow(contactKey,phoneKey,now());}
+    catch{throw new WhatsAppError("whatsapp_state_unavailable",503);}
+    if(!open)throw new WhatsAppError("customer_service_window_closed");
+    return post(phone,{type:"text",text:{preview_url:false,body:text}},inboundId?{inboundId}:undefined);
+  }
   const sender = {
     async sendText({ to, text, optInConfirmed = false }) {
-      const phone = destination(to, optInConfirmed);
-      if (typeof text !== "string" || !text.trim() || text.length > 4096 || (telnyx && Buffer.byteLength(text,"utf8")>4096))
-        throw new WhatsAppError("invalid_message");
-      const {contactKey,phoneKey} = telnyx ? telnyxKeys(config,phone) : {
-        contactKey:fingerprint(config.appSecret,"contact",config.phoneId,phone),
-        phoneKey:fingerprint(config.appSecret,"phone",config.phoneId)
-      };
-      let windowOpen;
-      try { windowOpen = await store.hasReplyWindow(contactKey, phoneKey, now()); }
-      catch { throw new WhatsAppError("whatsapp_state_unavailable", 503); }
-      if (!windowOpen) throw new WhatsAppError("customer_service_window_closed");
-      return post(phone, { type: "text", text: { preview_url: false, body: text } });
+      return textReply({to,text,optInConfirmed});
+    },
+    async sendInboundReply(inboundId,text) {
+      if (!telnyx || !/^[a-f0-9-]{36}$/i.test(inboundId || "")) throw new WhatsAppError("invalid_inbound");
+      let row;
+      try {row=await store.inboundReplyTarget(inboundId);}
+      catch {throw new WhatsAppError("whatsapp_state_unavailable",503);}
+      const date=now();
+      const time=Date.parse(row?.raw?.data?.occurred_at);
+      let events=[];
+      try{if(row)events=normalizeTelnyxEvents(row.raw,config,+date);}catch{}
+      if(!row || row.raw?.data?.event_type!=="message.received" ||
+          !events.some(event=>event.kind==="incoming" && event.message.waId===row.wa_id) ||
+          !Number.isFinite(time) || time<=+date-86400000 || time>+date)
+        throw new WhatsAppError("inbound_reply_not_allowed");
+      // Consent is this verified incoming message, not an arbitrary caller
+      // flag. Existing ad-based sendWhatsApp/template consent is unchanged.
+      return textReply({to:row.wa_id,text,optInConfirmed:true},inboundId);
     },
     async sendTemplate({ to, name, language = "en", components = [], optInConfirmed = false }) {
       const phone = destination(to, optInConfirmed);

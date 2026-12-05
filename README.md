@@ -43,6 +43,15 @@ Email is the only visible sign-in/verification method. `WHATSAPP_LOGIN_ENABLED` 
 
 ## WhatsApp foundation — Telnyx with legacy Meta support
 
+The optional WhatsApp hiring assistant is documented in
+[`docs/whatsapp-agent.md`](docs/whatsapp-agent.md). It uses
+`ANTHROPIC_API_KEY` with `claude-sonnet-5-5` and defaults to
+`WHATSAPP_AGENT_MODE=shadow`: drafts appear privately in #workers, without
+WhatsApp sends. `off|shadow|live` are supported; live still requires the
+existing send kill switch. Three new private tables are additive-only.
+Run `npm run test:whatsapp-agent` against a confirmed development DB, with
+the preview worker stopped. Publishing/live activation needs owner review.
+
 The server-only foundation is documented in [docs/whatsapp-cloud.md](docs/whatsapp-cloud.md).
 It retains the signed Meta `/api/whatsapp/webhook` endpoint, a private deduplicated
 `whatsapp_messages` archive (including phone/text/raw JSON), queued #workers

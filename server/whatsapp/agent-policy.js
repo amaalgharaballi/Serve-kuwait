@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { AREAS, CATEGORIES, OUT_OF_SCOPE } from "../../public/config.js";
 import { localizedAdTitle, localizedAdArea } from "../../public/ad-labels.js";
 
@@ -6,7 +6,7 @@ export const MAX_AGENT_REPLIES = 10;
 export const HOURS = 3600000;
 export const requestFields = ["role","category","area","salary_min","salary_max","salary_range_text","start_date","nationality_visa_needs","company_name"];
 export const faqTopics = ["post","how","manage","contact","privacy","duration","scope","unknown"];
-export const agentChatKey = (business,phone) => createHash("sha256").update(JSON.stringify(["serve-kuwait-agent",business,phone])).digest("hex");
+export const agentChatKey = (business,phone,secret) => createHmac("sha256",secret).update(JSON.stringify(["serve-kuwait-agent",business,phone])).digest("hex");
 export const postingUrl = lang => `https://servekuwait.com/?post=seeking&lang=${lang === "ar" ? "ar" : "en"}`;
 export function languageFor(text, previous = "en") {
   if (/\p{Script=Arabic}/u.test(text || "")) return "ar";
@@ -17,12 +17,13 @@ export function dayStart(now) {
   const adjusted=new Date(+now+3*HOURS);
   return new Date(Date.UTC(adjusted.getUTCFullYear(),adjusted.getUTCMonth(),adjusted.getUTCDate())-3*HOURS);
 }
-export function plainText(value,limit=700) {
-  return Array.from(String(value || "").replace(/[\u0000-\u001f\u007f]/g," ")
+export function plainText(value,limit=700,redactNumbers=true) {
+  let text=String(value || "").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g," ")
     .replace(/https?:\/\/\S+/gi,"").replace(/[*_`#<>]/g,"")
     .replace(/[٠-٩]/g,c=>String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
-    .replace(/[۰-۹]/g,c=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)))
-    .replace(/\+?\d(?:[\d ().-]{5,})\d/g,"[number omitted]").trim()).slice(0,limit).join("");
+    .replace(/[۰-۹]/g,c=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)));
+  if(redactNumbers)text=text.replace(/\+?\d(?:[\d ().-]{5,})\d/g,"[number omitted]");
+  return Array.from(text.trim()).slice(0,limit).join("");
 }
 export function preflight(text,type) {
   if (type !== "text" || !text?.trim()) return "non_text";
@@ -48,7 +49,7 @@ export function validateDecision(value,lang) {
     } else {
       const max=field==="role"?80:field==="company_name"?120:500;
       if (typeof v!=="string" || !v.trim() || v.length>max) throw Error("invalid_agent_decision");
-      result[field]=plainText(v,max);
+      result[field]=field==="category" || field==="area" ? v : plainText(v,max,false);
     }
   }
   if (result.category && !CATEGORIES.some(c=>c.key===result.category)) throw Error("invalid_agent_decision");
@@ -72,7 +73,7 @@ const english={
   area:"Which Kuwait area is the job in?",
   salary_range_text:"What monthly salary or salary range are you offering in KD? You can say negotiable.",
   start_date:"When would you like the person to start?",
-  company_name:"What is your company or business name?",
+  company_name:"What is your company or business name? You can also mention any other hiring requirements (optional).",
   matched:"Here are some live worker ads matching your hiring request. Sign in as a business on the site to contact them.",
   noMatches:"I saved your hiring request, but couldn't find a close live worker match yet.",
   post:"Looking for work? Post your free ad here:",
@@ -90,7 +91,7 @@ const arabic={
   area:"في أي منطقة بالكويت تقع الوظيفة؟",
   salary_range_text:"كم الراتب الشهري أو نطاق الراتب بالدينار الكويتي؟ يمكنك قول قابل للتفاوض.",
   start_date:"متى تريد أن يبدأ الموظف العمل؟",
-  company_name:"ما اسم شركتك أو نشاطك التجاري؟",
+  company_name:"ما اسم شركتك أو نشاطك التجاري؟ يمكنك أيضاً ذكر أي متطلبات توظيف إضافية (اختياري).",
   matched:"هذه إعلانات عمال متاحة تناسب طلب التوظيف. سجّل الدخول كصاحب عمل وأكمل ملف نشاطك للتواصل معهم.",
   noMatches:"حفظت طلب التوظيف، لكن لم أجد حالياً إعلان عامل متاحاً يناسبه بشكل قريب.",
   post:"تبحث عن عمل؟ انشر إعلانك مجاناً هنا:",
@@ -102,10 +103,10 @@ const arabic={
   scope:"نغطي أعمال الخدمات في الكويت: المقاهي والمطابخ والمحلات والتنظيف التجاري والصالونات والعناية بالحيوانات. انشر إعلانك مجاناً هنا:"
 };
 export const agentText = (lang,key) => (lang==="ar"?arabic:english)[key] || (lang==="ar"?arabic:english).handoff;
-export function matchingReply(request,workers,lang) {
+export function matchingReply(request,workers,lang,now=new Date()) {
   if (OUT_OF_SCOPE.test(request.role || "")) return agentText(lang,"decline");
   const role=(request.role || "").toLowerCase(),tokens=role.split(/\s+/).filter(v=>v.length>=3);
-  const scored=workers.filter(w=>!w.hidden && new Date(w.expires_at)>new Date() && w.kind==="seeking")
+  const scored=workers.filter(w=>!w.hidden && new Date(w.expires_at)>now && w.kind==="seeking")
     .map(w=>{
       const titles=[w.job_title,w.title_en,w.title_ar].filter(Boolean).join(" ").toLowerCase();
       const roleScore=titles.includes(role)?8:tokens.some(token=>titles.includes(token))?4:0;

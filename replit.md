@@ -96,7 +96,38 @@ archive, queue and ledger tables with no schema changes. Keep consent and
 publishing requires the owner's separate final action and must never be
 reported as completed without deployment evidence.
 
-The server-only foundation is separate from sign-in and the retired ad-confirmation webhook. Keep `WHATSAPP_LOGIN_ENABLED=false`. `WHATSAPP_CLOUD_ENABLED` and `WHATSAPP_SEND_ENABLED` independently default false. Never automatically reply, send real test messages, create accounts or verify ads from incoming messages.
+The server-only foundation is separate from sign-in and the retired ad-confirmation webhook. Keep `WHATSAPP_LOGIN_ENABLED=false`. `WHATSAPP_CLOUD_ENABLED` and `WHATSAPP_SEND_ENABLED` independently default false. Automatic replies are permitted only through the explicitly approved hiring assistant below. Never send real test messages, create accounts or verify ads from incoming messages.
+
+### WhatsApp hiring assistant
+
+Use the owner's direct `ANTHROPIC_API_KEY` with exactly `claude-sonnet-5-5`.
+`WHATSAPP_AGENT_MODE=off|shadow|live` defaults to shadow; live additionally
+requires the existing send kill switch. Do not publish or activate live without
+the owner's separate go. Tests use mocked providers only. Keep the editable
+prompt in `server/whatsapp/agent-prompt.txt`; see `docs/whatsapp-agent.md`.
+
+Classify employers/workers/other, collect employer requirements privately,
+and match only public live worker role/category/area data. Never expose worker
+phones or rank by nationality/visa/protected traits. Do not create/edit ads
+from chat. Replies stay short and only about Serve Kuwait hiring. Unclear,
+angry, human/payment/pricing/contract/visa messages go to Ahmad in #workers and
+pause 24 hours; manual Business-app echoes suppress replies for 12 hours.
+STOP persists indefinitely and blocks later ad-opt-in sends too.
+
+Only signed stored incoming messages may trigger replies in the 24-hour
+customer-service window. The server-only inbound reply helper is the narrow
+incoming-first consent exception; ordinary text/template helpers retain ad
+opt-in checks. Enforce one reply per inbound and ten draft/send reservations
+per chat per Kuwait day, including shadow drafts. Never retry ambiguous sends.
+Archive drafts/sends privately, and use plain-text Slack blocks except for the
+fixed Ahmad mention. Keep queues durable and serialize each chat across
+instances; recheck takeover/window gates after inference.
+
+Only new private `employer_requests`, `whatsapp_agent_chats` and
+`whatsapp_agent_jobs` tables/indexes/foreign keys are added. No startup DDL,
+existing-schema rewrites or production data copy. Do not force a Drizzle
+preview that proposes unrelated drops/default changes; production changes
+belong to the owner's supported Publish schema review.
 
 The exact legacy `/api/whatsapp/webhook` endpoint uses Meta raw-body HMAC instead of browser CSRF; the exact Telnyx path above uses Ed25519. All other mutations retain existing CSRF checks. Verify Meta with `META_APP_SECRET`, use the separate `WHATSAPP_VERIFY_TOKEN` for GET challenges, enforce payload limits and configured phone ID, and acknowledge only after commit. Do not expose webhook data or send/status methods through public APIs.
 
