@@ -260,6 +260,8 @@ export const whatsappAgentChats = pgTable("whatsapp_agent_chats", {
   classification: text("classification"),
   language: text("language").notNull().default("en"),
   stopped: boolean("stopped").notNull().default(false),
+  unclearCount: integer("unclear_count").default(0),
+  languageOnboarding: jsonb("language_onboarding"),
   pausedUntil: timestamp("paused_until", {withTimezone:true}),
   pauseSourceId: uuid("pause_source_id"),
   updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
@@ -301,3 +303,9 @@ export const employerRequests = pgTable("employer_requests", {
   uniqueIndex("employer_requests_source_uidx").on(table.sourceMessageId),
   index("employer_requests_chat_idx").on(table.chatKey,table.createdAt)
 ]);
+
+export const whatsappAgentDailyUsage = pgTable("whatsapp_agent_daily_usage", {
+  usageDay: text("usage_day").primaryKey(),
+  calls: integer("calls").notNull().default(0),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow()
+});

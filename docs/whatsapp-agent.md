@@ -10,6 +10,13 @@ events for the configured business number.
 - Secret `ANTHROPIC_API_KEY`: direct Anthropic API; never exposed/logged.
 - Normal env `WHATSAPP_AGENT_MODE`: `off`, `shadow` (default), `live`.
   Invalid values fail closed to `off`.
+- Normal env `WHATSAPP_AGENT_DAILY_CAP`: global Anthropic call cap, default
+  `200` per Kuwait calendar day across all chats/instances. Zero disables model
+  calls; invalid values fail closed to zero. Failed/ambiguous attempts count.
+  At the cap, one durable Slack notice is queued for that day and new automatic
+  replies go quiet until midnight. Calls already reserved may finish. Urgent
+  safety topics still notify staff/pause the chat, but send no automatic reply.
+  Greeting/name clarifications do not consume Anthropic calls.
 - Existing `WHATSAPP_CLOUD_ENABLED=true` enables foundation/agent processing.
 - Existing `WHATSAPP_SEND_ENABLED=true` is additionally required for live sends.
   If this kill switch is off, even `live` operates draft-only.
@@ -30,6 +37,21 @@ numbers, are used in API metadata.
 
 ## Behaviour
 
+- New chats with no previous agent reply first receive:
+  `Welcome to Serve Kuwait! Reply 1 for English / أرسل ٢ للعربية`.
+  Choices include English/Arabic, عربي/العربية, 1/2 and ١/٢. The choice is
+  stored privately and remains authoritative even if later messages use the
+  other language. Existing conversations are not forced through onboarding.
+  Shadow drafts count as logical replies for testing this flow.
+- An opening request is retained while waiting for a language and processed
+  immediately after selection, using the selection message's fresh inbound
+  window. The language token is not treated as job data. Invalid choices
+  repeat the picker without discarding the request or consuming unclear
+  intent turns. Non-greeting first messages are classified for safety before
+  the welcome; intake itself waits for the language choice.
+- Payment/visa/complaint/human-request safety topics still bypass onboarding
+  and go straight to Ahmad. STOP, takeover, daily caps and hand-off pauses
+  always retain precedence.
 - Employers supply role, area, salary/range (including negotiable), start date
   and business name. Additional requirements are optional. Volunteered
   nationality/visa needs can be recorded, but visa questions go to a human.
@@ -39,9 +61,13 @@ numbers, are used in API metadata.
   are returned when fewer qualify. Worker phone numbers are never returned.
 - Workers get concise English/Arabic help and a direct link to the existing
   free worker posting flow. Existing posting verification is unchanged.
-- Uncertainty, complaints/anger, human requests, money/pricing, contracts and
-  visa/residency questions produce a hand-off mentioning Ahmad in #workers.
-  The chat pauses for 24 hours. Unknown/media messages also go to a human.
+- Greetings, introductions, bare names, "hi", "test" and a first unclear
+  message get a friendly English/Arabic question about hiring versus looking
+  for work, without pausing the chat. Only two consecutive unclear messages
+  cause an unclear-intent hand-off; a clear intent resets the durable count.
+  Complaints/anger, human requests, money/pricing, contracts and visa/residency
+  questions still produce an immediate hand-off mentioning Ahmad in #workers.
+  Hand-offs pause 24 hours. Media messages also go to a human.
 - A Business-app `message.echo` pauses automation for 12 hours. Echoes/status
   callbacks are never treated as new inbound triggers.
 - STOP (and the supported Arabic equivalents) stops automation indefinitely,
@@ -65,7 +91,7 @@ numbers, are used in API metadata.
 
 ## Persistence and deployment review
 
-Only these **three new private tables** are added:
+The foundation assistant uses these private tables:
 
 1. `employer_requests`: per-inbound intake snapshots, keeping previous facts
    for the next conversational turn.
@@ -74,6 +100,19 @@ Only these **three new private tables** are added:
 3. `whatsapp_agent_jobs`: durable incoming-message deduplication, claims and
    outcomes. A partial unique index permits only one processing job per chat
    across server instances. Final checks run again after inference.
+4. `whatsapp_agent_daily_usage`: one global call-counter row per Kuwait day.
+   Atomic row locks serialize reservations, so concurrent instances cannot
+   exceed the configured call cap. Cap notifications use a unique archive key.
+
+The clarification/cap update adds only the nullable
+`whatsapp_agent_chats.unclear_count integer DEFAULT 0` column and the new
+`whatsapp_agent_daily_usage` table. Existing pauses are not automatically
+cleared, and no existing messages, ads, accounts or counters are deleted.
+The first-chat language update additionally adds the nullable private
+`whatsapp_agent_chats.language_onboarding jsonb` column, retaining the awaiting
+state, bounded pending request and explicit-choice marker. The selected
+language uses the existing `language` column. All additions are development
+only until the owner republishes with the supported schema-only review.
 
 Two foreign keys point from the new tables to the existing message archive,
 with cascade cleanup of those dependent new rows. Five new indexes support
@@ -81,7 +120,9 @@ identity, pending work and intake lookups. No existing table/column/data was
 dropped, renamed, copied or changed to enable the agent. New drafts/sends are
 normal data inserts into the existing private archive.
 
-These tables were created **only in development**. The generic Drizzle preview
+The original agent tables were created in development before owner publication.
+The clarification/cap schema additions have been applied only in development.
+The original generic Drizzle preview
 included unrelated equivalent default rewrites; a filtered preview also tried
 to remove unrelated sequences. Neither preview was approved/executed. Only the
 reviewed three-table additions were applied to development; existing defaults
@@ -117,4 +158,44 @@ STOP, Slack hand-offs and existing-default preservation. It deletes only its
 own fixtures. No real Anthropic generations, WhatsApp sends or Slack alerts
 are used by these tests.
 
-Do not set `live` or publish until the owner reviews and explicitly says go.
+## Private pause reset
+
+`clearAgentPause(pool,{phone,business})` in
+`server/whatsapp/agent-admin.js` clears only the selected business/chat's
+hand-off pause and unclear count, invalidating old pending/in-flight jobs.
+It does not reset global usage, delete history, clear STOP or bypass the
+12-hour manual-echo takeover. It has no HTTP endpoint.
+
+In the actual target server environment, an authorised operator can run:
+
+```sh
+node scripts/whatsapp-agent-clear-pause.mjs --phone <international-number> --confirm-production
+```
+
+The workspace Shell uses the development DB, not the production DB. Do not
+copy production credentials into it. Production access through Agent SQL is
+read-only; after republishing, the owner can instead run the equivalent
+data-only transaction in the production SQL console, replacing both number
+placeholders below. This is not a schema migration:
+
+```sql
+BEGIN;
+UPDATE whatsapp_agent_jobs j
+SET status='skipped', reason='admin_pause_cleared',
+    claim_token=NULL, finished_at=now()
+FROM whatsapp_agent_chats c
+WHERE j.chat_key=c.chat_key
+  AND c.wa_id='<international-digits-without-plus>'
+  AND c.business_number='<business-E164-with-plus>'
+  AND j.status IN ('pending','processing');
+UPDATE whatsapp_agent_chats
+SET paused_until=NULL, pause_source_id=NULL, unclear_count=0, updated_at=now()
+WHERE wa_id='<international-digits-without-plus>'
+  AND business_number='<business-E164-with-plus>'
+RETURNING right(wa_id,4) AS phone_ending, paused_until, unclear_count, stopped;
+COMMIT;
+```
+
+Do not replay old messages after resetting; ask the tester to send a new
+message. Only the owner publishes these changes; do not activate live mode
+without separate approval.

@@ -6,6 +6,24 @@ export const MAX_AGENT_REPLIES = 10;
 export const HOURS = 3600000;
 export const requestFields = ["role","category","area","salary_min","salary_max","salary_range_text","start_date","nationality_visa_needs","company_name"];
 export const faqTopics = ["post","how","manage","contact","privacy","duration","scope","unknown"];
+export const handoffReasons = ["unclear","human_requested","angry","sensitive_topic","complaint","payment","pricing","contract","visa"];
+export function friendlyOpening(text) {
+  const value=String(text || "").trim().replace(/[!؟?.،,]+$/u,"").trim();
+  if (/^(?:hi|hey|hello|test|testing|salam|salaam|السلام عليكم|وعليكم السلام|مرحبا|مرحباً|هلا|أهلا|اهلا|اختبار|تجربة|صباح الخير|مساء الخير)$/iu.test(value)) return {name:""};
+  if (/\b(?:hiring|hire|work|worker|job|barista|cook|waiter|cleaner|need|looking)\b|موظف|عامل|عمل|وظيف|توظيف|باريستا|طباخ/iu.test(value)) return null;
+  if (CATEGORIES.some(category=>(category.titles || []).some(title=>title.toLowerCase()===value.toLowerCase()))) return null;
+  const intro=/^(?:my name is|i am|i'm|اسمي|أنا|انا|hi|hello|مرحبا|هلا)\s+(.+)$/iu.exec(value);
+  const name=intro?.[1] || value;
+  if ((intro || /^[A-Z]|\p{Script=Arabic}/u.test(name)) &&
+      /^[\p{L}'’-]{2,25}(?: [\p{L}'’-]{2,25})?$/u.test(name)) return {name};
+  return null;
+}
+export function clarifyingReply(lang,opening) {
+  const name=opening?.name ? plainText(opening.name,45) : "";
+  return lang==="ar"
+    ? `أهلاً${name?" "+name:""}! هل تبحث عن موظف، أم تبحث عن عمل؟`
+    : `Hi${name?" "+name:""}! Are you hiring someone, or looking for work?`;
+}
 export const agentChatKey = (business,phone,secret) => createHmac("sha256",secret).update(JSON.stringify(["serve-kuwait-agent",business,phone])).digest("hex");
 export const postingUrl = lang => `https://servekuwait.com/?post=seeking&lang=${lang === "ar" ? "ar" : "en"}`;
 export function languageFor(text, previous = "en") {
@@ -28,15 +46,15 @@ export function plainText(value,limit=700,redactNumbers=true) {
 export function preflight(text,type) {
   if (type !== "text" || !text?.trim()) return "non_text";
   if (/^(?:STOP|UNSUBSCRIBE|إيقاف|ايقاف|توقف|وقف)$/iu.test(text.trim())) return "stop";
-  if (text.length>4000) return "unclear";
-  if (/(?:\bhuman\b|\bahmad\b|\bahmed\b|speak to|talk to (?:someone|a person)|أحمد|احمد|شخص حقيقي|بشري|موظف الدعم)/iu.test(text)) return "human_requested";
+  if (/(?:\bhuman\b|speak to|talk to (?:someone|a person)|(?:want|need|talk|speak|contact|get|ask|call)(?:\s+\w+){0,3}\s+(?:ahmad|ahmed)\b|(?:كلم|أكلم|اكلم|أريد|اريد|ابي|أبي|تحدث|التحدث|تواصل)(?:\s+(?:مع|إلى|الى))?\s+(?:أحمد|احمد)|شخص حقيقي|بشري|موظف الدعم)/iu.test(text)) return "human_requested";
   if (/(?:\bangry\b|scam|fraud|complain|upset|bullshit|fuck|غاضب|زعلان|نصاب|احتيال|شكوى|شكوى)/iu.test(text)) return "angry";
   if (/(?:\bpay(?:ment)?\b|\bpric(?:e|ing)\b|\bfees?\b|\bcost\b|\bcontract\b|\bvisa\b|residen|iqama|transfer|رسوم|دفع|سعر|أسعار|اسعار|عقد|تأشيرة|فيزا|إقامة|اقامة|تحويل|تنازل|كفيل)/iu.test(text)) return "sensitive_topic";
+  if (text.length>4000) return "unclear";
   return "";
 }
 export function validateDecision(value,lang) {
   if (!value || !["employer","worker","other"].includes(value.classification) ||
-      value.language!==lang || !["intake","worker_help","decline","handoff"].includes(value.action) ||
+      value.language!==lang || !["intake","worker_help","decline","handoff","clarify"].includes(value.action) ||
       !faqTopics.includes(value.faq) || typeof value.summary!=="string" || value.summary.length>1500 ||
       !value.request || typeof value.request!=="object" || Array.isArray(value.request)) throw Error("invalid_agent_decision");
   const result={};
@@ -57,7 +75,9 @@ export function validateDecision(value,lang) {
   if (result.salary_min!=null && result.salary_max!=null && result.salary_min>result.salary_max) throw Error("invalid_agent_decision");
   if (value.action==="intake" && value.classification!=="employer") throw Error("invalid_agent_decision");
   if (value.action==="worker_help" && value.classification!=="worker") throw Error("invalid_agent_decision");
-  return {...value,summary:plainText(value.summary,500),request:result};
+  const handoffReason=value.handoff_reason ?? "unclear";
+  if(!handoffReasons.includes(handoffReason)) throw Error("invalid_agent_decision");
+  return {...value,handoff_reason:handoffReason,summary:plainText(value.summary,500),request:result};
 }
 export function mergeRequest(previous={}, current={}) {
   return Object.fromEntries(requestFields.map(key=>[key,current[key]??previous[key]??null]));

@@ -9,6 +9,7 @@ import {createWhatsAppSender} from "../server/whatsapp/sender.js";
 import {normalizeTelnyxEvents} from "../server/whatsapp/telnyx.js";
 import {cloudConfig} from "../server/whatsapp/protocol.js";
 import {createWhatsAppCloud} from "../server/whatsapp/index.js";
+import {languageChoice,languageWelcome} from "../server/whatsapp/agent-onboarding.js";
 import {slackAlertPayload} from "../server/whatsapp/slack.js";
 import {requestFields,agentChatKey,dayStart,HOURS,preflight,validateDecision,matchingReply,plainText,
   agentText,mergeRequest,missingField} from "../server/whatsapp/agent-policy.js";
@@ -22,17 +23,23 @@ const decision=(overrides={})=>({classification:"worker",language:"en",action:"w
   faq:"post",summary:"A worker wants to post a free ad.",request:empty(),...overrides});
 const inbound=(overrides={})=>({inbound_id:randomUUID(),chat_key:agentChatKey(business,phone,"synthetic-ledger"),
   claim_token:randomUUID(),wa_id:phone,type:"text",text:"I am looking for barista work",...overrides});
-function fixture({mode="shadow",value=decision(),state={},blocked="",sendEnabled=true,failSend=false}={}) {
-  const calls={ai:[],reserves:[],finishes:[],drafts:[],sends:[],stops:[],slack:0,failures:[]},seen=new Set();
+function fixture({mode="shadow",value=decision(),state={},blocked="",sendEnabled=true,failSend=false,budgetOpen=true,slots=200}={}) {
+  const calls={ai:[],reserves:[],finishes:[],drafts:[],sends:[],stops:[],slack:0,failures:[],apiReservations:0},seen=new Set();
+  const chat={language:"en",unclear_count:0,...state.chat};
   const store={
-    async snapshot(){return {chat:{language:"en"},count:0,previous:{},history:[],...state};},
+    async snapshot(){return {hasAgentReply:true,count:0,previous:{},history:[],...state,chat:{...chat}};},
+    async agentBudget(){return budgetOpen;},
+    async takeAnthropicCall(){calls.apiReservations++;return slots-->0;},
     async workers(){return [];},
     async reserve(row,args){
       calls.reserves.push(args);
       if(blocked)return {reason:blocked};
       if(seen.has(row.inbound_id))return {reason:"duplicate"};
       seen.add(row.inbound_id);
-      return {id:randomUUID(),text:args.reply,canSend:true};
+      chat.unclear_count=args.unclearCount;
+      chat.language=args.decision.language;
+      if(args.onboarding!==undefined)chat.language_onboarding=args.onboarding;
+      return {id:randomUUID(),text:args.reply,canSend:args.reply!==null};
     },
     async maySend(){return blocked;},
     async finish(row,status,reason){calls.finishes.push({status,reason});},
@@ -55,6 +62,9 @@ test("agent defaults to shadow and invalid modes fail closed; phone OTP stays un
   assert.equal(agentConfig({WHATSAPP_AGENT_MODE:"LIVE"}).mode,"off");
   assert.equal(agentConfig({}).model,"claude-sonnet-5-5");
   assert.equal(cloudConfig({WHATSAPP_AGENT_MODE:"live"}).sendEnabled,false);
+  assert.equal(agentConfig({}).dailyCap,200);
+  assert.equal(agentConfig({WHATSAPP_AGENT_DAILY_CAP:"5"}).dailyCap,5);
+  assert.equal(agentConfig({WHATSAPP_AGENT_DAILY_CAP:"nope"}).dailyCap,0);
 });
 test("Kuwait daily boundary is midnight UTC+3 and chat identifiers are keyed opaque hashes",()=>{
   assert.equal(dayStart(new Date("2026-12-05T20:59:59Z")).toISOString(),"2026-12-04T21:00:00.000Z");
@@ -111,7 +121,7 @@ for(const language of ["en","ar"]){
     assert.equal(f.calls.sends.length,0);
     assert.equal(f.calls.reserves[0].mode,"shadow");
     assert.ok(f.calls.reserves[0].reply.endsWith(`https://servekuwait.com/?post=seeking&lang=${language}`));
-    assert.equal(f.calls.slack,1);
+    assert.ok(f.calls.slack>=1);
   });
 }
 test("employer intake merges prior facts and asks the next missing required field",async()=>{
@@ -160,7 +170,8 @@ test("out-of-scope intents receive only a fixed hiring-topic decline, never mode
 });
 test("human, anger, money, contracts and visa topics force hand-off regardless of the model",async()=>{
   for(const text of ["I want a human","I am angry","What is the price?","Help with a contract",
-    "Visa transfer question","أريد التحدث إلى أحمد","كم الرسوم","عندي سؤال عن الإقامة"]){
+    "Visa transfer question","أريد التحدث إلى أحمد","كم الرسوم","عندي سؤال عن الإقامة",
+    "x".repeat(4100)+" human please"]){
     const f=fixture({value:decision({language:/\p{Script=Arabic}/u.test(text)?"ar":"en",action:"decline"})});
     await f.agent.process(inbound({text}));
     assert.ok(f.calls.reserves[0].handoffReason);
@@ -168,14 +179,139 @@ test("human, anger, money, contracts and visa topics force hand-off regardless o
     assert.equal(f.calls.sends.length,0);
   }
 });
-test("unknown intent and invalid AI responses fall back to a human without exposing model errors",async()=>{
-  for(const value of [decision({classification:"other",action:"handoff"}),{bad:"model output"},
+test("invalid AI responses fall back to a human without exposing model errors",async()=>{
+  for(const value of [{bad:"model output"},
     ()=>{throw Error("secret from provider");}]){
     const f=fixture({value});
     await f.agent.process(inbound());
     assert.ok(f.calls.reserves[0].handoffReason);
     assert.doesNotMatch(JSON.stringify(f.calls.reserves),/secret from provider/);
   }
+});
+test("existing chats get friendly clarification for names/greetings without Anthropic or a pause",async()=>{
+  for(const [text,language,name] of [["Abdulwahab","en","Abdulwahab"],["hi","en",""],["test","en",""],
+    ["my name is Abdulwahab","en","Abdulwahab"],["Ahmad","en","Ahmad"],["اسمي أحمد","ar","أحمد"],
+    ["عبدالوهاب","ar","عبدالوهاب"],["مرحبا","ar",""]]){
+    const f=fixture({mode:"live"});
+    await f.agent.process(inbound({text}));
+    assert.equal(f.calls.ai.length,0);assert.equal(f.calls.apiReservations,0);
+    assert.equal(f.calls.reserves[0].handoffReason,null);
+    assert.equal(f.calls.reserves[0].unclearCount,1);
+    assert.equal(f.calls.sends.length,1);
+    assert.match(f.calls.reserves[0].reply,language==="ar"?/هل تبحث عن موظف، أم تبحث عن عمل/:/Are you hiring someone/);
+    if(name)assert.ok(f.calls.reserves[0].reply.includes(name));
+  }
+});
+test("new chats get a bilingual welcome, not an unclear-intent pause or a model-generated response",async()=>{
+  for(const text of ["Abdulwahab","hi","مرحبا"]){
+    const f=fixture({mode:"live",state:{hasAgentReply:false}});
+    await f.agent.process(inbound({text}));
+    assert.equal(f.calls.sends[0].text,languageWelcome);
+    assert.equal(f.calls.ai.length,0);
+    assert.equal(f.calls.reserves[0].unclearCount,0);
+    assert.equal(f.calls.reserves[0].handoffReason,null);
+    assert.equal(f.calls.reserves[0].onboarding.awaiting,true);
+  }
+});
+test("all requested English/Arabic word and digit selections are accepted",()=>{
+  for(const text of ["English","english","1","١"])assert.equal(languageChoice(text),"en");
+  for(const text of ["عربي","Arabic","arabic","2","٢"])assert.equal(languageChoice(text),"ar");
+  assert.equal(languageChoice("Looking for a barista"),null);
+});
+test("a clear opening request is saved then resumed in the chosen language, not replaced by its number",async()=>{
+  const f=fixture({state:{hasAgentReply:false},value:input=>decision({classification:"employer",action:"intake",
+    language:input.language,request:{...empty(),role:"Barista",category:"cafe"}})});
+  await f.agent.process(inbound({text:"Looking for a barista"}));
+  assert.equal(f.calls.reserves[0].reply,languageWelcome);
+  assert.equal(f.calls.reserves[0].onboarding.pending,"Looking for a barista");
+  await f.agent.process(inbound({text:"٢"}));
+  assert.equal(f.calls.ai.at(-1).text,"Looking for a barista");
+  assert.equal(f.calls.ai.at(-1).language,"ar");
+  assert.equal(f.calls.reserves.at(-1).decision.language,"ar");
+  assert.equal(f.calls.reserves.at(-1).onboarding.chosen,true);
+  assert.equal(f.calls.reserves.at(-1).onboarding.pending,null);
+  assert.equal(f.calls.reserves.at(-1).reply,agentText("ar","area"));
+  await f.agent.process(inbound({text:"Salmiya"}));
+  assert.equal(f.calls.reserves.at(-1).decision.language,"ar","English input must not change an explicitly chosen Arabic language.");
+});
+test("selection after a greeting asks about hiring/work in the selected language without consuming unclear turns",async()=>{
+  for(const choice of ["English","1","١","Arabic","عربي","2","٢"]){
+    const f=fixture({state:{hasAgentReply:false}});
+    await f.agent.process(inbound({text:"hi"}));
+    await f.agent.process(inbound({text:choice}));
+    const reply=f.calls.reserves.at(-1);
+    assert.equal(reply.decision.language,languageChoice(choice));
+    assert.equal(reply.unclearCount,0);
+    assert.equal(reply.handoffReason,null);
+    assert.equal(f.calls.ai.length,0);
+  }
+});
+test("invalid language replies repeat the picker and keep the original request",async()=>{
+  const f=fixture({state:{hasAgentReply:false},value:decision({classification:"employer",action:"intake"})});
+  await f.agent.process(inbound({text:"Looking for a barista"}));
+  await f.agent.process(inbound({text:"not sure which button"}));
+  assert.equal(f.calls.reserves.at(-1).reply,languageWelcome);
+  assert.ok(f.calls.reserves.at(-1).onboarding.pending.startsWith("Looking for a barista"));
+  assert.equal(f.calls.reserves.at(-1).handoffReason,null);
+});
+test("new-chat safety requests bypass the welcome, including model-detected complaints",async()=>{
+  for(const text of ["visa question","Please get a human","I am angry","What is the price?","contract question"]){
+    const f=fixture({state:{hasAgentReply:false}});
+    await f.agent.process(inbound({text}));
+    assert.ok(f.calls.reserves[0].handoffReason);
+    assert.notEqual(f.calls.reserves[0].reply,languageWelcome);
+    assert.equal(f.calls.reserves[0].onboarding,undefined);
+  }
+  const f=fixture({state:{hasAgentReply:false},value:decision({action:"handoff",handoff_reason:"complaint",
+    summary:"Complaint about response delays"})});
+  await f.agent.process(inbound({text:"Your service really let me down"}));
+  assert.equal(f.calls.reserves[0].handoffReason,"complaint");
+  assert.equal(f.calls.reserves[0].decision.summary,"Complaint about response delays");
+  assert.notEqual(f.calls.reserves[0].reply,languageWelcome);
+});
+test("two consecutive unclear messages hand off, while a clear hiring message resets the streak",async()=>{
+  const f=fixture({value:decision({classification:"other",action:"handoff",handoff_reason:"unclear"})});
+  await f.agent.process(inbound({text:"???"}));
+  assert.equal(f.calls.reserves[0].handoffReason,null);
+  await f.agent.process(inbound({text:"not sure what I want"}));
+  assert.equal(f.calls.reserves[1].handoffReason,"unclear");
+  assert.equal(f.calls.reserves[1].unclearCount,2);
+  const hiring=fixture({value:decision({classification:"employer",action:"intake",request:{...empty(),role:"Barista",category:"cafe"}})});
+  await hiring.agent.process(inbound({text:"Abdulwahab"}));
+  await hiring.agent.process(inbound({text:"Looking for a barista"}));
+  assert.equal(hiring.calls.reserves[1].handoffReason,null);
+  assert.equal(hiring.calls.reserves[1].unclearCount,0);
+  assert.equal(hiring.calls.reserves[1].request.role,"Barista");
+  assert.equal(hiring.calls.ai.length,1);
+});
+test("semantic complaints still hand off immediately on the first message",async()=>{
+  const f=fixture({value:decision({action:"handoff",handoff_reason:"complaint"})});
+  await f.agent.process(inbound({text:"Your service really let me down"}));
+  assert.equal(f.calls.reserves[0].handoffReason,"complaint");
+});
+test("exhausted global budget goes quiet, including greetings, without invoking Anthropic",async()=>{
+  for(const text of ["Abdulwahab","Looking for a barista"]){
+    const f=fixture({mode:"live",budgetOpen:false});
+    await f.agent.process(inbound({text}));
+    assert.equal(f.calls.ai.length,0);assert.equal(f.calls.sends.length,0);
+    assert.equal(f.calls.reserves.length,0);
+    assert.equal(f.calls.finishes[0].reason,"global_daily_cap");
+  }
+});
+test("a concurrent budget reservation loss is quiet, not an unclear-intent hand-off",async()=>{
+  const f=fixture({mode:"live",slots:0});
+  await f.agent.process(inbound());
+  assert.equal(f.calls.apiReservations,1);assert.equal(f.calls.ai.length,0);
+  assert.equal(f.calls.reserves.length,0);
+  assert.equal(f.calls.finishes[0].reason,"global_daily_cap");
+});
+test("global cap still alerts humans for urgent safety topics, without any automatic reply",async()=>{
+  const f=fixture({mode:"live",budgetOpen:false});
+  await f.agent.process(inbound({text:"I want a human"}));
+  assert.equal(f.calls.reserves[0].reply,null);
+  assert.equal(f.calls.reserves[0].handoffReason,"human_requested");
+  assert.equal(f.calls.ai.length,0);
+  assert.equal(f.calls.sends.length,0);
 });
 test("volunteered employer visa needs are saved, but matching is replaced by a mandatory hand-off",async()=>{
   const f=fixture({value:decision({classification:"employer",action:"intake",request:{

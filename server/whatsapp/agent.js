@@ -1,14 +1,25 @@
 import { agentConfig } from "./agent-config.js";
 import { createAgentStore } from "./agent-store.js";
 import { createAnthropicClient } from "./anthropic-client.js";
+import { languagePlan, languageWelcome, languageChoice } from "./agent-onboarding.js";
 import { MAX_AGENT_REPLIES, languageFor, preflight, validateDecision, mergeRequest,
-  missingField, agentText, postingUrl, matchingReply, plainText } from "./agent-policy.js";
+  missingField, agentText, postingUrl, matchingReply, plainText, friendlyOpening, clarifyingReply } from "./agent-policy.js";
+
+class DailyCapReached extends Error {}
 
 export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthropic,sender,kickSlack=()=>{}}) {
   const enabled=cloud.enabled && cloud.provider==="telnyx" && config.mode!=="off";
   store ||= createAgentStore(pool,{business:cloud.telnyxFrom,secret:cloud.ledgerSecret});
   anthropic ||= createAnthropicClient({config});
   let running=null,timer,stopped=false,reportedSchema=false;
+  async function decide(input) {
+    if(config.apiKey) {
+      const allowed=await store.takeAnthropicCall(config.dailyCap);
+      kickSlack();
+      if(!allowed)throw new DailyCapReached();
+    }
+    return anthropic.decide(input);
+  }
   async function process(row) {
     if(!enabled || stopped)return;
     try {
@@ -17,40 +28,102 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       }
       const state=await store.snapshot(row);
       if (state.reason) {await store.finish(row,"skipped",state.reason);return;}
-      const lang=languageFor(row.text,state.chat?.language);
+      const plan=languagePlan(state,row.text);
+      let lang=plan.language || languageFor(row.text,state.chat?.language);
       const forced=preflight(row.text,row.type);
+      const safetyForced=forced && forced!=="unclear";
       if (state.count>=MAX_AGENT_REPLIES && !forced) {
         await store.finish(row,"skipped","daily_limit");return;
       }
-      let decision,reason=forced;
+      let quietForCap=!(await store.agentBudget(config.dailyCap));
+      if(quietForCap){
+        kickSlack();
+        if(!forced || forced==="unclear"){
+          await store.finish(row,"skipped","global_daily_cap");return;
+        }
+      }
+      const text=plan.kind==="selected"?plan.text:row.text;
+      const opening=!forced?friendlyOpening(text):null;
+      let decision,reason=forced,replyOverride=null,onboarding;
+      // Before a new chat's first welcome, classify non-greeting text only to
+      // catch semantic safety topics. Normal intake waits for language choice.
+      if(!safetyForced && plan.kind==="welcome"){
+        if(!forced && !opening && !languageChoice(row.text)){
+          try{
+            decision=validateDecision(await decide({text:plainText(row.text,4000,false),language:lang,
+              history:state.history,previous:state.previous,chatKey:row.chat_key}),lang);
+            if(decision.handoff_reason!=="unclear")reason=decision.handoff_reason;
+          }catch(error){
+            if(error instanceof DailyCapReached){await store.finish(row,"skipped","global_daily_cap");return;}
+            reason="ai_unavailable";
+          }
+        }
+        if(!reason || reason==="unclear"){
+          reason="";
+          onboarding=plan.update;
+          replyOverride=languageWelcome;
+          decision={classification:state.chat?.classification || "other",language:lang,action:"clarify",faq:"unknown",
+            summary:"New chat: ask for English or Arabic before continuing.",request:{}};
+        }
+      } else if(!forced && plan.kind==="selected"){
+        onboarding=plan.update;
+        if(!text){
+          replyOverride=clarifyingReply(lang);
+          decision={classification:state.chat?.classification || "other",language:lang,action:"clarify",faq:"unknown",
+            summary:"Language selected; ask whether hiring or looking for work.",request:{}};
+        }
+      }
       // Fixed safety decisions never depend on model cooperation. No images,
       // voice files or arbitrary tools are sent to Anthropic.
-      if (forced) {
+      if(replyOverride!==null){
+        // Deterministic onboarding consumes no extra model call.
+      } else if(reason && !forced){
+        decision={...(decision || {classification:state.chat?.classification || "other",language:lang,faq:"unknown",
+          summary:`Human review needed before language onboarding. ${plainText(row.text,350)}`,request:{}}),
+          action:"handoff"};
+      } else if (forced) {
         decision={classification:state.chat?.classification || "other",language:lang,action:"handoff",faq:"unknown",
           summary:`Needs a human: ${forced}. ${plainText(row.text,350)}`,request:{}};
         // Extract volunteered employer requirements, including visa needs,
         // but keep the mandatory hand-off regardless of the model's action.
-        if(forced==="sensitive_topic" && state.count<MAX_AGENT_REPLIES){
+        if(forced==="sensitive_topic" && state.count<MAX_AGENT_REPLIES && !quietForCap){
           try{
-            const parsed=validateDecision(await anthropic.decide({text:plainText(row.text,4000,false),
+            const parsed=validateDecision(await decide({text:plainText(row.text,4000,false),
               language:lang,history:state.history,previous:state.previous,chatKey:row.chat_key}),lang);
             decision={...parsed,action:"handoff",summary:decision.summary};
-          }catch{ /* The safety hand-off is independent of model availability. */ }
+          }catch(error){
+            if(error instanceof DailyCapReached)quietForCap=true;
+            // Mandatory safety hand-off is independent of model availability.
+          }
         }
+      } else if(opening){
+        reason="unclear";
+        decision={classification:state.chat?.classification || "other",language:lang,action:"clarify",faq:"unknown",
+          summary:"Greeting or introduction; ask whether hiring or looking for work.",request:{}};
       } else {
         try {
-          decision=validateDecision(await anthropic.decide({text:plainText(row.text,4000,false),language:lang,
+          decision=validateDecision(await decide({text:plainText(text,4000,false),language:lang,
             history:state.history,previous:state.previous,chatKey:row.chat_key}),lang);
-          if (decision.action==="handoff" || (decision.action==="worker_help" && decision.faq==="unknown")) reason="unclear";
-        } catch {
+          if(decision.handoff_reason!=="unclear" || decision.action==="handoff")reason=decision.handoff_reason;
+          else if(decision.action==="clarify" || (decision.action==="worker_help" && decision.faq==="unknown"))reason="unclear";
+        } catch(error) {
+          if(error instanceof DailyCapReached){
+            await store.finish(row,"skipped","global_daily_cap");return;
+          }
           reason="ai_unavailable";
           decision={classification:state.chat?.classification || "other",language:lang,action:"handoff",faq:"unknown",
-            summary:`AI unavailable; human review needed. ${plainText(row.text,350)}`,request:{}};
+            summary:`AI unavailable; human review needed. ${plainText(text,350)}`,request:{}};
         }
       }
       const request=mergeRequest(state.previous,decision.request);
+      if(replyOverride===null && !reason && !["decline","intake","worker_help"].includes(decision.action))reason="unclear";
+      const unclearCount=replyOverride!==null?0:reason==="unclear"?(state.chat?.unclear_count || 0)+1:0;
       let reply;
-      if (reason) reply=agentText(lang,"handoff");
+      if(replyOverride!==null)reply=replyOverride;
+      else if(reason==="unclear" && unclearCount<2){
+        reason="";
+        reply=clarifyingReply(lang,opening);
+      } else if (reason) reply=agentText(lang,"handoff");
       else if (decision.action==="decline") reply=agentText(lang,"decline");
       else if (decision.classification==="employer" && decision.action==="intake") {
         const missing=missingField(request);
@@ -58,8 +131,9 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       } else if (decision.classification==="worker" && decision.action==="worker_help") {
         reply=agentText(lang,decision.faq)+"\n"+postingUrl(lang);
       } else {reason="unclear";reply=agentText(lang,"handoff");}
+      if(quietForCap)reply=null;
       const deliveryMode=config.mode==="live" && !cloud.sendEnabled ? "shadow" : config.mode;
-      const draft=await store.reserve(row,{reply,decision,request,mode:deliveryMode,handoffReason:reason || null});
+      const draft=await store.reserve(row,{reply,decision,request,mode:deliveryMode,handoffReason:reason || null,unclearCount,onboarding});
       if (draft.reason) {await store.finish(row,"skipped",draft.reason);return;}
       kickSlack();
       if (deliveryMode==="shadow" || !draft.canSend) {

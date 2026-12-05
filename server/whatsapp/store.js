@@ -69,7 +69,7 @@ export function createWhatsAppStore(pool) {
     },
     async claimAlert() {
       const result = await pool.query(`with candidate as (
-        select id from whatsapp_messages where ((direction='in' and type='text') or (direction='out' and type='agent_draft'))
+        select id from whatsapp_messages where ((direction='in' and type='text') or (direction='out' and type in ('agent_draft','agent_notice')))
         and (slack_alert_state='pending' or (slack_alert_state='sending' and slack_claimed_at<now()-interval '2 minutes'))
         and (slack_next_attempt_at is null or slack_next_attempt_at<=now())
         order by created_at,id for update skip locked limit 1

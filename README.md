@@ -48,7 +48,13 @@ The optional WhatsApp hiring assistant is documented in
 `ANTHROPIC_API_KEY` with `claude-sonnet-5-5` and defaults to
 `WHATSAPP_AGENT_MODE=shadow`: drafts appear privately in #workers, without
 WhatsApp sends. `off|shadow|live` are supported; live still requires the
-existing send kill switch. Three new private tables are additive-only.
+existing send kill switch. `WHATSAPP_AGENT_DAILY_CAP` defaults to 200 model
+calls globally per Kuwait day, with one Slack cap notice. First unclear
+messages get a friendly clarification; only a second consecutive unclear
+message pauses the chat. New chats first get a bilingual language picker;
+the opening request is saved and resumed after selection, and the chosen
+language persists. Safety hand-offs bypass the picker. Private storage
+changes are additive-only.
 Run `npm run test:whatsapp-agent` against a confirmed development DB, with
 the preview worker stopped. Publishing/live activation needs owner review.
 

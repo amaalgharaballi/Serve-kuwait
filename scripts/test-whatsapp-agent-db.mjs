@@ -12,6 +12,8 @@ import {createWhatsAppSender} from "../server/whatsapp/sender.js";
 import {createSlackAlerts} from "../server/whatsapp/slack.js";
 import {agentConfig} from "../server/whatsapp/agent-config.js";
 import {agentChatKey,HOURS,requestFields} from "../server/whatsapp/agent-policy.js";
+import {createAgentBudget,usageDayFor} from "../server/whatsapp/agent-budget.js";
+import {clearAgentPause} from "../server/whatsapp/agent-admin.js";
 
 assert.match(process.env.REPLIT_DEV_DATABASE_OID || "",/^\d+$/,"Confirm the development DB OID first.");
 assert.notEqual(process.env.NODE_ENV,"production","Never run against production.");
@@ -20,7 +22,9 @@ const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});
 const digits=String(Math.floor(Math.random()*899999)+100000);
 const phone="96551"+digits,secondPhone="96552"+digits,business="+96553"+digits;
 const thirdPhone="96554"+digits;
-const phones=[phone,secondPhone,thirdPhone],secret=randomUUID(),account=randomUUID();
+const fourthPhone="96555"+digits;
+const fifthPhone="96556"+digits;
+const phones=[phone,secondPhone,thirdPhone,fourthPhone,fifthPhone],secret=randomUUID(),account=randomUUID();
 const config={...cloudConfig({WHATSAPP_CLOUD_ENABLED:"true",WHATSAPP_SEND_ENABLED:"true",
   TELNYX_API_KEY:"synthetic-token-only",SESSION_SECRET:secret,TELNYX_WHATSAPP_FROM:business}),
   telnyxProfileId:"40000000-0000-4000-8000-000000000001"};
@@ -29,10 +33,16 @@ const baseline=new Date();let clock=new Date(+baseline);
 const now=()=>new Date(+clock);
 const messages=createWhatsAppStore(pool);
 const store=createAgentStore(pool,{business,secret,now});
+const originalSnapshot=store.snapshot;
+store.snapshot=async row=>({...await originalSnapshot(row),hasAgentReply:true});
+// These fixture flows exercise per-chat behaviour; global-budget concurrency is
+// tested separately on an isolated future day, never the owner's current budget.
+store.agentBudget=async()=>true;
+store.takeAnthropicCall=async()=>true;
 const empty=()=>Object.fromEntries(requestFields.map(key=>[key,null]));
 const baseDecision={classification:"worker",language:"en",action:"worker_help",faq:"post",
   summary:"Worker wants to post a free ad",request:empty()};
-let ownsFixtures=false,aiCalls=0,sends=0,providerRows=[],slackPayloads=[];
+let ownsFixtures=false,aiCalls=0,sends=0,slackPayloads=[],ownedBudgetDays=[];
 const sender=createWhatsAppSender({config,store:messages,now,fetchImpl:async(url,options)=>{
   assert.equal(url,"https://api.telnyx.com/v2/messages/whatsapp");
   const body=JSON.parse(options.body);
@@ -54,9 +64,9 @@ async function archive(raw){
   return (await pool.query("select id as inbound_id,wa_id,text,type,raw,created_at from whatsapp_messages where event_key=$1",
     [events[0].archiveKey])).rows[0];
 }
-function bot(mode,decide=()=>baseDecision){
+function bot(mode,decide=()=>baseDecision,agentStore=store){
   return createWhatsAppAgent({pool,cloud:config,config:agentConfig({WHATSAPP_AGENT_MODE:mode,ANTHROPIC_API_KEY:"synthetic"}),
-    store,sender,anthropic:{async decide(input){aiCalls++;return decide(input);}}});
+    store:agentStore,sender,anthropic:{async decide(input){aiCalls++;return decide(input);}}});
 }
 try{
   assert.equal((await pool.query("select oid::text from pg_database where datname=current_database()")).rows[0].oid,
@@ -178,31 +188,132 @@ try{
   assert.equal((await pool.query("select 1 from whatsapp_messages where wa_id=$1 and type='agent_draft'",[thirdPhone])).rowCount,0);
   console.log("PASS a committed human echo during inference prevents both drafting and sending.");
 
+  await archive(payload(fourthPhone,"message.received","Abdulwahab"));
+  const beforeGreeting=aiCalls;
+  await bot("shadow",()=>{assert.fail("A name should not call Anthropic.");}).kick();
+  let introChat=(await pool.query("select * from whatsapp_agent_chats where chat_key=$1",[chatKeys[3]])).rows[0];
+  assert.equal(introChat.unclear_count,1);assert.equal(introChat.paused_until,null);
+  assert.equal(aiCalls,beforeGreeting);
+  const restartedStore=createAgentStore(pool,{business,secret,now});
+  const restartedSnapshot=restartedStore.snapshot;
+  restartedStore.snapshot=async row=>({...await restartedSnapshot(row),hasAgentReply:true});
+  restartedStore.agentBudget=async()=>true;restartedStore.takeAnthropicCall=async()=>true;
+  const hiringBot=bot("shadow",()=>({...baseDecision,classification:"employer",action:"intake",request}),restartedStore);
+  await archive(payload(fourthPhone,"message.received","Looking for a barista"));
+  await hiringBot.kick();
+  introChat=(await pool.query("select * from whatsapp_agent_chats where chat_key=$1",[chatKeys[3]])).rows[0];
+  assert.equal(introChat.unclear_count,0);assert.equal(introChat.paused_until,null);
+  const unclearBot=bot("shadow",()=>({...baseDecision,classification:"other",action:"handoff",handoff_reason:"unclear"}));
+  await archive(payload(fourthPhone,"message.received","???"));await unclearBot.kick();
+  assert.equal((await pool.query("select paused_until from whatsapp_agent_chats where chat_key=$1",[chatKeys[3]])).rows[0].paused_until,null);
+  await archive(payload(fourthPhone,"message.received","still not sure what to do"));await unclearBot.kick();
+  assert.ok((await pool.query("select paused_until from whatsapp_agent_chats where chat_key=$1",[chatKeys[3]])).rows[0].paused_until);
+  const stale=await archive(payload(fourthPhone,"message.received","Looking for a barista"));await store.enqueue();
+  const reset=await clearAgentPause(pool,{phone:fourthPhone,business,now:now()});
+  assert.equal(reset.found,true);assert.equal(reset.stopped,false);
+  assert.equal((await pool.query("select reason from whatsapp_agent_jobs where inbound_id=$1",[stale.inbound_id])).rows[0].reason,"admin_pause_cleared");
+  await archive(payload(fourthPhone,"message.received","Looking for a barista"));await hiringBot.kick();
+  assert.equal((await pool.query("select unclear_count from whatsapp_agent_chats where chat_key=$1",[chatKeys[3]])).rows[0].unclear_count,0);
+  const stoppedReset=await clearAgentPause(pool,{phone:secondPhone,business,now:now()});
+  assert.equal(stoppedReset.stopped,true);
+  assert.equal(await messages.hasOptIn(secondPhone),false);
+  await clearAgentPause(pool,{phone,business,now:now()});
+  assert.equal((await store.snapshot(checkRow)).reason,"human_takeover");
+  console.log("PASS greeting → hiring survives a restart; two unclear messages pause; private reset preserves STOP and manual takeover.");
+
+  const onboardingStore=createAgentStore(pool,{business,secret,now});
+  onboardingStore.agentBudget=async()=>true;onboardingStore.takeAnthropicCall=async()=>true;
+  const originalRequest="Looking for a barista";
+  const openingEvent=payload(fifthPhone,"message.received",originalRequest);
+  await archive(openingEvent);
+  const classifyInput=[];
+  const classifier=input=>{
+    classifyInput.push(input);
+    return {...baseDecision,classification:"employer",action:"intake",request,language:input.language};
+  };
+  await bot("shadow",classifier,onboardingStore).kick();
+  let languageChat=(await pool.query("select * from whatsapp_agent_chats where chat_key=$1",[chatKeys[4]])).rows[0];
+  assert.equal(languageChat.language_onboarding.awaiting,true);
+  assert.equal(languageChat.language_onboarding.pending,originalRequest);
+  const welcome=(await pool.query("select text from whatsapp_messages where wa_id=$1 and type='agent_draft'",[fifthPhone])).rows;
+  assert.equal(welcome.length,1);
+  assert.equal(welcome[0].text,"Welcome to Serve Kuwait! Reply 1 for English / أرسل ٢ للعربية");
+  await archive({...openingEvent,data:{...openingEvent.data,id:randomUUID()}});
+  await bot("shadow",classifier,onboardingStore).kick();
+  assert.equal((await pool.query("select 1 from whatsapp_messages where wa_id=$1 and type='agent_draft'",[fifthPhone])).rowCount,1);
+  const afterRestart=createAgentStore(pool,{business,secret,now});
+  afterRestart.agentBudget=async()=>true;afterRestart.takeAnthropicCall=async()=>true;
+  await archive(payload(fifthPhone,"message.received","٢"));
+  await bot("shadow",classifier,afterRestart).kick();
+  assert.equal(classifyInput.at(-1).text,originalRequest);
+  assert.equal(classifyInput.at(-1).language,"ar");
+  languageChat=(await pool.query("select * from whatsapp_agent_chats where chat_key=$1",[chatKeys[4]])).rows[0];
+  assert.equal(languageChat.language,"ar");assert.equal(languageChat.language_onboarding.chosen,true);
+  assert.equal(languageChat.language_onboarding.pending,null);
+  await archive(payload(fifthPhone,"message.received","Can you help with my ad?"));
+  await bot("shadow",input=>({...baseDecision,language:input.language}),afterRestart).kick();
+  assert.equal((await pool.query("select language from whatsapp_agent_chats where chat_key=$1",[chatKeys[4]])).rows[0].language,"ar");
+  console.log("PASS new-chat welcome dedup, saved opening request, language selection across restart and persistent language.");
+
+  // Isolate global counters from the owner's real current-day usage.
+  let budgetClock=new Date(Date.UTC(3000+Number.parseInt(account.slice(0,3),16),0,2,0));
+  const budgetDay=usageDayFor(budgetClock);
+  assert.equal((await pool.query("select 1 from whatsapp_agent_daily_usage where usage_day=$1",[budgetDay])).rowCount,0);
+  ownedBudgetDays.push(budgetDay);
+  const cap=createAgentBudget(pool,{now:()=>new Date(+budgetClock)});
+  const reservations=await Promise.all(Array.from({length:12},()=>cap.take(3)));
+  assert.equal(reservations.filter(Boolean).length,3);
+  assert.equal((await pool.query("select calls from whatsapp_agent_daily_usage where usage_day=$1",[budgetDay])).rows[0].calls,3);
+  await Promise.all([cap.available(3),cap.take(3),cap.available(3)]);
+  assert.equal((await pool.query("select 1 from whatsapp_messages where event_key=$1",[`agent-daily-cap:${budgetDay}`])).rowCount,1);
+  budgetClock=new Date(+budgetClock+24*HOURS);
+  const tomorrow=usageDayFor(budgetClock);
+  assert.equal((await pool.query("select 1 from whatsapp_agent_daily_usage where usage_day=$1",[tomorrow])).rowCount,0);
+  ownedBudgetDays.push(tomorrow);
+  assert.equal(await cap.take(3),true);
+  budgetClock=new Date(+budgetClock+24*HOURS);
+  const zeroDay=usageDayFor(budgetClock);
+  assert.equal((await pool.query("select 1 from whatsapp_agent_daily_usage where usage_day=$1",[zeroDay])).rowCount,0);
+  ownedBudgetDays.push(zeroDay);
+  assert.equal(await cap.take(0),false);
+  console.log("PASS global concurrent Anthropic cap, one queued notice per day, midnight reset and cap zero.");
+
   // The existing durable Slack queue also handles drafts. No real webhook.
   const scopedMessages={...messages,async claimAlert(){
     return (await pool.query(`with candidate as (
-      select id from whatsapp_messages where wa_id=any($1::text[])
+      select id from whatsapp_messages where (wa_id=any($1::text[]) or event_key=any($2::text[]))
       and slack_alert_state='pending' order by created_at for update skip locked limit 1)
       update whatsapp_messages m set slack_alert_state='sending',slack_claimed_at=now(),
       slack_attempts=slack_attempts+1 from candidate c where m.id=c.id
-      returning m.id,m.wa_id,m.text,m.slack_attempts,m.type,m.direction,m.raw`,[phones])).rows[0] || null;
+      returning m.id,m.wa_id,m.text,m.slack_attempts,m.type,m.direction,m.raw`,
+    [phones,ownedBudgetDays.map(day=>`agent-daily-cap:${day}`)])).rows[0] || null;
   }};
   const alerts=createSlackAlerts({enabled:true,webhookUrl:"https://hooks.slack.com/services/SYNTHETIC/ONLY/FAKE",
     store:scopedMessages,fetchImpl:async(url,options)=>{
       const body=JSON.parse(options.body);slackPayloads.push(body);
       return new Response("ok");
     }});
-  await alerts.kick();await alerts.kick();await alerts.stop();
+  const pendingDrafts=(await pool.query(`select count(*)::int n from whatsapp_messages
+    where wa_id=any($1::text[]) and type='agent_draft' and slack_alert_state='pending'`,[phones])).rows[0].n;
+  for(let i=0;i<5;i++)await alerts.kick();
+  await alerts.stop();
   assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("would reply")));
   assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("<@U0CKX2WQ5DL>")));
+  assert.equal(slackPayloads.filter(p=>p.text.includes("daily Anthropic call cap reached")).length,2,
+    "One cap notification on each of the two deliberately exhausted fixture days.");
   assert.equal((await pool.query(`select 1 from whatsapp_messages where wa_id=any($1::text[])
-    and type='agent_draft' and slack_alert_state='sent'`,[phones])).rowCount,2);
+    and type='agent_draft' and slack_alert_state='sent'`,[phones])).rowCount,pendingDrafts);
   assert.deepEqual((await pool.query(`select c.relname,a.attname,pg_get_expr(d.adbin,d.adrelid) as expr
     from pg_attrdef d join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum
     join pg_class c on c.oid=d.adrelid where c.relname in ('ads','sample_jobs')
     order by c.relname,a.attname`)).rows,defaultsBefore);
   console.log("PASS mocked Slack delivers drafts and Ahmad hand-offs; existing table defaults remain unchanged.");
 } finally {
+  if(ownedBudgetDays.length){
+    await pool.query("delete from whatsapp_messages where event_key=any($1::text[])",
+      [ownedBudgetDays.map(day=>`agent-daily-cap:${day}`)]);
+    await pool.query("delete from whatsapp_agent_daily_usage where usage_day=any($1::text[])",[ownedBudgetDays]);
+  }
   if(ownsFixtures){
     await pool.query("delete from accounts where id=$1",[account]);
     await pool.query("delete from whatsapp_messages where wa_id=any($1::text[])",[phones]);

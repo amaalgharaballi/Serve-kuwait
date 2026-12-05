@@ -109,10 +109,41 @@ prompt in `server/whatsapp/agent-prompt.txt`; see `docs/whatsapp-agent.md`.
 Classify employers/workers/other, collect employer requirements privately,
 and match only public live worker role/category/area data. Never expose worker
 phones or rank by nationality/visa/protected traits. Do not create/edit ads
-from chat. Replies stay short and only about Serve Kuwait hiring. Unclear,
+from chat. Replies stay short and only about Serve Kuwait hiring. Repeated unclear intent,
 angry, human/payment/pricing/contract/visa messages go to Ahmad in #workers and
 pause 24 hours; manual Business-app echoes suppress replies for 12 hours.
 STOP persists indefinitely and blocks later ad-opt-in sends too.
+
+After language onboarding, greetings, names/introductions, "hi", "test" and first unclear messages get a
+friendly EN/AR clarification, not an immediate hand-off. Only two consecutive
+unclear messages cause that hand-off; clear intent resets the persistent
+`unclear_count`. Immediate safety hand-offs above are unchanged. A bare name
+such as Ahmad is not by itself a request for a human.
+
+New chats (no earlier agent reply) first get the short bilingual welcome:
+“Welcome to Serve Kuwait! Reply 1 for English / أرسل ٢ للعربية”.
+Accept English, Arabic, عربي, 1/2 and ١/٢. Persist the explicit language choice
+per chat; later text in the other language must not silently switch it.
+Retain an opening hiring/worker request while asking for language and resume
+it immediately after selection. Language-picker replies are not job facts or
+unclear-intent turns. Existing conversations are not forced back through
+onboarding; shadow drafts count as logical replies during shadow testing.
+Immediate safety hand-offs, STOP, human takeover and caps override onboarding.
+Keep its state private in nullable `language_onboarding` JSONB; no public
+endpoint or changes to ad/account records.
+
+`WHATSAPP_AGENT_DAILY_CAP` defaults to 200 Anthropic call reservations per Kuwait
+day globally across chats/instances. Reserve atomically before every model
+call, including optional extraction on safety hand-offs. Invalid cap values
+fail closed to zero; failed attempts count. At the cap, queue one durable Slack
+notice and quiet new automatic replies until midnight; urgent human hand-offs
+still notify staff without sending an automatic reply. Never send a real
+test message or call the real model in automated tests.
+
+The private `clearAgentPause` helper/operator script may clear a specifically
+authorised chat's hand-off pause/count and invalidate stale jobs. It must not
+clear STOP, global usage or manual-echo takeover. There is no public endpoint.
+The workspace Shell is development, not a way to run production data fixes.
 
 Only signed stored incoming messages may trigger replies in the 24-hour
 customer-service window. The server-only inbound reply helper is the narrow
@@ -123,8 +154,9 @@ Archive drafts/sends privately, and use plain-text Slack blocks except for the
 fixed Ahmad mention. Keep queues durable and serialize each chat across
 instances; recheck takeover/window gates after inference.
 
-Only new private `employer_requests`, `whatsapp_agent_chats` and
-`whatsapp_agent_jobs` tables/indexes/foreign keys are added. No startup DDL,
+Only new private `employer_requests`, `whatsapp_agent_chats`,
+`whatsapp_agent_jobs`, `whatsapp_agent_daily_usage` tables/indexes/foreign keys
+and nullable chat `unclear_count` / `language_onboarding` columns are added. No startup DDL,
 existing-schema rewrites or production data copy. Do not force a Drizzle
 preview that proposes unrelated drops/default changes; production changes
 belong to the owner's supported Publish schema review.

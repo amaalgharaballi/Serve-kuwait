@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { agentChatKey, dayStart, HOURS, MAX_AGENT_REPLIES, plainText, requestFields } from "./agent-policy.js";
+import { createAgentBudget } from "./agent-budget.js";
 
 export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
+  const budget=createAgentBudget(pool,{now});
   async function ensureChat(client,row) {
     return (await client.query(`insert into whatsapp_agent_chats(chat_key,wa_id,business_number)
       values($1,$2,$3) on conflict(business_number,wa_id)
@@ -28,6 +30,8 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
     return {chat,count};
   }
   return {
+    agentBudget:budget.available,
+    takeAnthropicCall:budget.take,
     async enqueue() {
       // Only signed, archived Telnyx incoming messages; never echoes, statuses,
       // templates, browser requests or business-initiated jobs.
@@ -81,6 +85,10 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
     async snapshot(row) {
       const state=await check(pool,row);
       if (state.reason) return state;
+      const hasAgentReply=(await pool.query(`select exists(select 1 from whatsapp_messages
+        where wa_id=$1 and direction='out' and type='agent_draft' and text is not null
+        and status in ('shadow','sent') and raw #>> '{agent,business}'=$2) as present`,
+      [row.wa_id,business])).rows[0].present;
       const previous=(await pool.query(`select role,category,area,salary_min,salary_max,salary_range_text,
         start_date,nationality_visa_needs,company_name from employer_requests
         where chat_key=$1 order by created_at desc,id desc limit 1`,[row.chat_key])).rows[0] || {};
@@ -91,7 +99,7 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
           (direction='out' and type='text' and status='accepted' and raw #>> '{request,from}'=$4))
         order by created_at desc,id desc limit 8`,[row.wa_id,row.inbound_id,row.created_at,business])).rows.reverse()
         .map(m=>({role:m.direction==="in"?"user":"assistant",content:plainText(m.text,700,false)}));
-      return {...state,previous,history};
+      return {...state,previous,history,hasAgentReply};
     },
     async workers(request) {
       const role=request.role || "";
@@ -108,7 +116,7 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
       await pool.query(`update whatsapp_agent_chats set stopped=true,updated_at=$2 where chat_key=$1`,
         [row.chat_key,now()]);
     },
-    async reserve(row,{reply,decision,request,mode,handoffReason=null}) {
+    async reserve(row,{reply,decision,request,mode,handoffReason=null,unclearCount=0,onboarding}) {
       const client=await pool.connect();
       try {
         await client.query("begin");
@@ -129,10 +137,12 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
             values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict(source_message_id) do nothing`,
           [row.inbound_id,row.chat_key,row.wa_id,decision.language,...fields]);
         }
-        await client.query(`update whatsapp_agent_chats set classification=$2,language=$3,updated_at=$4,
+        await client.query(`update whatsapp_agent_chats set classification=$2,language=$3,updated_at=$4,unclear_count=$7,
+          language_onboarding=case when $8::boolean then $9::jsonb else language_onboarding end,
           paused_until=case when $5::boolean then $4::timestamptz+interval '24 hours' else paused_until end,
           pause_source_id=case when $5::boolean then $6::uuid else pause_source_id end where chat_key=$1`,
-        [row.chat_key,decision.classification,decision.language,now(),!!handoffReason,row.inbound_id]);
+        [row.chat_key,decision.classification,decision.language,now(),!!handoffReason,row.inbound_id,unclearCount,
+          onboarding!==undefined,onboarding===undefined?null:JSON.stringify(onboarding)]);
         const id=randomUUID();
         const raw={agent:{inbound_id:row.inbound_id,business,mode,classification:decision.classification,
           language:decision.language,summary:plainText(decision.summary,500),handoff:!!handoffReason,

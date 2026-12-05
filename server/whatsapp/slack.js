@@ -8,11 +8,16 @@ export function validSlackWebhook(value) {
   } catch { return false; }
 }
 export function slackAlertPayload(row) {
+  if(row.type==="agent_notice" && row.direction==="out") {
+    const text=String(row.text || "").slice(0,1800);
+    return {text,mrkdwn:false,unfurl_links:false,unfurl_media:false,
+      blocks:[{type:"section",text:{type:"plain_text",text,emoji:false}}]};
+  }
   if(row.type==="agent_draft" && row.direction==="out"){
     const handoff=row.raw?.agent?.handoff===true;
     const summary=String(row.raw?.agent?.summary || "").slice(0,600).replace(/[\u0000-\u001f\u007f]/g," ");
     const reply=String(row.text || "").slice(0,1300).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,"");
-    const body=`WhatsApp · +${row.wa_id}\n${summary}\n${row.raw?.agent?.mode==="shadow"?"would reply":"Reply"}: ${reply || "(daily limit; no reply)"}`;
+    const body=`WhatsApp · +${row.wa_id}\n${summary}\n${row.raw?.agent?.mode==="shadow"?"would reply":"Reply"}: ${reply || "(no automatic reply)"}`;
     return {text:handoff?"WhatsApp hand-off for Ahmad":"WhatsApp agent: would reply",mrkdwn:false,
       unfurl_links:false,unfurl_media:false,blocks:[
         ...(handoff?[{type:"section",text:{type:"mrkdwn",text:"<@U0CKX2WQ5DL> WhatsApp hand-off"}}]:[]),

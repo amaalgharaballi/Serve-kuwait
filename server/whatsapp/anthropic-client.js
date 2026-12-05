@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { AREAS, CATEGORIES } from "../../public/config.js";
-import { faqTopics, requestFields } from "./agent-policy.js";
+import { faqTopics, requestFields, handoffReasons } from "./agent-policy.js";
 
 const nullableString={type:["string","null"]};
 const requestProperties=Object.fromEntries(requestFields.map(key=>[key,
   ["salary_min","salary_max"].includes(key)?{type:["integer","null"]}:nullableString]));
-const schema={type:"object",additionalProperties:false,required:["classification","language","action","faq","summary","request"],
+const schema={type:"object",additionalProperties:false,required:["classification","language","action","faq","summary","request","handoff_reason"],
   properties:{classification:{type:"string",enum:["employer","worker","other"]},language:{type:"string",enum:["en","ar"]},
-    action:{type:"string",enum:["intake","worker_help","decline","handoff"]},faq:{type:"string",enum:faqTopics},
+    action:{type:"string",enum:["intake","worker_help","decline","handoff","clarify"]},faq:{type:"string",enum:faqTopics},
+    handoff_reason:{type:"string",enum:handoffReasons},
     summary:{type:"string"},request:{type:"object",additionalProperties:false,required:requestFields,properties:requestProperties}}};
 
 export function createAnthropicClient({config,fetchImpl=globalThis.fetch}) {
