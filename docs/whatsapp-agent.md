@@ -56,9 +56,26 @@ numbers, are used in API metadata.
   and business name. Additional requirements are optional. Volunteered
   nationality/visa needs can be recorded, but visa questions go to a human.
   These attributes are never used to rank/filter workers.
-- Matches use only live, visible worker ads, ranked by professional role,
-  category and area. At most three canonical ad links are returned; fewer
-  are returned when fewer qualify. Worker phone numbers are never returned.
+- Matches use only live, visible worker ads. Exact roles in the requested area
+  come first, then the same role elsewhere (explicitly labelled). Only when
+  there are no same-role workers anywhere may a curated close role in the
+  same category appear, clearly labelled as related. Barista may fall back to
+  café/coffee staff, never juice/dessert staff or an arbitrary café-category ad.
+  Explicit EN/AR preset aliases and bilingual/custom titles are supported;
+  partial word overlap is not a match. At most three canonical ad links are
+  returned, without padding. Missing areas are labelled as unspecified.
+  Worker phone numbers are never returned.
+- A completed request with no qualifying workers is saved as `open`, with an
+  honest EN/AR reply promising a follow-up when a suitable worker joins.
+  The same draft queues an Ahmad-tagged sourcing summary in #workers in
+  **both** shadow and live modes, without a 24-hour hand-off pause. Provider
+  retries cannot create another request/alert for the same inbound ID.
+  A match saves `matched`; incomplete intake saves `collecting`. Requests are
+  immutable per-inbound snapshots: the latest snapshot per chat is the current
+  status. Greetings preserve that status and do not repeat sourcing tags.
+  Existing rows remain NULL until a later interaction creates a new snapshot.
+  Future sourcing follow-up is a staff task, not a new automated
+  business-initiated WhatsApp sender; existing 24-hour/consent rules remain.
 - Workers get concise English/Arabic help and a direct link to the existing
   free worker posting flow. Existing posting verification is unchanged.
 - Greetings, introductions, bare names, "hi", "test" and a first unclear
@@ -113,6 +130,12 @@ The first-chat language update additionally adds the nullable private
 state, bounded pending request and explicit-choice marker. The selected
 language uses the existing `language` column. All additions are development
 only until the owner republishes with the supported schema-only review.
+
+The role-first matching update adds only:
+`ALTER TABLE employer_requests ADD COLUMN status text;`
+It is nullable, with no backfill, default replacement, constraint rewrite or
+changes to ads/accounts. Production receives it only through the owner's
+schema-only Publish review; never copy development data.
 
 Two foreign keys point from the new tables to the existing message archive,
 with cascade cleanup of those dependent new rows. Five new indexes support

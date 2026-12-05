@@ -90,7 +90,7 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
         and status in ('shadow','sent') and raw #>> '{agent,business}'=$2) as present`,
       [row.wa_id,business])).rows[0].present;
       const previous=(await pool.query(`select role,category,area,salary_min,salary_max,salary_range_text,
-        start_date,nationality_visa_needs,company_name from employer_requests
+        start_date,nationality_visa_needs,company_name,status from employer_requests
         where chat_key=$1 order by created_at desc,id desc limit 1`,[row.chat_key])).rows[0] || {};
       const history=(await pool.query(`select direction,text from whatsapp_messages where wa_id=$1
         and id<>$2 and created_at<=$3 and text is not null and (
@@ -101,22 +101,19 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
         .map(m=>({role:m.direction==="in"?"user":"assistant",content:plainText(m.text,700,false)}));
       return {...state,previous,history,hasAgentReply};
     },
-    async workers(request) {
-      const role=request.role || "";
+    async workers() {
       // Contact fields, notes, nationality, age and residency are deliberately
       // not selected or used for ranking.
       return (await pool.query(`select id,kind,hidden,expires_at,created_at,category,job_title,
         title_en,title_ar,(job_title_custom or coalesce(job_title_manual,false)) as job_title_custom,area
-        from ads where kind='seeking' and hidden=false and expires_at>$3
-        and (($1::text is not null and category=$1) or
-          ($1::text is null and lower(concat_ws(' ',job_title,title_en,title_ar)) like '%'||lower($2)||'%'))
-        order by (area=$4) desc,created_at desc limit 50`,[request.category,role,now(),request.area])).rows;
+        from ads where kind='seeking' and hidden=false and expires_at>$1
+        order by created_at desc,id desc`,[now()])).rows;
     },
     async stop(row) {
       await pool.query(`update whatsapp_agent_chats set stopped=true,updated_at=$2 where chat_key=$1`,
         [row.chat_key,now()]);
     },
-    async reserve(row,{reply,decision,request,mode,handoffReason=null,unclearCount=0,onboarding}) {
+    async reserve(row,{reply,decision,request,mode,handoffReason=null,unclearCount=0,onboarding,matchStatus="collecting",matching=null,sourcing=false}) {
       const client=await pool.connect();
       try {
         await client.query("begin");
@@ -133,9 +130,9 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
         if (request && decision.classification==="employer") {
           const fields=requestFields.map(key=>request[key]??null);
           await client.query(`insert into employer_requests(source_message_id,chat_key,wa_id,language,
-            role,category,area,salary_min,salary_max,salary_range_text,start_date,nationality_visa_needs,company_name)
-            values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict(source_message_id) do nothing`,
-          [row.inbound_id,row.chat_key,row.wa_id,decision.language,...fields]);
+            role,category,area,salary_min,salary_max,salary_range_text,start_date,nationality_visa_needs,company_name,status)
+            values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict(source_message_id) do nothing`,
+          [row.inbound_id,row.chat_key,row.wa_id,decision.language,...fields,matchStatus]);
         }
         await client.query(`update whatsapp_agent_chats set classification=$2,language=$3,updated_at=$4,unclear_count=$7,
           language_onboarding=case when $8::boolean then $9::jsonb else language_onboarding end,
@@ -146,13 +143,13 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
         const id=randomUUID();
         const raw={agent:{inbound_id:row.inbound_id,business,mode,classification:decision.classification,
           language:decision.language,summary:plainText(decision.summary,500),handoff:!!handoffReason,
-          reason:handoffReason,request}};
+          reason:handoffReason,request,sourcing,matching}};
         const result=await client.query(`insert into whatsapp_messages
           (id,event_key,direction,wa_id,type,text,status,raw,slack_alert_state,created_at)
           values($1,$2,'out',$3,'agent_draft',$4,$5,$6::jsonb,$7,$8)
           on conflict(event_key) do nothing returning id`,
         [id,`agent-draft:${row.inbound_id}`,row.wa_id,draftText,
-          mode==="shadow"?"shadow":"draft",JSON.stringify(raw),mode==="shadow"||handoffReason?"pending":null,now()]);
+          mode==="shadow"?"shadow":"draft",JSON.stringify(raw),mode==="shadow"||handoffReason||sourcing?"pending":null,now()]);
         await client.query("commit");
         return result.rowCount ? {id,text:draftText,canSend:draftText!==null} : {reason:"duplicate"};
       } catch(error) {await client.query("rollback").catch(()=>{});throw error;}

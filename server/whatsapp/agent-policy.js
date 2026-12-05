@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { AREAS, CATEGORIES, OUT_OF_SCOPE } from "../../public/config.js";
 import { localizedAdTitle, localizedAdArea } from "../../public/ad-labels.js";
+import {selectWorkerMatches,requestRoleLabel} from "./agent-matching.js";
 
 export const MAX_AGENT_REPLIES = 10;
 export const HOURS = 3600000;
@@ -94,8 +95,8 @@ const english={
   salary_range_text:"What monthly salary or salary range are you offering in KD? You can say negotiable.",
   start_date:"When would you like the person to start?",
   company_name:"What is your company or business name? You can also mention any other hiring requirements (optional).",
-  matched:"Here are some live worker ads matching your hiring request. Sign in as a business on the site to contact them.",
-  noMatches:"I saved your hiring request, but couldn't find a close live worker match yet.",
+  matched:"Sign in as a business on the site to contact workers.",
+  noMatches:"We don't have a suitable worker match yet. I've saved your request as open and asked Ahmad to source candidates. We'll message you when a match joins.",
   post:"Looking for work? Post your free ad here:",
   how:"Serve Kuwait connects service workers already in Kuwait with businesses. Posting is free. You can post your ad here:",
   manage:"You can edit, renew or remove your ad through your account on the site. To post a free ad:",
@@ -112,8 +113,8 @@ const arabic={
   salary_range_text:"كم الراتب الشهري أو نطاق الراتب بالدينار الكويتي؟ يمكنك قول قابل للتفاوض.",
   start_date:"متى تريد أن يبدأ الموظف العمل؟",
   company_name:"ما اسم شركتك أو نشاطك التجاري؟ يمكنك أيضاً ذكر أي متطلبات توظيف إضافية (اختياري).",
-  matched:"هذه إعلانات عمال متاحة تناسب طلب التوظيف. سجّل الدخول كصاحب عمل وأكمل ملف نشاطك للتواصل معهم.",
-  noMatches:"حفظت طلب التوظيف، لكن لم أجد حالياً إعلان عامل متاحاً يناسبه بشكل قريب.",
+  matched:"سجّل الدخول كصاحب عمل وأكمل ملف نشاطك للتواصل مع العمال.",
+  noMatches:"ما عندنا حالياً عامل مناسب لطلبك. حفظت طلبك مفتوحاً وبلغت أحمد للبحث عن مرشحين. بنتواصل معك إذا انضم عامل مناسب.",
   post:"تبحث عن عمل؟ انشر إعلانك مجاناً هنا:",
   how:"Serve Kuwait يربط عمال الخدمات الموجودين في الكويت بالأنشطة التجارية. النشر مجاني. انشر إعلانك هنا:",
   manage:"يمكنك تعديل إعلانك أو تجديده أو حذفه من حسابك على الموقع. لنشر إعلان مجاني:",
@@ -124,18 +125,40 @@ const arabic={
 };
 export const agentText = (lang,key) => (lang==="ar"?arabic:english)[key] || (lang==="ar"?arabic:english).handoff;
 export function matchingReply(request,workers,lang,now=new Date()) {
-  if (OUT_OF_SCOPE.test(request.role || "")) return agentText(lang,"decline");
-  const role=(request.role || "").toLowerCase(),tokens=role.split(/\s+/).filter(v=>v.length>=3);
-  const scored=workers.filter(w=>!w.hidden && new Date(w.expires_at)>now && w.kind==="seeking")
-    .map(w=>{
-      const titles=[w.job_title,w.title_en,w.title_ar].filter(Boolean).join(" ").toLowerCase();
-      const roleScore=titles.includes(role)?8:tokens.some(token=>titles.includes(token))?4:0;
-      return {w,score:roleScore+(w.category===request.category?3:0)+(w.area===request.area?2:0)};
-    }).filter(x=>x.score>=3).sort((a,b)=>b.score-a.score).slice(0,3);
-  if (!scored.length) return agentText(lang,"noMatches");
-  const lines=scored.map(({w})=>{
-    if (!/^[a-f0-9-]{36}$/i.test(w.id)) throw Error("invalid_worker_link");
-    return `${plainText(localizedAdTitle(w,lang),80)} · ${plainText(localizedAdArea(w.area,lang),60)} — https://servekuwait.com/a/${w.id}?lang=${lang}`;
+  return formatMatches(request,selectWorkerMatches(request,workers,now),lang);
+}
+export function formatMatches(request,selection,lang) {
+  if(selection.tier==="out_of_scope")return agentText(lang,"decline");
+  if(!selection.workers.length)return agentText(lang,"noMatches");
+  const ar=lang==="ar",role=plainText(requestRoleLabel(request,lang),80);
+  const area=plainText(localizedAdArea(request.area,lang),60);
+  let heading=ar?`مرشحون لوظيفة ${role} في ${area}:`:`${role} matches in ${area}:`;
+  if(selection.tier==="related"){
+    heading=ar?`لا يوجد تطابق لنفس وظيفة ${role} حالياً. هذه وظائف قريبة في نفس المجال، وليست مطابقة تماماً:`
+      :`No exact ${role} match yet. These are closely related roles in the same category, not exact matches:`;
+  }else if(!selection.localCount){
+    const places=[...new Set(selection.workers.filter(w=>w.area && w.area!=="Other")
+      .map(w=>plainText(localizedAdArea(w.area,lang),60)))].join(ar?"، ":", ");
+    const unknown=selection.workers.some(w=>!w.area || w.area==="Other");
+    if(!request.area || request.area==="Other"){
+      heading=ar?`مرشحون لنفس وظيفة ${role}، مع المناطق الموضّحة أدناه:`:`Same-role ${role} matches; locations are shown below:`;
+    }else if(unknown){
+      heading=ar?`لا يوجد ${role} مؤكد في ${area} حالياً. مرشحون لنفس الوظيفة${places?" في "+places:""}؛ بعض المناطق غير محددة:`
+        :`No confirmed ${role} in ${area} yet. Same-role candidates${places?" in "+places:""}; some locations are not specified:`;
+    }else{
+      heading=ar?`لا يوجد ${role} في ${area} حالياً، لكن يوجد مرشحون لنفس الوظيفة في ${places}:`
+        :`No ${role} in ${area} yet, but here are same-role matches in ${places}:`;
+    }
+  }else if(selection.localCount<selection.workers.length){
+    heading=ar?`مرشحون لنفس وظيفة ${role}، بدءاً من ${area}. المرشحون من مناطق أخرى موضّحون:`
+      :`Same-role ${role} matches, starting in ${area}. Other-area matches are marked:`;
+  }
+  const lines=selection.workers.map(w=>{
+    const label=selection.tier==="related"?(ar?"وظيفة قريبة: ":"Related: "):"";
+    const known=w.area && w.area!=="Other";
+    const elsewhere=known && request.area && request.area!=="Other" && w.area!==request.area?(ar?" (منطقة أخرى)":" (other area)"):"";
+    const location=known?plainText(localizedAdArea(w.area,lang),60):(ar?"المنطقة غير محددة":"Area not specified");
+    return `${label}${plainText(localizedAdTitle(w,lang),80)} · ${location}${elsewhere} — https://servekuwait.com/a/${w.id}?lang=${lang}`;
   });
-  return agentText(lang,"matched")+"\n"+lines.join("\n");
+  return heading+"\n"+lines.join("\n")+"\n"+agentText(lang,"matched");
 }

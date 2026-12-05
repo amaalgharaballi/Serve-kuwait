@@ -297,6 +297,7 @@ export const employerRequests = pgTable("employer_requests", {
   startDate: text("start_date"),
   nationalityVisaNeeds: text("nationality_visa_needs"),
   companyName: text("company_name"),
+  status: text("status"),
   createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow()
 }, table=>[
   foreignKey({name:"employer_requests_source_message_id_fkey",columns:[table.sourceMessageId],foreignColumns:[whatsappMessages.id]}).onDelete("cascade"),

@@ -10,6 +10,7 @@ import {normalizeTelnyxEvents} from "../server/whatsapp/telnyx.js";
 import {cloudConfig} from "../server/whatsapp/protocol.js";
 import {createWhatsAppCloud} from "../server/whatsapp/index.js";
 import {languageChoice,languageWelcome} from "../server/whatsapp/agent-onboarding.js";
+import {selectWorkerMatches} from "../server/whatsapp/agent-matching.js";
 import {slackAlertPayload} from "../server/whatsapp/slack.js";
 import {requestFields,agentChatKey,dayStart,HOURS,preflight,validateDecision,matchingReply,plainText,
   agentText,mergeRequest,missingField} from "../server/whatsapp/agent-policy.js";
@@ -150,6 +151,87 @@ test("complete employer intake sends public live worker links, never contacts; n
   assert.ok(reply.indexOf(workers[1].id)<reply.indexOf(workers[0].id));
   assert.doesNotMatch(reply,/69999999|Not exposed|Not used/);
   assert.equal(f.calls.ai[0].history.length,0);
+});
+const worker=(job_title,area="Salmiya",extra={})=>({id:randomUUID(),kind:"seeking",hidden:false,category:"cafe",
+  job_title,area,expires_at:new Date(Date.now()+HOURS),...extra});
+const baristaRequest={role:"Barista",category:"cafe",area:"Salmiya"};
+test("matching ranks same-role local workers before other areas; never pads with related or unrelated roles",()=>{
+  const local=worker("Barista"),elsewhere=worker("Barista","Hawalli");
+  const result=selectWorkerMatches(baristaRequest,[worker("Juice / dessert bar staff"),elsewhere,
+    worker("Café attendant"),local,worker("Cook","Salmiya",{category:"kitchen"})]);
+  assert.equal(result.tier,"same_role");
+  assert.deepEqual(result.workers.map(w=>w.id),[local.id,elsewhere.id]);
+  assert.equal(result.localCount,1);
+  assert.match(matchingReply(baristaRequest,result.workers,"en"),/Other-area matches are marked/);
+  const many=Array.from({length:5},()=>worker("Barista"));
+  assert.deepEqual(selectWorkerMatches(baristaRequest,[elsewhere,...many]).workers.map(w=>w.id),many.slice(0,3).map(w=>w.id));
+});
+test("same-role other-area replies explicitly explain the missing local match in EN and AR",()=>{
+  const candidates=[worker("Barista","Hawalli"),worker("Barista","Farwaniya"),worker("Café attendant")];
+  const en=matchingReply(baristaRequest,candidates,"en");
+  assert.match(en,/No Barista in Salmiya yet/);assert.match(en,/Hawalli, Farwaniya/);
+  assert.doesNotMatch(en,/Café attendant/);
+  const ar=matchingReply({...baristaRequest,role:"باريستا"},candidates,"ar");
+  assert.match(ar,/لا يوجد باريستا في السالمية/);assert.match(ar,/حولي، الفروانية/);
+  assert.doesNotMatch(ar,/Barista|Hawalli|Farwaniya|same-role|other area/);
+});
+test("optional missing/Other areas are labelled honestly, not asserted to be local or elsewhere",()=>{
+  const candidates=[worker("Barista",null),worker("Barista","Other")];
+  const result=selectWorkerMatches(baristaRequest,candidates);
+  assert.equal(result.localCount,0);
+  assert.match(matchingReply(baristaRequest,candidates,"en"),/Area not specified/);
+  assert.doesNotMatch(matchingReply(baristaRequest,candidates,"en"),/\(other area\)/);
+  assert.match(matchingReply(baristaRequest,candidates,"ar"),/المنطقة غير محددة/);
+  assert.equal(selectWorkerMatches({...baristaRequest,area:"Other"},candidates).localCount,0);
+});
+test("only curated close roles in the same category are related, clearly labelled and capped at three",()=>{
+  const coffee=worker("Café attendant","Hawalli");
+  const list=[worker("Juice / dessert bar staff"),coffee,
+    worker("Café attendant","Salmiya",{category:"other"}),worker("Kitchen helper","Salmiya",{category:"kitchen"})];
+  const matches=selectWorkerMatches(baristaRequest,list);
+  assert.equal(matches.tier,"related");assert.deepEqual(matches.workers.map(w=>w.id),[coffee.id]);
+  assert.match(matchingReply(baristaRequest,list,"en"),/Related: Café attendant/);
+  assert.match(matchingReply(baristaRequest,list,"ar"),/وظيفة قريبة/);
+  assert.equal(selectWorkerMatches(baristaRequest,Array.from({length:6},()=>worker("Café attendant"))).workers.length,3);
+});
+test("Arabic/English aliases and explicit bilingual custom titles match, without arbitrary word overlap",()=>{
+  const custom=worker("Other","Salmiya",{job_title_custom:true,title_en:"Barista & waiter",title_ar:"باريستا و ويتر"});
+  assert.equal(selectWorkerMatches({...baristaRequest,role:"صانع قهوة"},[custom]).tier,"same_role");
+  assert.equal(selectWorkerMatches(baristaRequest,[worker("Coffee staff")]).tier,"related");
+  assert.equal(selectWorkerMatches(baristaRequest,[worker("Juice / dessert bar staff"),
+    worker("Assistant barista trainer"),worker("Café supervisor"),
+    worker("Juice / dessert bar staff","Salmiya",{title_en:"Barista",job_title_custom:false})]).tier,"none");
+  assert.equal(selectWorkerMatches({role:"Supervisor",category:"cafe",area:"Salmiya"},
+    [worker("Supervisor","Salmiya",{category:"salon",job_title_custom:true})]).tier,"none");
+});
+test("matching excludes hidden, expired, hiring, duplicate and invalid ads and does not lose older same-role ads",()=>{
+  const older=worker("Barista","Hawalli",{created_at:new Date(0)});
+  const workers=[...Array.from({length:60},()=>worker("Juice / dessert bar staff")),older,older,
+    worker("Barista","Salmiya",{hidden:true}),worker("Barista","Salmiya",{kind:"hiring"}),
+    worker("Barista","Salmiya",{expires_at:new Date(0)}),worker("Barista","Salmiya",{id:"bad"})];
+  assert.deepEqual(selectWorkerMatches(baristaRequest,workers).workers.map(w=>w.id),[older.id]);
+  assert.equal(selectWorkerMatches({role:"Other",category:"cafe"},[worker("Other")]).tier,"none");
+});
+test("no match saves an open request and queues sourcing, without a hand-off pause, in shadow and live",async()=>{
+  for(const mode of ["shadow","live"])for(const language of ["en","ar"]){
+    const request={...empty(),...baristaRequest,salary_min:250,start_date:"ASAP",company_name:"Test café"};
+    const f=fixture({mode,value:decision({language,classification:"employer",action:"intake",request}),
+      state:{chat:{language,language_onboarding:{chosen:true}}}});
+    f.store.workers=async()=>[worker("Juice / dessert bar staff","Ahmadi")];
+    await f.agent.process(inbound({text:"Barista, Salmiya, 250 KD"}));
+    const draft=f.calls.reserves[0];
+    assert.equal(draft.matchStatus,"open");assert.equal(draft.sourcing,true);
+    assert.equal(draft.handoffReason,null);assert.equal(draft.matching.tier,"none");
+    assert.equal(draft.reply,agentText(language,"noMatches"));
+    assert.match(draft.reply,language==="en"?/saved your request as open/:/حفظت طلبك مفتوحاً/);
+    assert.doesNotMatch(draft.reply,/servekuwait.com\/a\//);
+    assert.match(draft.decision.summary,/Barista.*Salmiya.*250.*ASAP.*Test café/);
+    assert.equal(f.calls.sends.length,mode==="live"?1:0);
+    const alert=slackAlertPayload({direction:"out",type:"agent_draft",wa_id:phone,text:draft.reply,
+      raw:{agent:{sourcing:draft.sourcing,mode,summary:draft.decision.summary}}});
+    assert.match(JSON.stringify(alert),/<@U0CKX2WQ5DL>/);
+    assert.match(JSON.stringify(alert),/source candidates/);
+  }
 });
 test("Arabic match summaries localize preset titles and areas and redact ad-written phone numbers",()=>{
   const workers=[{id:randomUUID(),kind:"seeking",hidden:false,category:"kitchen",job_title:"Cook",area:"Salmiya",

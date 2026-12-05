@@ -55,6 +55,13 @@ message pauses the chat. New chats first get a bilingual language picker;
 the opening request is saved and resumed after selection, and the chosen
 language persists. Safety hand-offs bypass the picker. Private storage
 changes are additive-only.
+
+Hiring matches are role-first: local exact roles, then the same role elsewhere,
+then explicitly labelled curated related roles only if no exact role exists.
+No category-only padding; at most three ads. No match saves an open request
+and tags Ahmad for sourcing in Slack, including live mode, without pausing
+the conversation. See `docs/whatsapp-agent.md` for the nullable request-status
+schema addition and the unchanged consent/window restrictions.
 Run `npm run test:whatsapp-agent` against a confirmed development DB, with
 the preview worker stopped. Publishing/live activation needs owner review.
 

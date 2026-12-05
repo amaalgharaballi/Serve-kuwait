@@ -2,8 +2,9 @@ import { agentConfig } from "./agent-config.js";
 import { createAgentStore } from "./agent-store.js";
 import { createAnthropicClient } from "./anthropic-client.js";
 import { languagePlan, languageWelcome, languageChoice } from "./agent-onboarding.js";
+import {selectWorkerMatches} from "./agent-matching.js";
 import { MAX_AGENT_REPLIES, languageFor, preflight, validateDecision, mergeRequest,
-  missingField, agentText, postingUrl, matchingReply, plainText, friendlyOpening, clarifyingReply } from "./agent-policy.js";
+  missingField, agentText, postingUrl, formatMatches, plainText, friendlyOpening, clarifyingReply } from "./agent-policy.js";
 
 class DailyCapReached extends Error {}
 
@@ -118,6 +119,7 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       const request=mergeRequest(state.previous,decision.request);
       if(replyOverride===null && !reason && !["decline","intake","worker_help"].includes(decision.action))reason="unclear";
       const unclearCount=replyOverride!==null?0:reason==="unclear"?(state.chat?.unclear_count || 0)+1:0;
+      let matchStatus=state.previous.status || "collecting",matching=null,sourcing=false;
       let reply;
       if(replyOverride!==null)reply=replyOverride;
       else if(reason==="unclear" && unclearCount<2){
@@ -127,13 +129,24 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       else if (decision.action==="decline") reply=agentText(lang,"decline");
       else if (decision.classification==="employer" && decision.action==="intake") {
         const missing=missingField(request);
-        reply=missing ? agentText(lang,missing) : matchingReply(request,await store.workers(request),lang);
+        if(missing){reply=agentText(lang,missing);matchStatus="collecting";}
+        else{
+          const matches=selectWorkerMatches(request,await store.workers(request));
+          reply=formatMatches(request,matches,lang);
+          matchStatus=matches.tier==="none"?"open":matches.tier==="out_of_scope"?"out_of_scope":"matched";
+          matching={tier:matches.tier,worker_ids:matches.workers.map(w=>w.id)};
+          if(matchStatus==="open"){
+            sourcing=true;
+            const salary=request.salary_range_text || `${request.salary_min ?? "?"}–${request.salary_max ?? request.salary_min ?? "?"} KD/month`;
+            decision.summary=`Open hiring request: ${plainText(request.role,80)} · ${plainText(request.area,60)} · Salary: ${plainText(salary,80,false)} · Start: ${plainText(request.start_date,80)} · Business: ${plainText(request.company_name,120)}`;
+          }
+        }
       } else if (decision.classification==="worker" && decision.action==="worker_help") {
         reply=agentText(lang,decision.faq)+"\n"+postingUrl(lang);
       } else {reason="unclear";reply=agentText(lang,"handoff");}
       if(quietForCap)reply=null;
       const deliveryMode=config.mode==="live" && !cloud.sendEnabled ? "shadow" : config.mode;
-      const draft=await store.reserve(row,{reply,decision,request,mode:deliveryMode,handoffReason:reason || null,unclearCount,onboarding});
+      const draft=await store.reserve(row,{reply,decision,request,mode:deliveryMode,handoffReason:reason || null,unclearCount,onboarding,matchStatus,matching,sourcing});
       if (draft.reason) {await store.finish(row,"skipped",draft.reason);return;}
       kickSlack();
       if (deliveryMode==="shadow" || !draft.canSend) {

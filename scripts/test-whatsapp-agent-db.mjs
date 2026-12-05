@@ -24,7 +24,8 @@ const phone="96551"+digits,secondPhone="96552"+digits,business="+96553"+digits;
 const thirdPhone="96554"+digits;
 const fourthPhone="96555"+digits;
 const fifthPhone="96556"+digits;
-const phones=[phone,secondPhone,thirdPhone,fourthPhone,fifthPhone],secret=randomUUID(),account=randomUUID();
+const sixthPhone="96557"+digits;
+const phones=[phone,secondPhone,thirdPhone,fourthPhone,fifthPhone,sixthPhone],secret=randomUUID(),account=randomUUID();
 const config={...cloudConfig({WHATSAPP_CLOUD_ENABLED:"true",WHATSAPP_SEND_ENABLED:"true",
   TELNYX_API_KEY:"synthetic-token-only",SESSION_SECRET:secret,TELNYX_WHATSAPP_FROM:business}),
   telnyxProfileId:"40000000-0000-4000-8000-000000000001"};
@@ -109,6 +110,16 @@ try{
   }
   const request={...empty(),role:uniqueRole,category:"cafe",area:"Salmiya",salary_min:220,salary_max:260,
     start_date:"Next week",company_name:"Synthetic café"};
+  // More than the former 50-row candidate window, all newer but unrelated.
+  await pool.query(`insert into ads(account_id,kind,lang,category,job_title,title,area,description,
+    poster_name,whatsapp,can_transfer,hidden,expires_at)
+    select $1,'seeking','en','cafe','Juice / dessert bar staff','Juice / dessert bar staff',
+      'Salmiya','Synthetic unrelated role fixture','Synthetic worker',$2,'ready',false,$3
+    from generate_series(1,55)`,[account,secondPhone,new Date(+now()+24*HOURS)]);
+  const candidates=await store.workers(request);
+  assert.ok(candidates.some(w=>w.id===adIds[0]) && candidates.some(w=>w.id===adIds[1]),
+    "Older same-role workers must not disappear behind 50 newer unrelated ads.");
+  assert.ok(candidates.every(w=>!Object.hasOwn(w,"whatsapp") && !Object.hasOwn(w,"poster_name")));
   const employer=bot("live",()=>({...baseDecision,classification:"employer",action:"intake",request}));
   await archive(payload(phone,"message.received","I want to hire a barista"));
   await employer.kick();
@@ -118,6 +129,8 @@ try{
   const sent=(await pool.query(`select * from whatsapp_messages where wa_id=$1 and direction='out'
     and type='text' and status='accepted'`,[phone])).rows;
   assert.equal(sent.length,1);assert.match(sent[0].text,new RegExp(adIds[0]));
+  assert.match(sent[0].text,new RegExp(adIds[1]));
+  assert.equal(saved[0].status,"matched");
   assert.doesNotMatch(sent[0].text,new RegExp(adIds[2]+"|"+adIds[3]+"|"+secondPhone));
   assert.ok(sent[0].raw.agent_inbound_id);
   const liveDraft=(await pool.query("select * from whatsapp_messages where event_key=$1",
@@ -255,6 +268,37 @@ try{
   assert.equal((await pool.query("select language from whatsapp_agent_chats where chat_key=$1",[chatKeys[4]])).rows[0].language,"ar");
   console.log("PASS new-chat welcome dedup, saved opening request, language selection across restart and persistent language.");
 
+  const unfilled={...request,role:"Unfilled audit "+account.slice(0,6),salary_min:250,salary_max:250};
+  const sourceBot=mode=>bot(mode,()=>({...baseDecision,classification:"employer",action:"intake",request:unfilled}));
+  const sourceEvent=payload(sixthPhone,"message.received","Need someone for this unfilled position");
+  const sourceInput=await archive(sourceEvent);
+  await sourceBot("shadow").kick();
+  let sourceRequest=(await pool.query("select * from employer_requests where source_message_id=$1",[sourceInput.inbound_id])).rows[0];
+  assert.equal(sourceRequest.status,"open");assert.equal(sourceRequest.role,unfilled.role);
+  let sourceDraft=(await pool.query("select * from whatsapp_messages where event_key=$1",
+    [`agent-draft:${sourceInput.inbound_id}`])).rows[0];
+  assert.equal(sourceDraft.raw.agent.sourcing,true);assert.equal(sourceDraft.raw.agent.handoff,false);
+  assert.equal(sourceDraft.slack_alert_state,"pending");assert.equal(sourceDraft.raw.agent.matching.tier,"none");
+  assert.doesNotMatch(sourceDraft.text,/\/a\//);
+  assert.equal((await pool.query("select paused_until from whatsapp_agent_chats where chat_key=$1",[chatKeys[5]])).rows[0].paused_until,null);
+  await archive({...sourceEvent,data:{...sourceEvent.data,id:randomUUID()}});
+  await sourceBot("shadow").kick();
+  assert.equal((await pool.query("select 1 from employer_requests where source_message_id=$1",[sourceInput.inbound_id])).rowCount,1);
+  const liveInput=await archive(payload(sixthPhone,"message.received","Please keep looking for this position"));
+  await sourceBot("live").kick();
+  sourceDraft=(await pool.query("select * from whatsapp_messages where event_key=$1",
+    [`agent-draft:${liveInput.inbound_id}`])).rows[0];
+  assert.equal(sourceDraft.slack_alert_state,"pending","Live no-match results must alert Slack too.");
+  assert.equal(sourceDraft.status,"sent");assert.equal(sourceDraft.raw.agent.sourcing,true);
+  const greeting=await archive(payload(sixthPhone,"message.received","hi"));
+  await sourceBot("shadow").kick();
+  sourceRequest=(await pool.query("select * from employer_requests where source_message_id=$1",[greeting.inbound_id])).rows[0];
+  assert.equal(sourceRequest.status,"open","A greeting must not silently close an open request.");
+  sourceDraft=(await pool.query("select * from whatsapp_messages where event_key=$1",
+    [`agent-draft:${greeting.inbound_id}`])).rows[0];
+  assert.equal(sourceDraft.raw.agent.sourcing,false,"Do not repeat sourcing tags on unrelated greetings.");
+  console.log("PASS open request saved with summary, deduplicated source alert in shadow/live, no pause, and status preserved.");
+
   // Isolate global counters from the owner's real current-day usage.
   let budgetClock=new Date(Date.UTC(3000+Number.parseInt(account.slice(0,3),16),0,2,0));
   const budgetDay=usageDayFor(budgetClock);
@@ -299,6 +343,10 @@ try{
   await alerts.stop();
   assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("would reply")));
   assert.ok(slackPayloads.some(p=>JSON.stringify(p).includes("<@U0CKX2WQ5DL>")));
+  const sourcingAlerts=slackPayloads.filter(p=>p.text==="Open hiring request: candidates needed");
+  assert.equal(sourcingAlerts.length,2,"One sourcing alert per distinct no-match input, including live mode.");
+  assert.ok(sourcingAlerts.every(p=>JSON.stringify(p).includes("<@U0CKX2WQ5DL>") &&
+    JSON.stringify(p).includes(unfilled.role) && JSON.stringify(p).includes("250")));
   assert.equal(slackPayloads.filter(p=>p.text.includes("daily Anthropic call cap reached")).length,2,
     "One cap notification on each of the two deliberately exhausted fixture days.");
   assert.equal((await pool.query(`select 1 from whatsapp_messages where wa_id=any($1::text[])

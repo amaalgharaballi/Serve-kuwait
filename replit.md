@@ -114,6 +114,20 @@ angry, human/payment/pricing/contract/visa messages go to Ahmad in #workers and
 pause 24 hours; manual Business-app echoes suppress replies for 12 hours.
 STOP persists indefinitely and blocks later ad-opt-in sends too.
 
+Worker matching is strict: same role in the same area, then the same role
+elsewhere with explicit area labels. Only if no same-role worker exists may
+curated closely related roles in the same category appear, labelled related.
+Category membership or overlapping title words alone never qualify; barista
+must not match juice/dessert staff. Return at most three, never pad. Match
+known EN/AR role aliases and explicit custom titles; do not rank protected
+traits. Do not limit a mixed-role candidate pool before selecting exact roles.
+Unmatched completed requests stay open and queue an Ahmad-tagged sourcing
+summary in both shadow/live, without pausing the chat. The latest immutable
+request snapshot per chat determines current status; greetings preserve it.
+Use only a nullable `employer_requests.status` addition; old rows stay NULL.
+This is staff sourcing, not permission for automated outbound follow-up
+outside the signed inbound window or any change to consent protections.
+
 After language onboarding, greetings, names/introductions, "hi", "test" and first unclear messages get a
 friendly EN/AR clarification, not an immediate hand-off. Only two consecutive
 unclear messages cause that hand-off; clear intent resets the persistent
@@ -156,7 +170,7 @@ instances; recheck takeover/window gates after inference.
 
 Only new private `employer_requests`, `whatsapp_agent_chats`,
 `whatsapp_agent_jobs`, `whatsapp_agent_daily_usage` tables/indexes/foreign keys
-and nullable chat `unclear_count` / `language_onboarding` columns are added. No startup DDL,
+and nullable chat `unclear_count` / `language_onboarding` and request `status` columns are added. No startup DDL,
 existing-schema rewrites or production data copy. Do not force a Drizzle
 preview that proposes unrelated drops/default changes; production changes
 belong to the owner's supported Publish schema review.
