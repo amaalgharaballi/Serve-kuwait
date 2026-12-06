@@ -24,7 +24,7 @@ const onboarded={language_onboarding:{chosen:true},language:"en",unclear_count:0
 // `script` plays the model: it gets {language,history,text,execute,take} and
 // returns Ahmed's reply text, calling execute() to emulate tool use.
 function fixture({mode="shadow",script=async()=>"Happy to help!",state={},blocked="",sendEnabled=true,
-  failSend=false,budgetOpen=true,slots=200}={}) {
+  failSend=false,budgetOpen=true,slots=200,pool=null}={}) {
   const calls={ai:[],reserves:[],finishes:[],drafts:[],sends:[],stops:[],slack:0,failures:[],apiReservations:0};
   const seen=new Set();
   const chat={...onboarded,...state.chat};
@@ -60,7 +60,7 @@ function fixture({mode="shadow",script=async()=>"Happy to help!",state={},blocke
     calls.sends.push({id,text});if(failSend)throw Error("private provider details");
     return {messageId:"synthetic-sent"};
   }};
-  const agent=createWhatsAppAgent({pool:null,cloud:{...cloud,sendEnabled},config:agentConfig({WHATSAPP_AGENT_MODE:mode,
+  const agent=createWhatsAppAgent({pool,cloud:{...cloud,sendEnabled},config:agentConfig({WHATSAPP_AGENT_MODE:mode,
     ANTHROPIC_API_KEY:"synthetic"}),store,anthropic,sender,kickSlack(){calls.slack++;}});
   return {agent,store,calls,block(reason){blocked=reason;}};
 }
@@ -394,4 +394,101 @@ test("shadow mode never sends",async()=>{
   await f.agent.process(inbound());
   assert.equal(f.calls.sends.length,0);
   assert.deepEqual(f.calls.finishes.at(-1),{status:"done",reason:"shadow"});
+});
+// --- Worker ad creation from chat ---
+import {createWorkerAd} from "../server/whatsapp/ad-create.js";
+
+function adPool({liveAd=null,recentCount=0}={}) {
+  const inserted={ads:[],accounts:[]};
+  const client={
+    async query(sql,params=[]){
+      const text=String(sql);
+      if(/count\(\*\)::int as count from ads/.test(text))return {rows:[{count:recentCount}]};
+      if(/insert into accounts/.test(text)){inserted.accounts.push(params[0]);return {rows:[{id:"00000000-0000-4000-8000-00000000acc1"}]};}
+      if(/insert into ads/.test(text)){inserted.ads.push(params);return {rows:[],rowCount:1};}
+      return {rows:[],rowCount:0};
+    },
+    release(){}
+  };
+  return {inserted,
+    async query(sql){
+      const text=String(sql);
+      if(/from ads/.test(text) && /whatsapp=\$1/.test(text))return {rows:liveAd?[liveAd]:[]};
+      return {rows:[],rowCount:0};
+    },
+    async connect(){return client;}
+  };
+}
+const validFields={poster_name:"Sameer",category:"cafe",job_title:"Barista",area:"Salmiya",
+  asking_salary:220,experience_band:"1-3",languages_spoken:["en","hi"],in_kuwait:true,confirmed:false};
+
+test("create_worker_ad previews without publishing and validates with the site's rules",async()=>{
+  const pool=adPool();
+  const previewed=await createWorkerAd(pool,{fields:validFields,phone,lang:"en"});
+  assert.equal(previewed.ok,true);
+  assert.equal(previewed.preview.name,"Sameer");
+  assert.equal(previewed.preview.job,"Barista");
+  assert.equal(pool.inserted.ads.length,0);
+  const unnamed=await createWorkerAd(pool,{fields:{...validFields,poster_name:""},phone,lang:"en"});
+  assert.equal(unnamed.error,"invalid_field");
+  assert.equal(unnamed.field,"poster_name");
+  const abroad=await createWorkerAd(pool,{fields:{...validFields,in_kuwait:false},phone,lang:"en"});
+  assert.equal(abroad.field,"in_kuwait");
+  const badTitle=await createWorkerAd(pool,{fields:{...validFields,job_title:"Astronaut"},phone,lang:"en"});
+  assert.equal(badTitle.error,"invalid_field");
+});
+test("create_worker_ad publishes only on confirm, with the chat's own number and opt-in",async()=>{
+  const pool=adPool();
+  const published=await createWorkerAd(pool,{fields:{...validFields,confirmed:true},phone,lang:"en"});
+  assert.equal(published.published,true);
+  assert.ok(published.link.startsWith("https://servekuwait.com/a/"));
+  assert.equal(pool.inserted.ads.length,1);
+  const row=pool.inserted.ads[0];
+  assert.equal(row[14],phone);          // whatsapp comes from the chat, never the model
+  assert.equal(row[17],true);           // whatsapp_verified
+  assert.equal(row[26],true);           // whatsapp_opt_in (30-day check-in consent)
+  assert.deepEqual(pool.inserted.accounts,[phone]);
+});
+test("create_worker_ad respects the existing-ad and rate-limit guards",async()=>{
+  const existing=adPool({liveAd:{id:"11111111-2222-4333-8444-555555555555",title:"Barista",expires_at:new Date(Date.now()+HOURS)}});
+  const kept=await createWorkerAd(existing,{fields:validFields,phone,lang:"en"});
+  assert.equal(kept.existing_ad,true);
+  assert.ok(kept.link.includes("11111111"));
+  const limited=adPool({recentCount:3});
+  const refused=await createWorkerAd(limited,{fields:{...validFields,confirmed:true},phone,lang:"en"});
+  assert.equal(refused.error,"rate_limit");
+  assert.equal(limited.inserted.ads.length,0);
+});
+test("agent never honors confirmed=true in the same turn as the preview",async()=>{
+  const pool=adPool();
+  let sneaky;
+  const {agent,calls}=fixture({pool,script:async({execute})=>{
+    const previewed=await execute("create_worker_ad",{...validFields});
+    assert.equal(previewed.ok,true);
+    sneaky=await execute("create_worker_ad",{...validFields,confirmed:true});
+    return "Here is your ad preview. Shall I publish it?";
+  }});
+  await agent.process(inbound({text:"I am Sameer, barista, in Salmiya, 1-3 years"}));
+  assert.equal(sneaky.published,undefined);
+  assert.equal(sneaky.ok,true);
+  assert.equal(pool.inserted.ads.length,0);
+  assert.equal(calls.reserves[0].decision.classification,"worker");
+});
+test("a confirmed publish in a later turn is classified, summarized and flagged for Slack",async()=>{
+  const pool=adPool();
+  const {agent,calls}=fixture({pool,script:async({execute})=>{
+    const result=await execute("create_worker_ad",{...validFields,confirmed:true});
+    assert.equal(result.published,true);
+    return "Done! Your ad is live: "+result.link;
+  }});
+  await agent.process(inbound({text:"yes publish it"}));
+  assert.equal(pool.inserted.ads.length,1);
+  const reserve=calls.reserves[0];
+  assert.equal(reserve.decision.classification,"worker");
+  assert.ok(reserve.decision.summary.includes("New worker ad published"));
+  assert.ok(reserve.workerAd.link.includes(reserve.workerAd.id));
+  const payload=slackAlertPayload({type:"agent_draft",direction:"out",wa_id:phone,status:"sent",
+    text:"Done! Your ad is live.",raw:{agent:{summary:reserve.decision.summary,worker_ad:reserve.workerAd,mode:"live"}}});
+  assert.equal(payload.text,"Ahmed published a new worker ad");
+  assert.ok(JSON.stringify(payload.blocks).includes("published a new worker ad"));
 });

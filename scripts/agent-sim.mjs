@@ -87,10 +87,28 @@ async function execute(name,input={}){
     console.log(`  🚩 HANDOFF → ${reason}: ${plainText(input.summary,200)}`);
     return {ok:true,note:"Team notified. Close with one short polite line."};
   }
+  if(name==="create_worker_ad"){
+    // Simulator stand-in: no database. Mirrors the live tool's two-step shape.
+    if(input.confirmed===true && state.workerAdPreviewedTurn===state.turn)
+      input={...input,confirmed:false};
+    if(input.confirmed!==true){
+      state.workerAdPreviewedTurn=state.turn;
+      console.log(`  📋 AD PREVIEW → ${plainText(input.poster_name,60)} · ${plainText(input.job_title,60)} · ${plainText(input.area||"no area",40)}`);
+      return {ok:true,preview:{name:input.poster_name,job:input.job_title,area:input.area||null,
+        asking_salary:input.asking_salary?`${input.asking_salary} KD`:null,runs_for:"30 days, free, renewable"},
+        note:"Not published yet. Show the worker exactly these details in chat as one short summary, mention it's free for 30 days and that we'll check in on this number when it expires, and ask for a clear yes before calling create_worker_ad again with confirmed=true."};
+    }
+    const id="00000000-0000-4000-8000-00000000ad01";
+    console.log(`  ✅ AD PUBLISHED → ${plainText(input.poster_name,60)} · ${plainText(input.job_title,60)}`);
+    return {published:true,id,title:input.job_title,area:input.area||null,
+      link:`https://servekuwait.com/a/${id}?lang=en`,
+      note:"Published. Send the link, say it runs 30 days free, and that they can edit or remove it any time by signing in on the site with this WhatsApp number."};
+  }
   return {error:"unknown_tool"};
 }
 
 for(const turn of turns){
+  state.turn=(state.turn || 0)+1;
   console.log(`\n👤 ${turn}`);
   const reply=await client.converse({language:lang,history,text:turn,chatKey:"sim",
     execute,take:async()=>{calls++;return calls<=25;}});

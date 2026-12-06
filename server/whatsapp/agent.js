@@ -7,6 +7,7 @@ import { AREAS, CATEGORIES } from "../../public/config.js";
 import { localizedAdTitle, localizedAdArea } from "../../public/ad-labels.js";
 import { MAX_AGENT_REPLIES, languageFor, preflight, mergeRequest, requestFields,
   cleanRequestFields, scrubReply, handoffReasons, agentText, plainText, clarifyingReply } from "./agent-policy.js";
+import { createWorkerAd } from "./ad-create.js";
 
 const LANGUAGE_NAMES={en:"English",ar:"Arabic",hi:"Hindi",ur:"Urdu",tl:"Tagalog",
   ml:"Malayalam",bn:"Bengali",ne:"Nepali",si:"Sinhala",ta:"Tamil"};
@@ -40,7 +41,7 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       }
       // The recruiter conversation records its side effects here. Every tool
       // input is validated server-side; the model never sees contact fields.
-      const trace={handoff:null,request:null,saved:false,searches:[],requirements:null};
+      const trace={handoff:null,request:null,saved:false,searches:[],requirements:null,workerAd:null,workerAdPreviewed:false};
       // Details from an earlier request never silently follow a different role:
       // once the role changes, the working request starts clean and only holds
       // what this conversation's messages supplied.
@@ -86,6 +87,16 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
           if(typeof input.requirements==="string" && input.requirements.trim())
             trace.requirements=plainText(input.requirements,200,false);
           return {saved:true,request:trace.request,requirements:trace.requirements};
+        }
+        if(name==="create_worker_ad"){
+          // confirmed=true is never honored in the same model turn as the
+          // preview: the worker's yes must arrive as a later message.
+          const fields={...input};
+          if(fields.confirmed===true && trace.workerAdPreviewed)fields.confirmed=false;
+          const result=await createWorkerAd(pool,{fields,phone:row.wa_id,lang});
+          if(result.ok && result.preview)trace.workerAdPreviewed=true;
+          if(result.published)trace.workerAd={id:result.id,title:result.title,area:result.area,link:result.link};
+          return result;
         }
         if(name==="handoff"){
           trace.handoff={reason:handoffReasons.includes(input.reason)?input.reason:"sensitive_topic",
@@ -136,7 +147,8 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
       const request=trace.request ? mergeRequest({},trace.request) : mergeRequest(state.previous,{});
       const search=trace.searches[trace.searches.length-1];
       const employer=trace.saved || trace.searches.length>0;
-      const classification=employer?"employer":state.chat?.classification || "other";
+      const worker=Boolean(trace.workerAd || trace.workerAdPreviewed);
+      const classification=worker?"worker":employer?"employer":state.chat?.classification || "other";
       let matchStatus=state.previous.status || "collecting",matching=null,sourcing=false;
       if(search){
         matching={tier:search.tier,worker_ids:search.worker_ids};
@@ -150,12 +162,17 @@ export function createWhatsAppAgent({pool,cloud,config=agentConfig(),store,anthr
             (request.company_name?` · Business: ${plainText(request.company_name,120)}`:"");
         }
       } else if(trace.saved)matchStatus="collecting";
+      if(trace.workerAd && !reason)
+        summary=`New worker ad published by Ahmed: ${plainText(trace.workerAd.title,80)}`+
+          (trace.workerAd.area?` · ${plainText(trace.workerAd.area,60)}`:"")+
+          ` · ${trace.workerAd.link}`;
       if(!summary)summary=`${classification}: ${plainText(reply,300)}`;
       const decision={classification,language:lang,summary:plainText(summary,500),request};
       const finalReply=quietForCap?null:reply;
       const deliveryMode=config.mode==="live" && !cloud.sendEnabled ? "shadow" : config.mode;
       const draft=await store.reserve(row,{reply:finalReply,decision,request,mode:deliveryMode,
-        handoffReason:reason || null,unclearCount:0,onboarding,matchStatus,matching,sourcing,confirmationFields:[]});
+        handoffReason:reason || null,unclearCount:0,onboarding,matchStatus,matching,sourcing,
+        workerAd:trace.workerAd,confirmationFields:[]});
       if (draft.reason) {await store.finish(row,"skipped",draft.reason);return;}
       kickSlack();
       if (deliveryMode==="shadow" || !draft.canSend) {

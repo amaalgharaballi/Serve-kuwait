@@ -118,7 +118,7 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
       await pool.query(`update whatsapp_agent_chats set stopped=true,updated_at=$2 where chat_key=$1`,
         [row.chat_key,now()]);
     },
-    async reserve(row,{reply,decision,request,mode,handoffReason=null,unclearCount=0,onboarding,matchStatus="collecting",matching=null,sourcing=false,confirmationFields=[]}) {
+    async reserve(row,{reply,decision,request,mode,handoffReason=null,unclearCount=0,onboarding,matchStatus="collecting",matching=null,sourcing=false,workerAd=null,confirmationFields=[]}) {
       const client=await pool.connect();
       try {
         await client.query("begin");
@@ -148,13 +148,13 @@ export function createAgentStore(pool,{business,secret,now=()=>new Date()}) {
         const id=randomUUID();
         const raw={agent:{inbound_id:row.inbound_id,business,mode,classification:decision.classification,
           language:decision.language,summary:plainText(decision.summary,500),handoff:!!handoffReason,
-          reason:handoffReason,request,sourcing,matching,confirmation_fields:confirmationFields}};
+          reason:handoffReason,request,sourcing,matching,worker_ad:workerAd,confirmation_fields:confirmationFields}};
         const result=await client.query(`insert into whatsapp_messages
           (id,event_key,direction,wa_id,type,text,status,raw,slack_alert_state,created_at)
           values($1,$2,'out',$3,'agent_draft',$4,$5,$6::jsonb,$7,$8)
           on conflict(event_key) do nothing returning id`,
         [id,`agent-draft:${row.inbound_id}`,row.wa_id,draftText,
-          mode==="shadow"?"shadow":"draft",JSON.stringify(raw),mode==="shadow"||handoffReason||sourcing?"pending":null,now()]);
+          mode==="shadow"?"shadow":"draft",JSON.stringify(raw),mode==="shadow"||handoffReason||sourcing||workerAd?"pending":null,now()]);
         await client.query("commit");
         return result.rowCount ? {id,text:draftText,canSend:draftText!==null} : {reason:"duplicate"};
       } catch(error) {await client.query("rollback").catch(()=>{});throw error;}

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { AREAS, CATEGORIES } from "../../public/config.js";
+import { EXPERIENCE_BANDS, SPOKEN_LANGUAGES } from "../../public/worker-fields.js";
 import { requestFields, handoffReasons } from "./agent-policy.js";
 
 const nullableString={type:["string","null"]};
@@ -21,6 +22,27 @@ export const agentTools=[
       "Call it as details accumulate, and always when there is no current match so the team can source candidates.",
     input_schema:{type:"object",additionalProperties:false,required:[],properties:{...requestProperties,
       requirements:{...nullableString,description:"The employer's specific needs in plain words (skills like baking, experience, languages, schedule), so the team sources for exactly that"}}}},
+  {name:"create_worker_ad",
+    description:"Create a free 30-day worker ad for the person in this chat, published under their own WhatsApp number (they can edit or remove it by signing in on the site with that number). "+
+      "Two steps, always: first call it with confirmed=false once you have at least their name, the job and whether they are in Kuwait now — it validates and returns a preview without publishing. "+
+      "Show that preview in chat and ask for a clear yes. Only when their NEXT message clearly agrees, call it again with the same details and confirmed=true. "+
+      "Never set confirmed=true in the same turn as the first preview, and never publish details the worker didn't state.",
+    input_schema:{type:"object",additionalProperties:false,required:["poster_name","category","job_title","in_kuwait","confirmed"],
+      properties:{
+        poster_name:{type:"string",description:"The worker's name as they gave it (2-60 chars)"},
+        category:{type:"string",description:"Approved category key, or \"other\" for a job not in the catalog"},
+        job_title:{type:"string",description:"Exact approved title for that category; for category \"other\", a short custom title (2-40 chars)"},
+        title_en:{...nullableString,description:"English version of a custom title, when category is \"other\""},
+        title_ar:{...nullableString,description:"Arabic version of a custom title, when category is \"other\""},
+        area:{...nullableString,description:"Kuwait area from the approved list, or null if they didn't say or work anywhere"},
+        asking_salary:{type:["integer","null"],description:"Asking salary in KD/month, or null"},
+        experience_band:{type:["string","null"],enum:[...EXPERIENCE_BANDS,null],description:"Years of experience band, or null"},
+        languages_spoken:{type:"array",items:{type:"string",enum:SPOKEN_LANGUAGES.map(option=>option.code)},description:"Languages they speak, approved codes only"},
+        can_transfer:{type:["string","null"],enum:["ready","needs_release","unknown",null],description:"Visa transferability ONLY if they volunteered it; otherwise unknown"},
+        description:{...nullableString,description:"Short first-person pitch built only from what they told you (skills, past work), max 800 chars, no contact details, no fees"},
+        age:{type:["integer","null"],description:"Age only if they volunteered it (18-75), else null"},
+        in_kuwait:{type:"boolean",description:"True only if they confirmed in this conversation that they are currently in Kuwait"},
+        confirmed:{type:"boolean",description:"false = validate and preview only. true = publish, allowed only after they clearly agreed to the preview in a later message"}}}},
   {name:"get_request",
     description:"Fetch what this employer told us in earlier conversations (their last saved hiring request), so you don't re-ask.",
     input_schema:{type:"object",additionalProperties:false,required:[],properties:{}}},
